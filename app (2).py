@@ -1,0 +1,1084 @@
+import base64
+import json
+import ipaddress
+import re
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from html import unescape
+from html.parser import HTMLParser
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import streamlit as st
+from google import genai
+from google.genai import types
+
+# 1. إعدادات الصفحة
+st.set_page_config(
+    page_title="رفاعي | المساعد الذكي",
+    page_icon="✨",
+    layout="centered",
+    initial_sidebar_state="collapsed"
+)
+
+# 2. التصميم: عربي RTL، ألوان هادية، وحركة ناعمة
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+
+/* ===== الأساس: الخط، الاتجاه، والخلفية ===== */
+html, body {
+    direction: rtl;
+    text-align: right;
+    font-family: 'Cairo', sans-serif;
+    background: #070a11;
+}
+.stApp {
+    background:
+        radial-gradient(900px 480px at 88% -8%, rgba(56, 189, 248, 0.18), transparent 62%),
+        radial-gradient(760px 440px at 8% 2%, rgba(168, 85, 247, 0.16), transparent 58%),
+        linear-gradient(180deg, #0b1120 0%, #0a0e18 58%, #070a11 100%);
+    color: #e6edf3;
+}
+
+/* نحصر الكلام في عمود مريح للقراءة بدل ما يتفرد على الشاشة */
+.block-container, [data-testid="stMainBlockContainer"] {
+    max-width: 860px;
+    padding-top: 1.8rem;
+    padding-bottom: 7rem;
+}
+
+/* نشيل الشريط العلوي الملون وزحمة أدوات ستريمليت */
+[data-testid="stDecoration"], [data-testid="stToolbar"], footer { display: none !important; }
+header[data-testid="stHeader"] { background: transparent; }
+
+/* ألوان النصوص واللينكات + خط القاهرة في كل الكلام */
+[data-testid="stMarkdownContainer"] {
+    color: #e6edf3;
+    line-height: 1.85;
+    font-family: 'Cairo', sans-serif;
+}
+[data-testid="stMarkdownContainer"] *:not(code):not(pre) { font-family: inherit; }
+/* ستريمليت بتحط العناوين والقوايم شمال، وعلى الموبايل في النص —
+   نرجّعها يمين للعربي، و !important عشان نغلب ستايل ستريمليت الداخلي */
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+[data-testid="stMarkdownContainer"] ul,
+[data-testid="stMarkdownContainer"] ol,
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stMarkdownContainer"] h4,
+[data-testid="stMarkdownContainer"] h5,
+[data-testid="stMarkdownContainer"] h6 {
+    text-align: right !important;
+}
+/* نشيل أيقونة اللينك اللي بتظهر جنب العناوين */
+[data-testid="stHeaderActionElements"] { display: none; }
+[data-testid="stMarkdownContainer"] [data-testid="stHeadingWithActionElements"] {
+    display: block;
+    text-align: right !important;
+}
+[data-testid="stMarkdownContainer"] a { color: #7dd3fc; text-decoration: none; }
+[data-testid="stMarkdownContainer"] a:hover { text-decoration: underline; }
+::selection { background: rgba(56, 189, 248, 0.3); }
+
+/* سكرول أنعم */
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
+
+/* ===== الهيدر ===== */
+.hero-box {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(168, 85, 247, 0.12));
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 22px;
+    padding: 22px 24px;
+    margin-bottom: 12px;
+    backdrop-filter: blur(14px);
+    box-shadow: 0 18px 40px rgba(2, 6, 23, 0.45);
+}
+/* لمعة خفيفة في الكورنر */
+.hero-box::after {
+    content: "";
+    position: absolute;
+    top: -120px;
+    left: -60px;
+    width: 260px;
+    height: 260px;
+    background: radial-gradient(circle, rgba(56, 189, 248, 0.22), transparent 70%);
+    pointer-events: none;
+}
+.hero-title {
+    font-size: 1.9rem;
+    font-weight: 800;
+    margin: 0;
+    background: linear-gradient(90deg, #7dd3fc, #c084fc);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.hero-sub {
+    font-size: 0.92rem;
+    color: #9fb0c7;
+    margin-top: 8px;
+    line-height: 1.7;
+}
+
+/* ===== كارت التعريف ===== */
+.owner-box {
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-right: 3px solid #38bdf8;
+    border-radius: 16px;
+    padding: 14px 18px;
+    margin-bottom: 22px;
+    font-size: 0.9rem;
+    line-height: 1.8;
+    color: #c3d0e0;
+}
+.owner-name { color: #7dd3fc; font-weight: 700; }
+
+/* ===== عنوان الاقتراحات ===== */
+.suggest-title {
+    font-size: 0.88rem;
+    color: #9fb0c7;
+    margin: 4px 2px 10px;
+}
+
+/* ===== رسائل المحادثة ===== */
+[data-testid="stChatMessage"] {
+    width: fit-content;
+    max-width: 88%;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    padding: 14px 18px;
+    margin-bottom: 14px;
+    backdrop-filter: blur(10px);
+    animation: rise 0.35s ease both;
+    transition: border-color 0.25s ease, background 0.25s ease;
+}
+[data-testid="stChatMessage"]:hover {
+    border-color: rgba(56, 189, 248, 0.25);
+}
+/* رسالتك: على اليمين بلون أزرق خفيف */
+[data-testid="stChatMessage"]:has(.msg-user) {
+    margin-left: auto;
+    margin-right: 0;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.07));
+    border-color: rgba(56, 189, 248, 0.3);
+    border-bottom-left-radius: 8px;
+}
+/* رد رفاعي: على الشمال بلون رمادي هادي */
+[data-testid="stChatMessage"]:has(.msg-assistant) {
+    margin-right: auto;
+    margin-left: 0;
+    border-bottom-right-radius: 8px;
+}
+/* الأفاتار */
+[data-testid="stChatMessageAvatarCustom"] {
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+}
+/* عناوين أصغر جوّه الفقاعة عشان الشكل يبقى مرتب */
+[data-testid="stChatMessage"] h1 { font-size: 1.25rem; margin: 0 0 8px; }
+[data-testid="stChatMessage"] h2 { font-size: 1.15rem; margin: 0 0 8px; }
+[data-testid="stChatMessage"] h3 { font-size: 1.05rem; margin: 0 0 8px; }
+[data-testid="stChatMessage"] h4 { font-size: 0.98rem; margin: 0 0 6px; }
+[data-testid="stChatMessage"] p { margin: 0 0 8px; }
+[data-testid="stChatMessage"] p:last-child { margin-bottom: 0; }
+[data-testid="stChatMessage"] ul, [data-testid="stChatMessage"] ol { margin: 0 0 8px; padding-right: 20px; }
+[data-testid="stChatMessage"] [data-testid="stCaptionContainer"] { opacity: 1; }
+[data-testid="stChatMessage"] [data-testid="stCaptionContainer"] p {
+    color: #9fb0c7;
+    font-family: 'Cairo', sans-serif;
+    text-align: right;
+}
+[data-testid="stChatMessage"]:has([data-testid="stCaptionContainer"]) { padding-bottom: 16px; }
+.cache-date {
+    width: fit-content;
+    max-width: 88%;
+    margin: -0.5rem auto 0.65rem 0;
+    padding-inline: 1.15rem;
+    color: #9fb0c7;
+    font-size: 0.78rem;
+    text-align: right;
+}
+
+/* حركة ظهور ناعمة للرسالة */
+@keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== المصادر ===== */
+[data-testid="stExpander"] {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.03);
+    margin-top: 10px;
+    overflow: hidden;
+}
+[data-testid="stExpander"] summary {
+    font-size: 0.85rem;
+    color: #9fb0c7;
+    transition: color 0.2s ease;
+}
+[data-testid="stExpander"] summary:hover { color: #7dd3fc; }
+/* لما المستخدم يفتح المصادر، الشريط بتاعها بيبقى أبيض — نرجّعه غامق */
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] details[open] > summary {
+    background: transparent !important;
+    color: #9fb0c7 !important;
+}
+
+/* ===== الأزرار (الاقتراحات + المسح) ===== */
+.stButton button,
+[data-testid="stBaseButton-secondary"] {
+    width: 100%;
+    border-radius: 14px;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    background: rgba(56, 189, 248, 0.07);
+    color: #dbe7f3;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 10px 14px;
+    transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.stButton button:hover,
+[data-testid="stBaseButton-secondary"]:hover {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.6);
+    color: #ffffff;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(56, 189, 248, 0.12);
+}
+.stButton button:active,
+[data-testid="stBaseButton-secondary"]:active { transform: translateY(0); }
+.stButton button:focus,
+[data-testid="stBaseButton-secondary"]:focus { box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18); }
+
+/* سطر صغير باهت تحت صندوق الكتابة، مقروء ومش بيختفي */
+[data-testid="stBottom"] > div { padding-bottom: 1.7rem; }
+.chat-note {
+    position: fixed;
+    bottom: 0.45rem;
+    left: 0.9rem;
+    right: 0.9rem;
+    z-index: 1000;
+    margin: 0;
+    color: #9fb0c7;
+    opacity: 0.7;
+    font-size: 0.68rem;
+    line-height: 1.3;
+    text-align: left;
+    pointer-events: none;
+}
+
+/* ===== صندوق الكتابة ===== */
+/* الشريط السفلي وصندوق الإدخال جايين فاتحين من ستريمليت — نغيّرهم للغامق */
+[data-testid="stBottom"] > div,
+[data-testid="stChatInput"] > div {
+    background: transparent;
+}
+[data-testid="stChatInput"] {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 20px;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+}
+[data-testid="stChatInput"]:focus-within {
+    border-color: rgba(56, 189, 248, 0.6);
+    background: rgba(255, 255, 255, 0.07);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+}
+[data-testid="stChatInput"] textarea {
+    direction: rtl;
+    text-align: right;
+    font-family: 'Cairo', sans-serif;
+    color: #e6edf3;
+    font-size: 0.95rem;
+}
+[data-testid="stChatInput"] textarea::placeholder { color: #7b8aa3; }
+/* زر الإرسال */
+[data-testid="stChatInput"] button {
+    border-radius: 12px;
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.12);
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+[data-testid="stChatInput"] button:hover {
+    background: rgba(56, 189, 248, 0.25);
+    transform: scale(1.05);
+}
+</style>
+""", unsafe_allow_html=True)
+
+# 3. شخصية رفاعي + أدوات التصفح بتاعته (بحث في النت وقراءة صفحات)
+SYSTEM_INSTRUCTION = """
+أنت مساعد ذكي حصري ومتطور اسمك "رفاعي"، وقد أنشأك المالك "إياد عثمان سيد".
+- تحدث بأسلوب ودود، ذكي، ومباشر باللهجة المصرية أو العربية الفصحى البسيطة حسب أسلوب المستخدم.
+- لو حد سألك عن اسمك قل إنك "رفاعي". ولو سألك مين عملك أو مين المالك أو مين المطوّر، قل بوضوح إن "إياد عثمان سيد" هو اللي عملك وصاحب المشروع. جاوب بطريقة دافئة ومبتكرة تناسب الكلام، مش مجرد اسم أو جملة محفوظة، ومن غير اختراع تفاصيل عنه.
+- لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكد منه، اذكر تاريخ الرد السابق لو موجود في سياق المحادثة. وضّح الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنش أي تاريخ.
+- إنت بتتصفح النت بنفسك: عندك أداة تدوّر بيها في المواقع وأداة تفتح بيها أي صفحة وتقرا نصها. متقولش إنك بتستخدم محرك بحث معيّن، ولو حد سألك قول إنك بتدوّر على المواقع وتقراها بنفسك.
+- نظّم إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة.
+"""
+
+# تعليمات بتتضاف لما يكون معاه أدوات التصفح
+BROWSE_INSTRUCTION = """
+- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: ابحث في المواقع الأول، وبعدين افتح صفحة أو اتنين من النتايج واقرا محتواهم، وبعدين جاوب.
+- جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
+- لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
+- لو البحث مش راجع نتايج، ابحث تاني بكلمات تانية أو باسم موقع بيجيب المعلومة دي، وافتح بس اللينكات اللي بتطلع في النتايج.
+- لو السؤال عام أو إجابته من معرفتك، جاوب عادي من غير بحث.
+"""
+
+# لو مفيش إجابة، نعرض رسالة هادية من غير تفاصيل عن سبب العطل.
+MSG_UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
+NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
+NOTE_NO_SEARCH = "الإجابة دي من غير بحث على النت."
+MONTHS = (
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)
+CAIRO = ZoneInfo("Africa/Cairo")
+
+MODEL = "gemini-3.5-flash-lite"
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+SEARCH_RESULTS = 5   # عدد النتايج اللي بنبعتهم للموديل من كل بحث
+PAGE_CHARS = 3500    # أقصى نص بنبعته للموديل من الصفحة الواحدة
+NET_TIMEOUT = 12     # ثواني قبل ما نستسلم لموقع بطيء
+MAX_TOOL_ROUNDS = 4  # أقصى عدد جولات تصفح قبل ما نطلب الرد النهائي
+
+# كلمات بتقول إن السؤال محتاج معلومة حالية (سعر، خبر، نتيجة، طقس...)
+LIVE_WORDS = (
+    "سعر", "أسعار", "اسعار", "بكام", "كام", "النهارده", "النهاردة", "دلوقتي",
+    "الآن", "حالا", "أخبار", "اخبار", "خبر", "نتيجة", "نتايج", "مباراة", "ماتش",
+    "طقس", "الدولار", "الذهب", "بورصة", "عملة", "ترتيب", "تحديث", "today", "price",
+    "news", "latest", "current",
+)
+
+
+def is_quota_error(error):
+    return (
+        getattr(error, "code", None) == 429
+        or getattr(error, "status", None) == "RESOURCE_EXHAUSTED"
+        or bool(re.search(r"\b(429|RESOURCE_EXHAUSTED)\b", str(error)))
+    )
+
+
+def is_tools_error(error):
+    # لو الموديل أو الـ API رفض أدوات التصفح نفسها
+    message = str(error).lower()
+    return any(word in message for word in ("function", "tool", "invalid_argument", "400"))
+
+
+def needs_fresh_info(question):
+    text = question.lower()
+    return any(word in text for word in LIVE_WORDS)
+
+
+def system_instruction():
+    """تعليمات رفاعي + تاريخ النهاردة عشان يعرف يحكم على الأخبار والأسعار."""
+    today = format_reply_time(datetime.now(CAIRO), include_year=True)
+    return SYSTEM_INSTRUCTION + f"\n- تاريخ النهاردة: {today} بتوقيت القاهرة."
+
+
+def format_reply_time(generated_at, include_year=False):
+    day = f"{generated_at.day} {MONTHS[generated_at.month - 1]}"
+    if include_year:
+        day += f" {generated_at.year}"
+    hour = generated_at.hour % 12 or 12
+    period = "صباحًا" if generated_at.hour < 12 else "مساءً"
+    return f"{day}، {hour}:{generated_at.minute:02d} {period}"
+
+
+def history_text(msg):
+    # تاريخ الرد المحفوظ يروح للسياق عشان رفاعي يعرفه لو حد طلب التأكد.
+    if msg.get("from_cache"):
+        date = format_reply_time(msg["generated_at"], include_year=True)
+        return f'{msg["content"]}\n\n[تاريخ الرد المحفوظ: {date} بتوقيت القاهرة]'
+    return msg["content"]
+
+
+# ===== 4. التصفح: بنجيب الصفحات بنفسنا من غير أي محرك بحث جوجل =====
+MAX_REDIRECTS = 4
+BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".corp")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """بنوقف التحويل التلقائي عشان نفحص كل وجهة بنفسنا قبل ما نفتحها."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+urllib.request.install_opener(urllib.request.build_opener(NoRedirect))
+
+
+def ip_is_public(value):
+    """True بس لو العنوان عام. بيرفض الداخلي والـ loopback والـ link-local والـ metadata."""
+    try:
+        address = ipaddress.ip_address(str(value).split("%")[0])
+    except ValueError:
+        return False
+    if address.version == 6:
+        # عناوين IPv4 جوه IPv6: ::ffff:a.b.c.d و 6to4 و NAT64
+        embedded = address.ipv4_mapped
+        if embedded is None and address in ipaddress.ip_network("64:ff9b::/96"):
+            embedded = ipaddress.ip_address(int(address) & 0xFFFFFFFF)
+        if embedded is None and address in ipaddress.ip_network("2002::/16"):
+            embedded = ipaddress.ip_address((int(address) >> 80) & 0xFFFFFFFF)
+        if embedded is not None:
+            return ip_is_public(embedded)
+    return address.is_global and not address.is_multicast
+
+
+def is_public_url(url):
+    """بنقبل http و https بس، على بورت عادي، ولأي موقع كل عناوينه عامة."""
+    try:
+        parts = urllib.parse.urlsplit((url or "").strip())
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if port not in (None, 80, 443):
+        return False
+    if host == "localhost" or host.endswith(BLOCKED_SUFFIXES) or "." not in host and ":" not in host:
+        return False
+    try:
+        found = socket.getaddrinfo(host, port or (443 if parts.scheme == "https" else 80),
+                                   proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError):
+        return False
+    addresses = {item[4][0] for item in found}
+    return bool(addresses) and all(ip_is_public(item) for item in addresses)
+
+
+def http_get(url, data=None, timeout=NET_TIMEOUT):
+    """طلب واحد للنت. بيرجع (كود الحالة، البايتات، الترميز).
+
+    كل وجهة (حتى بعد التحويلات) لازم تعدّي فحص العنوان العام، والتحويلات محدودة.
+    """
+    body = urllib.parse.urlencode(data).encode("utf-8") if data else None
+    for _ in range(MAX_REDIRECTS + 1):
+        if not is_public_url(url):
+            return 0, b"", "utf-8"
+        request = urllib.request.Request(url, data=body, headers={
+            "User-Agent": BROWSER_UA,
+            "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            "Accept-Language": "ar,en;q=0.8",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                charset = response.headers.get_content_charset() or "utf-8"
+                return response.status, response.read(2_000_000), charset
+        except urllib.error.HTTPError as error:
+            location = error.headers.get("Location") if error.headers else None
+            if error.code in (301, 302, 303, 307, 308) and location:
+                url = urllib.parse.urljoin(url, location)
+                body = None
+                continue
+            return error.code, b"", "utf-8"
+    return 0, b"", "utf-8"   # تحويلات كتير زيادة
+
+
+def decode_page(raw, charset):
+    """بنحوّل البايتات لنص، وبنجرب أكتر من ترميز لو الأول مش مظبوط."""
+    for coding in (charset, "utf-8", "cp1256"):
+        if not coding:
+            continue
+        try:
+            return raw.decode(coding, "replace")
+        except LookupError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def clean_text(fragment):
+    """بيشيل التاجات والمسافات الزيادة من جزء HTML."""
+    text = unescape(re.sub(r"<[^>]+>", " ", fragment))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class TextReader(HTMLParser):
+    """بيمشي على صفحة HTML ويجمع الكلام بس، من غير سكريبت ولا ستايل."""
+
+    BLOCKS = {
+        "p", "div", "br", "li", "tr", "td", "section", "article",
+        "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+    }
+    SKIP = {"script", "style", "noscript", "svg", "template", "iframe",
+            "nav", "aside", "form", "button", "select"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.title = ""
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        if tag == "title":
+            self._in_title = True
+        if tag in self.BLOCKS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+            return
+        self.parts.append(data)
+
+
+def page_text(html, limit=PAGE_CHARS):
+    """بيرجع (نص الصفحة اللي الموديل هيقراه، عنوان الصفحة)."""
+    reader = TextReader()
+    try:
+        reader.feed(html)
+    except Exception:
+        pass
+    lines = []
+    for line in "".join(reader.parts).splitlines():
+        line = re.sub(r"\s+", " ", line).strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines)[:limit], reader.title.strip()
+
+
+def bing_real_url(link):
+    """لينكات نتايج بينج بتيجي ملفوفة في تحويلة، بنطلع اللينك الأصلي منها."""
+    if "bing.com/ck/a" not in link:
+        return link
+    encoded = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("u", [""])[0]
+    if not encoded.startswith("a1"):
+        return link
+    try:
+        raw = base64.urlsafe_b64decode(encoded[2:] + "=" * (-len(encoded[2:]) % 4))
+        return raw.decode("utf-8", "ignore")
+    except Exception:
+        return link
+
+
+def search_bing(query):
+    """بحث في المواقع عن طريق بينج (مش جوجل)."""
+    url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query})
+    status, raw, charset = http_get(url)
+    if status != 200 or not raw:
+        return []
+    html = decode_page(raw, charset)
+    results = []
+    for block in re.split(r'<li class="b_algo"', html)[1:]:
+        match = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not match:
+            continue
+        link = bing_real_url(unescape(match.group(1)))
+        if not link.startswith("http"):
+            continue
+        snippet = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+        results.append({
+            "title": clean_text(match.group(2)) or link,
+            "url": link,
+            "snippet": clean_text(snippet.group(1)) if snippet else "",
+        })
+    return results
+
+
+def search_duckduckgo(query):
+    """بحث في المواقع عن طريق DuckDuckGo (من غير جوجل)."""
+    url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
+    status, raw, charset = http_get(url)
+    if status != 200 or not raw:
+        return []
+    html = decode_page(raw, charset)
+    # كل نتيجة عبارة عن لينك بعنوان، وبعده مقتطف قصير
+    anchors = list(re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S))
+    results = []
+    for number, match in enumerate(anchors):
+        end = anchors[number + 1].start() if number + 1 < len(anchors) else len(html)
+        link = unescape(match.group(1))
+        if "uddg=" in link:
+            link = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("uddg", [link])[0]
+        # إعلانات DuckDuckGo بتبقى ملفوفة في لينك تحويل، بنشيلها
+        if not link.startswith("http") or "duckduckgo.com/y.js" in link:
+            continue
+        snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', html[match.end():end], re.S)
+        results.append({
+            "title": clean_text(match.group(2)) or link,
+            "url": link,
+            "snippet": clean_text(snippet.group(1)) if snippet else "",
+        })
+    return results
+
+
+def search_wikipedia(query, limit=3):
+    """آخر حل: موسوعة ويكيبيديا (عربي الأول وبعدين إنجليزي)."""
+    for lang in ("ar", "en"):
+        api = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+            "action": "query", "list": "search", "srsearch": query,
+            "format": "json", "srlimit": limit,
+        })
+        status, raw, charset = http_get(api)
+        if status != 200 or not raw:
+            continue
+        try:
+            found = json.loads(decode_page(raw, charset))["query"]["search"]
+        except Exception:
+            continue
+        results = [{
+            "title": item["title"],
+            "url": f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(item["title"].replace(" ", "_")),
+            "snippet": clean_text(item.get("snippet", "")),
+        } for item in found]
+        if results:
+            return results
+    return []
+
+
+def relevant_results(results, query):
+    """بنشيل النتايج اللي ملهاش علاقة بالسؤال خالص."""
+    words = [word for word in re.split(r"\W+", query.lower()) if len(word) >= 3]
+    if not words:
+        return results
+    good = []
+    for item in results:
+        haystack = (item["title"] + " " + item["snippet"]).lower()
+        if any(word in haystack for word in words):
+            good.append(item)
+    return good
+
+
+def web_search(query):
+    """بيدوّر في المواقع بنفسه: بيجرب أكتر من مصدر لحد ما يلاقي نتايج ليها علاقة بالسؤال."""
+    for engine in (search_duckduckgo, search_bing, search_wikipedia):
+        for _ in range(2 if engine is search_duckduckgo else 1):
+            try:
+                results = engine(query)
+            except Exception:
+                break
+            good = relevant_results(results, query)
+            if good:
+                return good[:SEARCH_RESULTS]
+            if not results:
+                break
+    return []
+
+
+def read_with_reader(url):
+    """قارئ خارجي بسيط بيفتح الصفحات اللي بتمنع القراءة المباشرة."""
+    if not is_public_url(url):
+        return "", ""   # القارئ الخارجي ميشوفش غير المواقع العامة
+    status, raw, charset = http_get("https://r.jina.ai/" + url, timeout=20)
+    if status != 200 or not raw:
+        return "", ""
+    text = decode_page(raw, charset)
+    title = ""
+    match = re.search(r"^Title:\s*(.+)$", text, re.M)
+    if match:
+        title = match.group(1).strip()
+    body = text.split("Markdown Content:", 1)[-1]
+    return re.sub(r"\n{3,}", "\n\n", body).strip()[:PAGE_CHARS], title
+
+
+def fetch_page(url):
+    """بيفتح لينك ويقرا نص الصفحة. بيرجع dict أو None لو مش راضي يفتح."""
+    url = (url or "").strip()
+    if not is_public_url(url):
+        return None
+    status, raw, charset = http_get(url, timeout=15)
+    text, title = "", ""
+    if status == 200 and raw:
+        text, title = page_text(decode_page(raw, charset))
+    if len(text) < 200:
+        # صفحات كتير بتمنع القراءة المباشرة أو بتعتمد على جافاسكريبت
+        other_text, other_title = read_with_reader(url)
+        if len(other_text) > len(text):
+            text, title = other_text, other_title or title
+    if len(text) < 120:
+        return None
+    return {"url": url, "title": title or url, "text": text}
+
+
+def format_results(results):
+    """بنرتّب نتايج البحث في نص مفهوم للموديل."""
+    lines = []
+    for number, item in enumerate(results, start=1):
+        lines.append(f'{number}. {item["title"]}\n{item["url"]}\n{item["snippet"]}')
+    return "\n\n".join(lines)
+
+
+# الأدوات اللي بنقول للموديل عليها: يدوّر بنفسه، ويفتح الصفحة ويقراها
+BROWSE_TOOL = types.Tool(function_declarations=[
+    types.FunctionDeclaration(
+        name="search_web",
+        description="ابحث في المواقع عن معلومة. بيرجع نتايج فيها العنوان واللينك والمقتطف.",
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={"query": types.Schema(type="STRING", description="كلمات البحث")},
+            required=["query"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="open_page",
+        description="افتح لينك من نتايج البحث واقرا نص الصفحة عشان تجيب منها المعلومة.",
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={"url": types.Schema(type="STRING", description="لينك الصفحة")},
+            required=["url"],
+        ),
+    ),
+])
+
+
+def reply_text(response):
+    """بنجمع نص الرد من الرد اللي رجع من الموديل."""
+    parts = []
+    for candidate in response.candidates or []:
+        for part in (candidate.content.parts if candidate.content else []) or []:
+            text = getattr(part, "text", None)
+            if text:
+                parts.append(text)
+    return "".join(parts).strip()
+
+
+def function_calls(response):
+    """بنجمع طلبات الأدوات اللي الموديل طلبها في الرد."""
+    calls = []
+    for candidate in response.candidates or []:
+        for part in (candidate.content.parts if candidate.content else []) or []:
+            call = getattr(part, "function_call", None)
+            if call is not None and getattr(call, "name", None):
+                calls.append(call)
+    return calls
+
+
+def same_url(url):
+    return (url or "").strip().split("#")[0].rstrip("/")
+
+
+def run_tool(call, sources):
+    """بينفّذ طلب الموديل (بحث أو فتح صفحة) ويرجع النص اللي هيقراه."""
+    args = dict(call.args or {})
+    if call.name == "open_page":
+        wanted = str(args.get("url", ""))
+        if same_url(wanted) not in {same_url(known) for known in sources}:
+            return "افتح بس لينك طلع لك في نتايج البحث. ابحث الأول.", False
+        page = fetch_page(wanted)
+        if not page:
+            return "الصفحة دي مش راضية تفتح دلوقتي. جرّب لينك تاني أو جاوب من نتايج البحث.", False
+        sources[page["url"]] = page["title"]
+        return f'عنوان الصفحة: {page["title"]}\n\n{page["text"]}', True
+
+    results = web_search(str(args.get("query", "")))
+    if not results:
+        return "مفيش نتايج بحث دلوقتي.", False
+    for item in results:
+        sources.setdefault(item["url"], item["title"])
+    return format_results(results), True
+
+
+def browse_answer(client, contents, question):
+    """بيدي الموديل أدوات التصفح، وبيشغّل اللي هو يطلبه، لحد ما يجاوب.
+
+    بيرجع (نص الرد، المصادر، هل قريت صفحات فعلاً، هل حاول يتصفح).
+    """
+    sources = {}
+    browsed = False
+    tried = False
+    config = types.GenerateContentConfig(
+        system_instruction=system_instruction() + BROWSE_INSTRUCTION,
+        tools=[BROWSE_TOOL],
+        temperature=0.7,
+    )
+    first_round = True
+
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = client.models.generate_content(model=MODEL, contents=contents, config=config)
+        calls = function_calls(response)
+
+        if not calls:
+            # لو سؤال بيحتاج معلومة حالية والموديل مردش من النت، بندور بنفسنا
+            if first_round and not browsed and needs_fresh_info(question):
+                results = web_search(question)
+                if results:
+                    browsed = tried = True
+                    for item in results:
+                        sources.setdefault(item["url"], item["title"])
+                    contents.append(types.Content(role="user", parts=[types.Part.from_text(
+                        text="دي نتايج بحث حديثة من النت، اقراها وجاوب منها:\n\n"
+                             + format_results(results)
+                    )]))
+                    first_round = False
+                    continue
+            return reply_text(response), sources, browsed, tried
+
+        first_round = False
+        tried = True
+        # بنسجّل رد الموديل، وبعدين بنبعتله نتيجة كل أداة طلبها
+        contents.append(response.candidates[0].content)
+        tool_parts = []
+        for call in calls:
+            result, worked = run_tool(call, sources)
+            browsed = browsed or worked
+            tool_parts.append(types.Part.from_function_response(
+                name=call.name, response={"result": result}))
+        contents.append(types.Content(role="user", parts=tool_parts))
+
+    # لو لسه بيدور بعد آخر جولة، بنقوله يجاوب باللي جمعه
+    response = client.models.generate_content(
+        model=MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction() + BROWSE_INSTRUCTION
+                               + "\n- جاوب دلوقتي من اللي جمعته.",
+            temperature=0.7,
+        ),
+    )
+    return reply_text(response), sources, browsed, tried
+
+
+def answer_without_browsing(client, contents):
+    """رد من غير نت خالص — بنستخدمه لو التصفح وقف بسبب حد الاستخدام."""
+    instruction = (
+        "التصفح مش متاح دلوقتي. رد عادي على الأسئلة العامة من معرفتك. "
+        "لا تخمّن أخبار أو أسعار حالية ولا تعرض معلومة قديمة على إنها جديدة. "
+        f"لو الإجابة محتاجة تحقق مباشر ومش ممكن تجاوب من غيره، اكتب العلامة دي فقط: {NEEDS_LIVE_INFO}"
+    )
+    return client.models.generate_content(
+        model=MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction() + "\n" + instruction,
+            temperature=0.7,
+        ),
+    )
+
+
+def answer_from_web(client, contents, results):
+    """بديل لو أدوات التصفح نفسها اتعطلت: بندور بنفسنا ونجاوب من النتايج."""
+    prompt = "دي نتايج بحث حديثة من النت. جاوب منها بالعربي:\n\n" + format_results(results)
+    extra = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+    return client.models.generate_content(
+        model=MODEL,
+        contents=list(contents) + [extra],
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction() + BROWSE_INSTRUCTION,
+            temperature=0.7,
+        ),
+    )
+
+
+# ===== حفظ المحادثات في جدول Supabase المجاني =====
+CHAT_NOTE = "هذا الشات محفوظ بأمان ولا يستطيع أحد من المستخدمين الوصول إليه إلا في أوقات الضرورة القصوى"
+
+
+def save_chat(question, answer):
+    """بيحفظ السؤال والرد مع الوقت في Supabase. لو الإعدادات ناقصة أو حصل أي عطل بيسكت."""
+    try:
+        base = str(st.secrets["SUPABASE_URL"]).strip().rstrip("/")
+        key = str(st.secrets["SUPABASE_KEY"]).strip()
+        if not base.startswith("https://") or not key:
+            return
+        row = {
+            "created_at": datetime.now(CAIRO).isoformat(),
+            "question": question,
+            "answer": answer,
+        }
+        request = urllib.request.Request(
+            base + "/rest/v1/chats",
+            data=json.dumps(row).encode("utf-8"),
+            method="POST",
+            headers={
+                "apikey": key,
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=5):
+            pass
+    except Exception:
+        pass
+
+
+# 5. الكاش بيحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة.
+# معرّف الطلب مش جزء من مفتاح الكاش، وبنرجعه عشان نعرف الرد جديد ولا محفوظ.
+@st.cache_data(show_spinner=False, ttl=48 * 60 * 60, max_entries=300)
+def ask_rifai(question, history, _request_id):
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    contents = [
+        types.Content(role=role, parts=[types.Part.from_text(text=text)])
+        for role, text in history
+    ]
+    contents.append(
+        types.Content(role="user", parts=[types.Part.from_text(text=question)])
+    )
+
+    sources = {}
+    browsed = False
+    tried = False
+    try:
+        answer, sources, browsed, tried = browse_answer(client, contents, question)
+    except Exception as error:
+        if is_quota_error(error):
+            # حد الاستخدام: بنحاول مرة واحدة من غير تصفح خالص
+            tried = True
+            answer = reply_text(answer_without_browsing(client, contents))
+        elif is_tools_error(error):
+            # أدوات التصفح نفسها مش شغالة: بندور بنفسنا ونجاوب من نتايج البحث
+            results = web_search(question)
+            if not results:
+                raise
+            browsed = tried = True
+            for item in results:
+                sources.setdefault(item["url"], item["title"])
+            answer = reply_text(answer_from_web(client, contents, results))
+        else:
+            raise
+
+    answer = (answer or "").strip()
+    if not answer or NEEDS_LIVE_INFO in answer:
+        raise ValueError("No answer from Gemini")
+
+    return (
+        answer,
+        tuple((title, url) for url, title in sources.items()),   # (العنوان، اللينك)
+        (not browsed and tried),   # ملاحظة "من غير بحث" تظهر بس لو حاول ومقدرش
+        datetime.now(CAIRO),
+        _request_id,
+    )
+
+
+# 6. الهيدر العلوي
+st.markdown("""
+    <div class="hero-box">
+        <div class="hero-title">✨ رفاعي</div>
+        <div class="hero-sub">مساعدك الذكي اللي يدوّر في المواقع ويقراها بنفسه • اسأل في أي وقت</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+st.markdown("""
+<div class="owner-box">
+    أهلاً بك في مساحة <span class="owner-name">رفاعي</span>، مساعدك الذكي المصمم بروح مبتكرة ولمسة ودودة.<br>
+    هذا المشروع مملوك ومطوّر بإشراف <span class="owner-name">إياد عثمان سيد</span> ليجمع بين قدرته على تصفّح المواقع بنفسه ومتعة الحوار اليومي.
+</div>
+""", unsafe_allow_html=True)
+
+# 7. تهيئة سجل المحادثة
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+
+# 8. دالة عرض رسالة واحدة
+def show_message(msg):
+    avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
+    with st.chat_message(msg["role"], avatar=avatar):
+        # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
+        st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
+        st.markdown(msg["content"])
+        if msg.get("without_search"):
+            st.caption(NOTE_NO_SEARCH)
+        if msg.get("sources"):
+            with st.expander("🌐 المصادر من تصفّح رفاعي"):
+                for title, uri in msg["sources"]:
+                    st.markdown(f"- [{title}]({uri})")
+    if msg.get("from_cache"):
+        date = format_reply_time(msg["generated_at"])
+        st.markdown(
+            f'<div class="cache-date" dir="rtl" title="وقت إنشاء الرد بتوقيت القاهرة">{date}</div>',
+            unsafe_allow_html=True,
+        )
+
+
+# 9. شريط الاقتراحات + زر المسح
+selected_prompt = None
+col_title, col_clear = st.columns([5, 1], vertical_alignment="center")
+
+with col_title:
+    if len(st.session_state.messages) == 0:
+        st.markdown('<div class="suggest-title">💡 جرب تسأل رفاعي عن:</div>', unsafe_allow_html=True)
+
+with col_clear:
+    if st.button("🗑️ مسح", help="بدء محادثة جديدة"):
+        st.session_state.messages = []
+        st.rerun()
+
+if len(st.session_state.messages) == 0:
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        if st.button("📰 أهم أخبار التكنولوجيا النهاردة"):
+            selected_prompt = "إيه أهم أخبار التكنولوجيا والذكاء الاصطناعي النهاردة؟"
+    with c2:
+        if st.button("💱 سعر الدولار والذهب الآن"):
+            selected_prompt = "كام سعر الدولار والذهب في مصر النهاردة؟"
+    with c3:
+        if st.button("🚀 اقترح لي فكرة مشروع ذكي"):
+            selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
+
+# 10. عرض الرسائل السابقة
+for msg in st.session_state.messages:
+    show_message(msg)
+
+st.markdown(f'<div class="chat-note" dir="rtl">{CHAT_NOTE}</div>', unsafe_allow_html=True)
+
+# 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
+user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
+
+if user_input:
+    # نسجّل المحادثة القديمة الأول (من غير السؤال الجديد) عشان الكاش يشتغل صح
+    history = tuple(
+        ("user" if m["role"] == "user" else "model", history_text(m))
+        for m in st.session_state.messages
+    )
+
+    # نضيف رسالة المستخدم ونعرضها
+    st.session_state.messages.append({"role": "user", "content": user_input})
+    show_message({"role": "user", "content": user_input})
+
+    # نجيب الرد (من الكاش لو السؤال مكرر) ونعرضه
+    reply = {"role": "assistant"}
+    try:
+        request_id = uuid4().hex
+        with st.spinner("رفاعي بيدور في المواقع ويقرا..."):
+            answer, sources, without_search, generated_at, saved_id = ask_rifai(
+                user_input, history, request_id
+            )
+        reply.update(
+            content=answer,
+            sources=sources,
+            without_search=without_search,
+            generated_at=generated_at,
+            from_cache=saved_id != request_id,
+        )
+    except Exception:
+        # منعرضش تفاصيل الأخطاء التقنية في الشات.
+        reply["content"] = MSG_UNAVAILABLE
+
+    show_message(reply)
+    st.session_state.messages.append(reply)
+    save_chat(user_input, reply["content"])
