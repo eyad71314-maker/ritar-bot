@@ -1,3 +1,8 @@
+import re
+from datetime import datetime
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
 import streamlit as st
 from google import genai
 from google.genai import types
@@ -181,6 +186,22 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stChatMessage"] p { margin: 0 0 8px; }
 [data-testid="stChatMessage"] p:last-child { margin-bottom: 0; }
 [data-testid="stChatMessage"] ul, [data-testid="stChatMessage"] ol { margin: 0 0 8px; padding-right: 20px; }
+[data-testid="stChatMessage"] [data-testid="stCaptionContainer"] { opacity: 1; }
+[data-testid="stChatMessage"] [data-testid="stCaptionContainer"] p {
+    color: #9fb0c7;
+    font-family: 'Cairo', sans-serif;
+    text-align: right;
+}
+[data-testid="stChatMessage"]:has([data-testid="stCaptionContainer"]) { padding-bottom: 16px; }
+.cache-date {
+    width: fit-content;
+    max-width: 88%;
+    margin: -0.5rem auto 0.65rem 0;
+    padding-inline: 1.15rem;
+    color: #9fb0c7;
+    font-size: 0.78rem;
+    text-align: right;
+}
 
 /* حركة ظهور ناعمة للرسالة */
 @keyframes rise {
@@ -269,45 +290,80 @@ header[data-testid="stHeader"] { background: transparent; }
 </style>
 """, unsafe_allow_html=True)
 
-# 3. التحقق من وجود مفتاح API في Secrets
-if "GEMINI_API_KEY" not in st.secrets:
-    st.error("⚠️ مفتاح `GEMINI_API_KEY` غير موجود في Secrets! أضفه من إعدادات التطبيق في Streamlit Cloud.")
-    st.stop()
-
-client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-
-# 4. إعدادات شخصية رفاعي والبحث في جوجل
+# 3. إعدادات شخصية رفاعي والبحث في جوجل
 SYSTEM_INSTRUCTION = """
 أنت مساعد ذكي حصري ومتطور اسمك "رفاعي"، وقد أنشأك المالك "إياد عثمان سيد".
 - تحدث بأسلوب ودود، ذكي، ومباشر باللهجة المصرية أو العربية الفصحى البسيطة حسب أسلوب المستخدم.
-- إذا سألك أحد عن اسمك قل إنك "رفاعي"، وإذا سألك عن مالكك أو منشئك فاذكر بكل احترام وود أنه "إياد عثمان سيد".
-- لديك إمكانية الوصول المباشر إلى بحث Google للتحقق من الأخبار، الأسعار، والمعلومات الحديثة بدقة.
+- لو حد سألك عن اسمك قل إنك "رفاعي". ولو سألك مين عملك أو مين المالك أو مين المطوّر، قل بوضوح إن "إياد عثمان سيد" هو اللي عملك وصاحب المشروع. جاوب بطريقة دافئة ومبتكرة تناسب الكلام، مش مجرد اسم أو جملة محفوظة، ومن غير اختراع تفاصيل عنه.
+- لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكد منه، اذكر تاريخ الرد السابق لو موجود في سياق المحادثة. وضّح الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنش أي تاريخ.
 - نظّم إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة.
 """
 
 
-# رسايل رفاعي لما يتعذر يجاوب
-# بتظهر كرد عادي في المحادثة، مش كخطأ أحمر، ومش بنوري أي تفاصيل تقنية.
-MSG_QUOTA = "معلش، إياد قافل البحث دلوقتي. أول ما يشتغل جرّب تاني."
-MSG_FALLBACK = "معلش، مش قادر أجاوب دلوقتي. جرّب تاني بعد شوية."
+# لو مفيش إجابة، نعرض رسالة هادية من غير تفاصيل عن سبب العطل.
+MSG_UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
+NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
+NOTE_NO_SEARCH = "الإجابة دي من غير بحث على النت."
+MONTHS = (
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+    "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+)
+CAIRO = ZoneInfo("Africa/Cairo")
 
 
-def polite_error_text(error):
-    """بتحوّل أي خطأ تقني لرسالة هادية عشان المستخدم ميشوفش كود أو تفاصيل."""
-    text = str(error)
-    if "429" in text or "RESOURCE_EXHAUSTED" in text:
-        return MSG_QUOTA  # الطلبات خلصت
-    return MSG_FALLBACK  # أي مشكلة تانية (الشبكة، المفتاح، السيرفر)
+def is_quota_error(error):
+    return (
+        getattr(error, "code", None) == 429
+        or getattr(error, "status", None) == "RESOURCE_EXHAUSTED"
+        or bool(re.search(r"\b(429|RESOURCE_EXHAUSTED)\b", str(error)))
+    )
 
 
-# 5. الرد على السؤال — الكاش بيوفر من حد الاستخدام
-# الفكرة: لو نفس السؤال اتكرر بنفس المحادثة، الرد بييجي من الذاكرة
-# من غير أي طلب جديد للـ API، فمش بنصرف من الـ 500 طلب اليومية.
-# ttl = مدة حفظ الرد بالثواني (60*60 = ساعة). كبّرها لو عايز توفير أكتر،
-# وصغّرها لو عايز الردود تبقى أحدث (مهم في الأخبار والأسعار).
-@st.cache_data(show_spinner=False, ttl=60 * 60, max_entries=300)
-def ask_rifai(question, history):
-    """بترجع (الرد، المصادر) — وبتتنادى مرة واحدة بس لكل سؤال جديد."""
+def format_reply_time(generated_at, include_year=False):
+    day = f"{generated_at.day} {MONTHS[generated_at.month - 1]}"
+    if include_year:
+        day += f" {generated_at.year}"
+    hour = generated_at.hour % 12 or 12
+    period = "صباحًا" if generated_at.hour < 12 else "مساءً"
+    return f"{day}، {hour}:{generated_at.minute:02d} {period}"
+
+
+def history_text(msg):
+    # تاريخ الرد المحفوظ يروح للسياق عشان رفاعي يعرفه لو حد طلب التأكد.
+    if msg.get("from_cache"):
+        date = format_reply_time(msg["generated_at"], include_year=True)
+        return f'{msg["content"]}\n\n[تاريخ الرد المحفوظ: {date} بتوقيت القاهرة]'
+    return msg["content"]
+
+
+def generate_reply(client, contents, use_search):
+    if use_search:
+        instruction = "استخدم بحث Google للتحقق من الأخبار والأسعار الحالية. لا تعتمد على ردود قديمة للحقائق المتغيرة."
+        tools = [{"google_search": {}}]
+    else:
+        instruction = (
+            "بحث الويب غير متاح. رد عادي على الأسئلة العامة من معرفتك. "
+            "لا تخمّن أخبار أو أسعار حالية ولا تعرض معلومة قديمة على إنها جديدة. "
+            f"لو الإجابة محتاجة تحقق مباشر ومش ممكن تجاوب من غيره، اكتب العلامة دي فقط: {NEEDS_LIVE_INFO}"
+        )
+        tools = None
+
+    return client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_INSTRUCTION + "\n" + instruction,
+            tools=tools,
+            temperature=0.7,
+        ),
+    )
+
+
+# 4. الكاش بيحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة.
+# معرّف الطلب مش جزء من مفتاح الكاش، وبنرجعه عشان نعرف الرد جديد ولا محفوظ.
+@st.cache_data(show_spinner=False, ttl=48 * 60 * 60, max_entries=300)
+def ask_rifai(question, history, _request_id):
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     contents = [
         types.Content(role=role, parts=[types.Part.from_text(text=text)])
         for role, text in history
@@ -316,21 +372,25 @@ def ask_rifai(question, history):
         types.Content(role="user", parts=[types.Part.from_text(text=question)])
     )
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            tools=[{"google_search": {}}],  # تفعيل بحث جوجل الحي
-            temperature=0.7,
-        )
-    )
+    used_search = True
+    try:
+        response = generate_reply(client, contents, use_search=True)
+    except Exception as error:
+        if not is_quota_error(error):
+            raise
+        # لو البحث وقف بسبب الحد، نحاول مرة واحدة من غيره.
+        used_search = False
+        response = generate_reply(client, contents, use_search=False)
 
-    answer = response.text or "لم أتمكن من صياغة رد، حاول مرة أخرى."
+    answer = (response.text or "").strip()
+    if not answer or NEEDS_LIVE_INFO in answer:
+        raise ValueError("No answer from Gemini")
 
-    # استخراج روابط المصادر إن وجدت
+    generated_at = datetime.now(CAIRO)
+
+    # استخراج روابط المصادر من رد البحث لو موجودة
     sources = []
-    if response.candidates and response.candidates[0].grounding_metadata:
+    if used_search and response.candidates and response.candidates[0].grounding_metadata:
         chunks = response.candidates[0].grounding_metadata.grounding_chunks or []
         seen_urls = set()
         for chunk in chunks:
@@ -338,10 +398,10 @@ def ask_rifai(question, history):
                 seen_urls.add(chunk.web.uri)
                 sources.append((chunk.web.title or "مصدر من الويب", chunk.web.uri))
 
-    return answer, tuple(sources)
+    return answer, tuple(sources), used_search, generated_at, _request_id
 
 
-# 6. الهيدر العلوي
+# 5. الهيدر العلوي
 st.markdown("""
     <div class="hero-box">
         <div class="hero-title">✨ رفاعي</div>
@@ -356,25 +416,33 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# 7. تهيئة سجل المحادثة
+# 6. تهيئة سجل المحادثة
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-# 8. دالة عرض رسالة واحدة
+# 7. دالة عرض رسالة واحدة
 def show_message(msg):
     avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
     with st.chat_message(msg["role"], avatar=avatar):
         # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
         st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
         st.markdown(msg["content"])
+        if msg.get("without_search"):
+            st.caption(NOTE_NO_SEARCH)
         if msg.get("sources"):
             with st.expander("🌐 المصادر من بحث Google"):
                 for title, uri in msg["sources"]:
                     st.markdown(f"- [{title}]({uri})")
+    if msg.get("from_cache"):
+        date = format_reply_time(msg["generated_at"])
+        st.markdown(
+            f'<div class="cache-date" dir="rtl" title="وقت إنشاء الرد بتوقيت القاهرة">{date}</div>',
+            unsafe_allow_html=True,
+        )
 
 
-# 9. شريط الاقتراحات + زر المسح
+# 8. شريط الاقتراحات + زر المسح
 selected_prompt = None
 col_title, col_clear = st.columns([5, 1], vertical_alignment="center")
 
@@ -399,17 +467,17 @@ if len(st.session_state.messages) == 0:
         if st.button("🚀 اقترح لي فكرة مشروع ذكي"):
             selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
 
-# 10. عرض الرسائل السابقة
+# 9. عرض الرسائل السابقة
 for msg in st.session_state.messages:
     show_message(msg)
 
-# 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
+# 10. استقبال رسالة المستخدم (من الشات أو من الأزرار)
 user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
 
 if user_input:
     # نسجّل المحادثة القديمة الأول (من غير السؤال الجديد) عشان الكاش يشتغل صح
     history = tuple(
-        ("user" if m["role"] == "user" else "model", m["content"])
+        ("user" if m["role"] == "user" else "model", history_text(m))
         for m in st.session_state.messages
     )
 
@@ -418,18 +486,23 @@ if user_input:
     show_message({"role": "user", "content": user_input})
 
     # نجيب الرد (من الكاش لو السؤال مكرر) ونعرضه
+    reply = {"role": "assistant"}
     try:
+        request_id = uuid4().hex
         with st.spinner("رفاعي يبحث ويفكر..."):
-            full_response, sources_list = ask_rifai(user_input, history)
-    except Exception as e:
-        # أي مشكلة في الـ API (حد الاستخدام، الشبكة، المفتاح) بتتحول لرد هادي
-        # بدل ما نعرض الاستثناء الخام للمستخدم
-        full_response, sources_list = polite_error_text(e), ()
+            answer, sources, used_search, generated_at, saved_id = ask_rifai(
+                user_input, history, request_id
+            )
+        reply.update(
+            content=answer,
+            sources=sources,
+            without_search=not used_search,
+            generated_at=generated_at,
+            from_cache=saved_id != request_id,
+        )
+    except Exception:
+        # منعرضش تفاصيل الأخطاء التقنية في الشات.
+        reply["content"] = MSG_UNAVAILABLE
 
-    reply = {
-        "role": "assistant",
-        "content": full_response,
-        "sources": list(sources_list)
-    }
     show_message(reply)
     st.session_state.messages.append(reply)
