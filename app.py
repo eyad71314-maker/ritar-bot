@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import re
 import socket
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -387,6 +388,17 @@ LIVE_WORDS = (
     "طقس", "الدولار", "الذهب", "بورصة", "عملة", "ترتيب", "تحديث", "today", "price",
     "news", "latest", "current",
 )
+
+
+def log_error(tag, error):
+    """بنسجّل العطل الحقيقي في لوج ستريمليت بتاج قصير، عشان يبان في اللوج ويتقري بعد كده.
+
+    الكلام ده بيروح للوج بس، مش للصفحة ولا للمستخدم.
+    """
+    try:
+        print(f"[rifai:{tag}] {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+    except Exception:
+        pass
 
 
 def is_quota_error(error):
@@ -881,19 +893,24 @@ def read_from_archive(url):
 def fetch_page(url):
     """بيفتح لينك ويقرا نص الصفحة. بيرجع dict أو None لو مش راضي يفتح."""
     url = (url or "").strip()
-    if not is_public_url(url):
+    try:
+        if not is_public_url(url):
+            return None
+        status, raw, charset = http_get(url, timeout=8)
+        text, title = "", ""
+        if status == 200 and raw:
+            text, title = page_text(decode_page(raw, charset))
+        for fallback in (read_with_reader, read_from_archive):
+            if len(text) >= 200:
+                break
+            # صفحات كتير بتمنع القراءة المباشرة أو بتعتمد على جافاسكريبت
+            other_text, other_title = fallback(url)
+            if len(other_text) > len(text):
+                text, title = other_text, other_title or title
+    except Exception as error:
+        # أي عطل في الشبكة أو في الصفحة نفسها: بنسجّله ونكمّل كأن الصفحة مش راضية تفتح
+        log_error("page_failed", error)
         return None
-    status, raw, charset = http_get(url, timeout=8)
-    text, title = "", ""
-    if status == 200 and raw:
-        text, title = page_text(decode_page(raw, charset))
-    for fallback in (read_with_reader, read_from_archive):
-        if len(text) >= 200:
-            break
-        # صفحات كتير بتمنع القراءة المباشرة أو بتعتمد على جافاسكريبت
-        other_text, other_title = fallback(url)
-        if len(other_text) > len(text):
-            text, title = other_text, other_title or title
     if len(text) < 120:
         return None
     return {"url": url, "title": title or url, "text": text}
@@ -929,7 +946,11 @@ def read_pages(results, count=READ_PAGES, deadline=READ_DEADLINE):
                 break
             for future in done:
                 pending.pop(future)
-                page = future.result()
+                try:
+                    page = future.result()
+                except Exception as error:
+                    log_error("page_failed", error)
+                    page = None
                 if page and len(page["text"]) >= GOOD_PAGE_CHARS:
                     pages.append(page)
             if len(pages) >= ENOUGH_PAGES:
@@ -942,7 +963,12 @@ def read_pages(results, count=READ_PAGES, deadline=READ_DEADLINE):
 
 def search_and_read(query):
     """بحث + قراية أهم الصفحات. بيرجع (نص للموديل، النتايج، الصفحات اللي اتقرت)."""
-    results = web_search(query)
+    try:
+        results = web_search(query)
+    except Exception as error:
+        # البحث نفسه وقع: بنرجّع مفيش نتايج بدل ما السؤال كله يفشل
+        log_error("search_failed", error)
+        return "", [], []
     if not results:
         return "", [], []
     pages = read_pages(results)
@@ -1009,6 +1035,9 @@ def function_calls(response):
 
 def same_url(url):
     return (url or "").strip().split("#")[0].rstrip("/")
+
+
+TOOL_BROKEN = "الصفحة دي مش راضية تفتح دلوقتي. جرّب لينك تاني أو جاوب من نتايج البحث."
 
 
 def run_tool(call, sources):
@@ -1095,9 +1124,16 @@ def browse_answer(client, contents, question, result):
     # سؤال محتاج معلومة حالية: بندور بنفسنا الأول وندي الموديل النتايج ونص أهم الصفحات
     # في نفس الرسالة، عشان السؤال يخلص في نداء واحد بدل ما الموديل يطلب بحث وبعدين صفحة.
     if needs_fresh_info(question):
-        found, results, pages = search_and_read(clean_query(question))
+        # حاولنا ندور على نت، فلو التصفح مش راضي يشتغل لازم تظهر ملاحظة "من غير بحث"
+        result["tried"] = True
+        try:
+            found, results, pages = search_and_read(clean_query(question))
+        except Exception as error:
+            # البحث وقع (شبكة أو موقع): بنجاوب من معرفة الموديل بدل ما السؤال يفشل
+            log_error("search_failed", error)
+            found, results, pages = "", [], []
         if results:
-            result["browsed"] = result["tried"] = True
+            result["browsed"] = True
             for item in results:
                 sources.setdefault(item["url"], item["title"])
             for page in pages:
@@ -1119,14 +1155,19 @@ def browse_answer(client, contents, question, result):
             role="model", parts=[types.Part(function_call=call) for call in calls]))
         tool_parts = []
         for call in calls:
-            output, worked = run_tool(call, sources)
+            try:
+                output, worked = run_tool(call, sources)
+            except Exception as error:
+                # الأداة وقعت (بحث أو صفحة): بنقول للموديل إنها مش شغالة ونكمّل
+                log_error("tool_failed", error)
+                output, worked = TOOL_BROKEN, False
             result["browsed"] = result["browsed"] or worked
             tool_parts.append(types.Part.from_function_response(
                 name=call.name, response={"result": output}))
         contents.append(types.Content(role="user", parts=tool_parts))
 
 
-def answer_without_browsing(client, contents):
+def answer_without_browsing(client, contents, retries=RETRY_DELAYS):
     """رد من غير نت خالص — بنستخدمه لو التصفح وقف بسبب حد الاستخدام."""
     instruction = (
         "التصفح مش متاح دلوقتي. رد عادي على الأسئلة العامة من معرفتك. "
@@ -1140,7 +1181,7 @@ def answer_without_browsing(client, contents):
             system_instruction=system_instruction() + "\n" + instruction,
             temperature=0.7,
         ),
-        retries=(),
+        retries=retries,
     )
 
 
@@ -1188,8 +1229,9 @@ def save_chat(question, answer):
         )
         with urllib.request.urlopen(request, timeout=5):
             pass
-    except Exception:
-        pass
+    except Exception as error:
+        # الحفظ مش جزء من الرد: لو وقع بنسجّله في اللوج وبس
+        log_error("save_failed", error)
 
 
 # 5. الكاش: بنحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة،
@@ -1257,6 +1299,8 @@ def fallback_answer(client, contents, question, error, result):
         raise error
     text = (text or "").strip()
     if not text or NEEDS_LIVE_INFO in text:
+        log_error("no_answer", ValueError("fallback came back empty" if not text
+                                          else "fallback asked for a live check"))
         raise ValueError("No answer from Gemini")
     return text
 
@@ -1281,6 +1325,8 @@ def ask_rifai(question, history, result):
             pieces.append(piece)
             yield piece
     except Exception as error:
+        # بنسجّل العطل الحقيقي في اللوج، والصفحة بتشوف الرسالة الهادية بس
+        log_error("answer_failed", error)
         # لو الكلام بدأ يظهر على الشاشة بنسيب اللي ظهر بدل ما نلخبطه برسالة عطل
         if not pieces:
             text = fallback_answer(client, contents, question, error, result)
@@ -1289,6 +1335,8 @@ def ask_rifai(question, history, result):
 
     answer = "".join(pieces).strip()
     if not answer or NEEDS_LIVE_INFO in answer:
+        log_error("no_answer", ValueError("empty answer" if not answer
+                                          else "model asked for a live check"))
         raise ValueError("No answer from Gemini")
     result.update(
         answer=answer,
@@ -1415,13 +1463,18 @@ if user_input:
                     without_search=result["without_search"],
                     generated_at=result["generated_at"],
                 )
-                cache_put(user_input, history, reply)
+                try:
+                    cache_put(user_input, history, reply)
+                except Exception as error:
+                    # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
+                    log_error("cache_failed", error)
             except DailyQuotaExceeded:
                 # الحد اليومي خلص: بنقول الحقيقة في جملة واحدة بدل الرسالة العامة
                 reply["content"] = MSG_DAILY_QUOTA
                 st.markdown(MSG_DAILY_QUOTA)
-            except Exception:
-                # منعرضش تفاصيل الأخطاء التقنية في الشات.
+            except Exception as error:
+                # منعرضش تفاصيل الأخطاء التقنية في الشات، بس بنسجّلها في اللوج بتاج.
+                log_error("answer_failed", error)
                 reply["content"] = MSG_UNAVAILABLE
                 st.markdown(MSG_UNAVAILABLE)
     st.session_state.messages.append(reply)

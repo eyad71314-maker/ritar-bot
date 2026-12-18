@@ -580,17 +580,18 @@ def test_repeat_uses_cache_with_original_time_and_no_api_call(use_fallback):
 
 def test_failed_attempt_is_not_cached():
     question = "إيه أخبار التكنولوجيا النهارده؟"
-    # ثلاث محاولات للتصفح + محاولة واحدة من غير تصفح، وبعدهم الرد في المرة التانية.
-    api, mock = fake_api(*([rate_limit()] * 4), "رد جديد من التصفح")
+    # ثلاث محاولات للتصفح + ثلاث محاولات من غير تصفح، وبعدهم الرد في المرة التانية.
+    api, mock = fake_api(*([rate_limit()] * 6), "رد جديد من التصفح")
     with mock, fast_sleep(), fake_web():
         at = start(question)
         assert at.chat_message[1].markdown[1].value == UNAVAILABLE
         at = repeat(at, question)
 
     check_no_error(at)
-    assert api.call_count == 5
+    assert api.call_count == 7
     assert at.chat_message[1].markdown[1].value == "رد جديد من التصفح"
-    assert not at.caption
+    # السؤال محتاج معلومة حالية والبحث مرجّعش نتايج، فالملاحظة بتظهر مع الرد
+    assert [note.value for note in at.caption] == [NO_SEARCH]
 
 
 def test_cache_works_next_day_then_expires_after_two_days():
@@ -961,3 +962,105 @@ def test_search_result_text_includes_page_text_and_page_is_cached():
     tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response.response["result"]
     assert "6645 جنيه" in tool_result
     assert len(gold_fetches) == 1
+
+
+# ===== الأعطال اللي مش المفروض تطلع رسالة العطل =====
+def test_knowledge_answer_is_retried_before_the_polite_line():
+    # الحد في الدقيقة اتملى: ثلاث محاولات للتصفح، وبعدها الرد من غير تصفح بيتجرّب
+    # كمان بدل ما الرسالة الهادية تظهر على طول.
+    api, mock = fake_api(
+        rate_limit(), rate_limit(), rate_limit(), rate_limit(), "أهلاً! أنا رفاعي.",
+    )
+    with mock, fast_sleep(), fake_web():
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    assert api.call_count == 5
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+    assert UNAVAILABLE not in [m.value for m in at.markdown]
+
+
+def test_polite_line_keeps_the_real_error_in_the_log(capsys):
+    api, mock = fake_api(RuntimeError("boom"))
+    with mock, fake_web():
+        at = start("سؤال للتجربة")
+
+    check_no_error(at)
+    assert at.chat_message[1].markdown[1].value == UNAVAILABLE
+    assert "[rifai:answer_failed] RuntimeError: boom" in capsys.readouterr().err
+
+
+def test_page_that_crashes_is_skipped_instead_of_failing_the_answer():
+    api, mock = fake_api(tool_response("search_web", query="سعر الذهب"), "سعر الذهب النهارده 5795 جنيه.")
+    pages = {"duckduckgo.com": (200, SEARCH_HTML), "example.com": RuntimeError("boom")}
+    with mock, fake_web(pages):
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert at.chat_message[1].markdown[1].value == "سعر الذهب النهارده 5795 جنيه."
+    assert UNAVAILABLE not in [m.value for m in at.markdown]
+
+
+def test_save_failure_is_logged_and_not_shown(capsys):
+    at, net = start_saving("سؤال", pages={"supabase.co": urllib.error.URLError("down")})
+    check_no_error(at)
+    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+    assert "[rifai:save_failed]" in capsys.readouterr().err
+
+
+def test_crashing_search_returns_no_results_instead_of_raising(rifai, capsys):
+    with patch.object(rifai, "web_search", side_effect=RuntimeError("dns down")):
+        assert rifai.search_and_read("سعر الدولار") == ("", [], [])
+    assert "[rifai:search_failed] RuntimeError: dns down" in capsys.readouterr().err
+
+
+def test_crashing_page_fetch_returns_none_and_is_logged(rifai, capsys):
+    with fake_web({"example.com": RuntimeError("boom")}):
+        assert rifai.fetch_page("https://example.com/page") is None
+    assert "[rifai:page_failed]" in capsys.readouterr().err
+
+
+def test_page_that_crashes_while_reading_is_skipped(rifai, capsys):
+    results = [item("https://a.example/1"), item("https://b.example/2")]
+    good = {"title": "ب", "text": "كلام " * 100}
+
+    def read(url):
+        if "a.example" in url:
+            raise RuntimeError("boom")
+        return dict(good, url=url)
+
+    with patch.object(rifai, "read_page", side_effect=read):
+        pages = rifai.read_pages(results)
+    assert [page["url"] for page in pages] == ["https://b.example/2"]
+    assert "[rifai:page_failed]" in capsys.readouterr().err
+
+
+def test_tool_that_crashes_does_not_end_the_answer(rifai, capsys):
+    model = FakeModel([tool_response("open_page", url="https://x.example/1"), "الرد النهائي"])
+    client = MagicMock()
+    client.models = model
+    result = {"sources": {}, "browsed": False, "tried": False}
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text="سؤال عادي")])]
+    with patch.object(rifai, "run_tool", side_effect=RuntimeError("boom")):
+        text = "".join(rifai.browse_answer(client, contents, "سؤال عادي", result))
+
+    assert text == "الرد النهائي"
+    assert model.call_count == 2
+    assert "[rifai:tool_failed] RuntimeError: boom" in capsys.readouterr().err
+
+
+def test_ask_rifai_answers_from_knowledge_when_search_crashes(rifai, capsys):
+    model = FakeModel(["مش متأكد من سعر النهارده، جرّب تسألني تاني."])
+    client = MagicMock()
+    client.models = model
+    result = {"sources": {}, "browsed": False, "tried": False}
+    with patch.object(rifai, "st", SimpleNamespace(secrets={"GEMINI_API_KEY": "k"})), \
+            patch("google.genai.Client", return_value=client), \
+            patch.object(rifai, "web_search", side_effect=RuntimeError("dns down")):
+        text = "".join(rifai.ask_rifai("سعر الدولار النهارده كام؟", (), result))
+
+    assert text == "مش متأكد من سعر النهارده، جرّب تسألني تاني."
+    assert model.call_count == 1
+    # الملاحظة اللي بتظهر للمستخدم: الإجابة من غير بحث
+    assert result["without_search"] is True
+    assert "[rifai:search_failed] RuntimeError: dns down" in capsys.readouterr().err
