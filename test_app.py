@@ -650,3 +650,80 @@ def test_model_cannot_open_a_url_it_did_not_get_from_search():
         at.chat_input[0].set_value("اشرحلي حاجة").run()
     check_no_error(at)
     assert net.call_args_list == []
+
+
+# ===== جودة البحث والسرعة =====
+import time as _time
+
+
+def item(url, title="عنوان سعر"):
+    return {"title": title, "url": url, "snippet": "سعر"}
+
+
+def test_query_is_cleaned_and_dated(rifai):
+    query = rifai.clean_query("ممكن تقولي كام سعر الدولار النهاردة؟")
+    assert "ممكن" not in query and "؟" not in query
+    assert "الدولار" in query and str(rifai.datetime.now(rifai.CAIRO).year) in query
+    assert rifai.clean_query("اشرح الجاذبية") == "اشرح الجاذبية"
+
+
+def test_results_are_deduped_and_authoritative_first(rifai):
+    ddg = [item("https://www.blog.example/a"), item("https://news.example/x/"), item("https://blog.example/a#top")]
+    bing = [item("https://ar.wikipedia.org/wiki/x"), item("https://news.example/x"), item("https://other.example/1")]
+    merged = rifai.merge_results([ddg, bing])
+    urls = [m["url"] for m in merged]
+    assert len({rifai.url_key(u) for u in urls}) == len(urls)
+    assert urls[0].startswith("https://ar.wikipedia.org")
+    many = rifai.merge_results([[item(f"https://same.example/{n}") for n in range(5)]])
+    assert len(many) == 2   # أقصى نتيجتين من الموقع الواحد
+
+
+def test_stalled_page_is_skipped_and_answer_starts_early(rifai):
+    good = {"title": "ت", "text": "كلام " * 100}
+
+    def fake_read(url):
+        if "slow" in url:
+            _time.sleep(3)
+            return None
+        return dict(good, url=url)
+
+    results = [item("https://a.example/1"), item("https://slow.example/2"), item("https://b.example/3")]
+    with patch.object(rifai, "read_page", side_effect=fake_read):
+        started = _time.monotonic()
+        pages = rifai.read_pages(results)
+    assert _time.monotonic() - started < 2
+    assert [p["url"] for p in pages] == ["https://a.example/1", "https://b.example/3"]
+
+
+def test_deadline_returns_what_is_ready(rifai):
+    with patch.object(rifai, "read_page", side_effect=lambda url: _time.sleep(3)):
+        started = _time.monotonic()
+        assert rifai.read_pages([item("https://slow.example/1")], deadline=0.3) == []
+    assert _time.monotonic() - started < 2
+
+
+def test_archive_is_second_way_to_read_blocked_pages(rifai):
+    snapshot = "https://web.archive.org/web/20261201000000/https://blocked.example/p"
+    available = json.dumps({"archived_snapshots": {"closest": {"url": snapshot, "timestamp": "20261201000000"}}})
+    body = "<html><body><p>" + "محتوى الصفحة المحفوظة عن الموضوع. " * 20 + "</p></body></html>"
+    pages = {"web.archive.org/web/": (200, body), "archive.org/wayback/available": (200, available)}
+    with fake_web(pages):   # القارئ الأول بيفشل (403) فبنروح للأرشيف
+        page = rifai.fetch_page("https://blocked.example/p")
+    assert page and "محتوى الصفحة المحفوظة" in page["text"]
+    assert "2026-12-01" in page["text"]
+
+
+def test_search_result_text_includes_page_text_and_page_is_cached():
+    st.cache_data.clear()
+    api, mock = fake_api(tool_response("search_web", query="سعر الذهب"), "عيار 21 بـ 5795 جنيه")
+    pages = {"duckduckgo.com": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)}
+    at = AppTest.from_file(APP, default_timeout=20)
+    at.secrets["GEMINI_API_KEY"] = "k"
+    with mock, fake_web(pages) as net:
+        at.run()
+        at.chat_input[0].set_value("سعر الذهب").run()
+        gold_fetches = [c for c in net.call_args_list if "example.com/gold-price" in c.args[0].full_url]
+    check_no_error(at)
+    tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response.response["result"]
+    assert "6645 جنيه" in tool_result
+    assert len(gold_fetches) == 1

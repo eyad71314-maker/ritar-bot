@@ -1,6 +1,8 @@
 import base64
 import json
 import ipaddress
+import time
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import re
 import socket
 import urllib.error
@@ -334,7 +336,9 @@ SYSTEM_INSTRUCTION = """
 
 # تعليمات بتتضاف لما يكون معاه أدوات التصفح
 BROWSE_INSTRUCTION = """
-- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: ابحث في المواقع الأول، وبعدين افتح صفحة أو اتنين من النتايج واقرا محتواهم، وبعدين جاوب.
+- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: ابحث في المواقع الأول وجاوب من نص الصفحات اللي اتقرت مش من المقتطفات بس.
+- حوّل سؤال المستخدم لكلمات بحث قصيرة ودقيقة (الموضوع + البلد + السنة لو مهمة)، ولو في أكتر من جانب ابحث أكتر من مرة بكلمات مختلفة في نفس الجولة.
+- فضّل الموقع المتخصص أو الرسمي في الموضوع على المواقع العامة، وقارن بين مصدرين لو الأرقام مهمة، ولو اختلفوا اذكر ده.
 - جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
 - لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
 - لو البحث مش راجع نتايج، ابحث تاني بكلمات تانية أو باسم موقع بيجيب المعلومة دي، وافتح بس اللينكات اللي بتطلع في النتايج.
@@ -359,6 +363,12 @@ BROWSER_UA = (
 SEARCH_RESULTS = 5   # عدد النتايج اللي بنبعتهم للموديل من كل بحث
 PAGE_CHARS = 3500    # أقصى نص بنبعته للموديل من الصفحة الواحدة
 NET_TIMEOUT = 12     # ثواني قبل ما نستسلم لموقع بطيء
+READ_PAGES = 3       # أقصى عدد صفحات بنقراها بالتوازي بعد كل بحث
+ENOUGH_PAGES = 2     # لو اتقرت صفحتين كويسين مش بنستنى الباقي
+READ_DEADLINE = 8    # ثواني، بعدها بنكمّل باللي وصلنا ونسيب الصفحة البطيئة
+GOOD_PAGE_CHARS = 300
+PER_PAGE_CHARS = 1800   # من كل صفحة بنبعت للموديل
+PAGE_CACHE_SECONDS = 10 * 60
 MAX_TOOL_ROUNDS = 4  # أقصى عدد جولات تصفح قبل ما نطلب الرد النهائي
 
 # كلمات بتقول إن السؤال محتاج معلومة حالية (سعر، خبر، نتيجة، طقس...)
@@ -665,28 +675,103 @@ def relevant_results(results, query):
     words = [word for word in re.split(r"\W+", query.lower()) if len(word) >= 3]
     if not words:
         return results
+    need = min(2, len(words))   # لازم كلمتين على الأقل من السؤال يظهروا في النتيجة
     good = []
     for item in results:
         haystack = (item["title"] + " " + item["snippet"]).lower()
-        if any(word in haystack for word in words):
+        if sum(word in haystack for word in words) >= need:
             good.append(item)
     return good
 
 
-def web_search(query):
-    """بيدوّر في المواقع بنفسه: بيجرب أكتر من مصدر لحد ما يلاقي نتايج ليها علاقة بالسؤال."""
-    for engine in (search_duckduckgo, search_bing, search_wikipedia):
-        for _ in range(2 if engine is search_duckduckgo else 1):
-            try:
-                results = engine(query)
-            except Exception:
-                break
-            good = relevant_results(results, query)
-            if good:
-                return good[:SEARCH_RESULTS]
-            if not results:
-                break
+FILLER_WORDS = {
+    "ايه", "إيه", "هو", "هي", "ده", "دي", "دا", "لو", "سمحت", "ممكن", "عايز", "عايزة",
+    "قولي", "قوللي", "عرفني", "اعرف", "أعرف", "يا", "رفاعي", "من", "فضلك", "تقدر",
+    "please", "tell", "me", "what", "is", "the",
+}
+TRUSTED_SUFFIXES = (".gov", ".edu", ".gov.eg", ".edu.eg", ".int", ".org.eg")
+TRUSTED_HOSTS = (
+    "reuters.com", "apnews.com", "bbc.com", "aljazeera.net", "aljazeera.com", "who.int", "un.org",
+)
+ENCYCLOPEDIAS = ("wikipedia.org", "britannica.com")   # كويسة للمعلومة الثابتة بس، مش للأسعار والأخبار
+
+
+def clean_query(question):
+    """بنحوّل السؤال لكلمات بحث: من غير حشو وعلامات، ولو السؤال عن حاجة حالية بنزود السنة."""
+    words = [w for w in re.split(r"[\s؟?!.,،:;\"'()]+", question) if w]
+    kept = [w for w in words if w.lower() not in FILLER_WORDS]
+    query = " ".join(kept or words)[:200]
+    year = str(datetime.now(CAIRO).year)
+    if needs_fresh_info(question) and year not in query:
+        query += " " + year
+    return query
+
+
+def url_key(url):
+    """مفتاح بيخلي نفس الصفحة بلينكات مختلفة شوية تتحسب مرة واحدة."""
+    parts = urllib.parse.urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if host.startswith("www.") or host.startswith("m."):
+        host = host.split(".", 1)[1]
+    return host + parts.path.rstrip("/").lower()
+
+
+def authority(url, fresh=False):
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if not fresh and any(host == h or host.endswith("." + h) for h in ENCYCLOPEDIAS):
+        return 2
+    if any(host == h or host.endswith("." + h) for h in TRUSTED_HOSTS):
+        return 2
+    return 1 if host.endswith(TRUSTED_SUFFIXES) else 0
+
+
+def merge_results(groups, limit=SEARCH_RESULTS, fresh=False):
+    """بيدمج نتايج كذا محرك: بيشيل المكرر، بيفضّل المواقع الموثوقة، وأقصى نتيجتين من كل موقع."""
+    seen, merged = set(), []
+    for rank_in_group, group in enumerate(zip(*[g + [None] * (max(map(len, groups)) - len(g)) for g in groups])):
+        for item in group:
+            if item and url_key(item["url"]) not in seen:
+                seen.add(url_key(item["url"]))
+                merged.append((rank_in_group, item))
+    merged.sort(key=lambda pair: (pair[0] - authority(pair[1]["url"], fresh) * 1.5))
+    per_host, final = {}, []
+    for _, item in merged:
+        host = (urllib.parse.urlsplit(item["url"]).hostname or "").lower()
+        if per_host.get(host, 0) >= 2:
+            continue
+        per_host[host] = per_host.get(host, 0) + 1
+        final.append(item)
+    return final[:limit]
+
+
+def run_engine(engine, query):
+    for _ in range(2 if engine is search_duckduckgo else 1):
+        try:
+            results = engine(query)
+        except Exception:
+            return []
+        good = relevant_results(results, query)
+        if good:
+            return good
+        if not results:
+            break
     return []
+
+
+def web_search(query):
+    """بيدوّر في أكتر من مصدر مع بعض (من غير جوجل) ويدمج النتايج من غير تكرار."""
+    query = (query or "").strip()
+    if not query:
+        return []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(run_engine, engine, query) for engine in (search_duckduckgo, search_bing)]
+        groups = [f.result() for f in futures]
+    fresh = needs_fresh_info(query)
+    results = merge_results([g for g in groups if g], fresh=fresh)
+    if len(results) < 2 and not fresh:   # الموسوعة مش مصدر أسعار ولا أخبار
+        wiki = run_engine(search_wikipedia, query)
+        results = merge_results([g for g in (results, wiki) if g])
+    return results
 
 
 def read_with_reader(url):
@@ -705,23 +790,103 @@ def read_with_reader(url):
     return re.sub(r"\n{3,}", "\n\n", body).strip()[:PAGE_CHARS], title
 
 
+def read_from_archive(url):
+    """طريقة تانية لقراية الصفحات اللي بتمنع الجلب العادي: آخر نسخة محفوظة في أرشيف الإنترنت."""
+    if not is_public_url(url):
+        return "", ""
+    api = "https://archive.org/wayback/available?" + urllib.parse.urlencode({"url": url})
+    status, raw, charset = http_get(api, timeout=6)
+    if status != 200 or not raw:
+        return "", ""
+    try:
+        closest = json.loads(decode_page(raw, charset))["archived_snapshots"]["closest"]
+        snapshot, stamp = closest["url"], closest["timestamp"]
+    except Exception:
+        return "", ""
+    status, raw, charset = http_get(snapshot, timeout=8)
+    if status != 200 or not raw:
+        return "", ""
+    text, title = page_text(decode_page(raw, charset))
+    if not text:
+        return "", ""
+    note = f"[نسخة محفوظة من الأرشيف بتاريخ {stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}، ممكن تكون قديمة]\n"
+    return note + text, title
+
+
 def fetch_page(url):
     """بيفتح لينك ويقرا نص الصفحة. بيرجع dict أو None لو مش راضي يفتح."""
     url = (url or "").strip()
     if not is_public_url(url):
         return None
-    status, raw, charset = http_get(url, timeout=15)
+    status, raw, charset = http_get(url, timeout=8)
     text, title = "", ""
     if status == 200 and raw:
         text, title = page_text(decode_page(raw, charset))
-    if len(text) < 200:
+    for fallback in (read_with_reader, read_from_archive):
+        if len(text) >= 200:
+            break
         # صفحات كتير بتمنع القراءة المباشرة أو بتعتمد على جافاسكريبت
-        other_text, other_title = read_with_reader(url)
+        other_text, other_title = fallback(url)
         if len(other_text) > len(text):
             text, title = other_text, other_title or title
     if len(text) < 120:
         return None
     return {"url": url, "title": title or url, "text": text}
+
+
+@st.cache_data(show_spinner=False, ttl=PAGE_CACHE_SECONDS, max_entries=100)
+def cached_page(url):
+    """كاش قصير للصفحات عشان نفس الصفحة متتجابش تاني كل مرة. الفشل مش بيتخزن."""
+    page = fetch_page(url)
+    if page is None:
+        raise LookupError(url)
+    return page
+
+
+def read_page(url):
+    try:
+        return cached_page(url)
+    except Exception:
+        return None
+
+
+def read_pages(results, count=READ_PAGES, deadline=READ_DEADLINE):
+    """بيقرا أول صفحات من النتايج بالتوازي. بيكمّل أول ما تتقري صفحتين كويسين أو الوقت يخلص،
+    والصفحة البطيئة بتتساب."""
+    urls = [item["url"] for item in results[:count]]
+    pool = ThreadPoolExecutor(max_workers=max(1, len(urls)))
+    pending = {pool.submit(read_page, url): url for url in urls}
+    pages, end = [], time.monotonic() + deadline
+    try:
+        while pending and time.monotonic() < end:
+            done, _ = wait(pending, timeout=end - time.monotonic(), return_when=FIRST_COMPLETED)
+            if not done:
+                break
+            for future in done:
+                pending.pop(future)
+                page = future.result()
+                if page and len(page["text"]) >= GOOD_PAGE_CHARS:
+                    pages.append(page)
+            if len(pages) >= ENOUGH_PAGES:
+                break
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    order = {url: number for number, url in enumerate(urls)}
+    return sorted(pages, key=lambda page: order.get(page["url"], 99))
+
+
+def search_and_read(query):
+    """بحث + قراية أهم الصفحات. بيرجع (نص للموديل، النتايج، الصفحات اللي اتقرت)."""
+    results = web_search(query)
+    if not results:
+        return "", [], []
+    pages = read_pages(results)
+    text = format_results(results)
+    if pages:
+        text += "\n\nنص الصفحات اللي اتقرت (اعتمد عليه مش على المقتطفات):\n"
+        for page in pages:
+            text += f'\n--- {page["title"]}\n{page["url"]}\n{page["text"][:PER_PAGE_CHARS]}\n'
+    return text, results, pages
 
 
 def format_results(results):
@@ -736,7 +901,7 @@ def format_results(results):
 BROWSE_TOOL = types.Tool(function_declarations=[
     types.FunctionDeclaration(
         name="search_web",
-        description="ابحث في المواقع عن معلومة. بيرجع نتايج فيها العنوان واللينك والمقتطف.",
+        description="ابحث في المواقع عن معلومة. بيرجع نتايج وكمان نص أهم صفحاتها. اكتب كلمات بحث قصيرة ودقيقة مش السؤال كامل.",
         parameters=types.Schema(
             type="OBJECT",
             properties={"query": types.Schema(type="STRING", description="كلمات البحث")},
@@ -794,12 +959,14 @@ def run_tool(call, sources):
         sources[page["url"]] = page["title"]
         return f'عنوان الصفحة: {page["title"]}\n\n{page["text"]}', True
 
-    results = web_search(str(args.get("query", "")))
+    text, results, pages = search_and_read(str(args.get("query", "")))
     if not results:
         return "مفيش نتايج بحث دلوقتي.", False
     for item in results:
         sources.setdefault(item["url"], item["title"])
-    return format_results(results), True
+    for page in pages:
+        sources[page["url"]] = page["title"]
+    return text, True
 
 
 def browse_answer(client, contents, question):
@@ -824,14 +991,15 @@ def browse_answer(client, contents, question):
         if not calls:
             # لو سؤال بيحتاج معلومة حالية والموديل مردش من النت، بندور بنفسنا
             if first_round and not browsed and needs_fresh_info(question):
-                results = web_search(question)
+                found, results, pages = search_and_read(clean_query(question))
                 if results:
                     browsed = tried = True
                     for item in results:
                         sources.setdefault(item["url"], item["title"])
+                    for page in pages:
+                        sources[page["url"]] = page["title"]
                     contents.append(types.Content(role="user", parts=[types.Part.from_text(
-                        text="دي نتايج بحث حديثة من النت، اقراها وجاوب منها:\n\n"
-                             + format_results(results)
+                        text="دي نتايج بحث حديثة من النت، اقراها وجاوب منها:\n\n" + found
                     )]))
                     first_round = False
                     continue
@@ -879,9 +1047,9 @@ def answer_without_browsing(client, contents):
     )
 
 
-def answer_from_web(client, contents, results):
+def answer_from_web(client, contents, found):
     """بديل لو أدوات التصفح نفسها اتعطلت: بندور بنفسنا ونجاوب من النتايج."""
-    prompt = "دي نتايج بحث حديثة من النت. جاوب منها بالعربي:\n\n" + format_results(results)
+    prompt = "دي نتايج بحث حديثة من النت. جاوب منها بالعربي:\n\n" + found
     extra = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
     return client.models.generate_content(
         model=MODEL,
@@ -951,13 +1119,15 @@ def ask_rifai(question, history, _request_id):
             answer = reply_text(answer_without_browsing(client, contents))
         elif is_tools_error(error):
             # أدوات التصفح نفسها مش شغالة: بندور بنفسنا ونجاوب من نتايج البحث
-            results = web_search(question)
+            found, results, pages = search_and_read(clean_query(question))
             if not results:
                 raise
             browsed = tried = True
             for item in results:
                 sources.setdefault(item["url"], item["title"])
-            answer = reply_text(answer_from_web(client, contents, results))
+            for page in pages:
+                sources[page["url"]] = page["title"]
+            answer = reply_text(answer_from_web(client, contents, found))
         else:
             raise
 
@@ -978,7 +1148,7 @@ def ask_rifai(question, history, _request_id):
 st.markdown("""
     <div class="hero-box">
         <div class="hero-title">✨ رفاعي</div>
-        <div class="hero-sub">مساعدك الذكي اللي يدوّر في المواقع ويقراها بنفسه • اسأل في أي وقت</div>
+        <div class="hero-sub">بيدوّر في النت ويجاوبك</div>
     </div>
     """, unsafe_allow_html=True)
 
