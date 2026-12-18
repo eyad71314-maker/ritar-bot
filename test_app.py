@@ -3,7 +3,9 @@
 طريقة التشغيل: python -m pytest test_app.py -v
 """
 
+import json
 import urllib.error
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -412,3 +414,77 @@ def test_unrelated_search_results_are_thrown_away():
 def test_no_new_dependencies():
     lines = [line.strip() for line in open("requirements.txt", encoding="utf-8") if line.strip()]
     assert lines == ["streamlit", "google-genai"]
+
+
+# ===== حفظ المحادثات =====
+SUPABASE = "https://proj.supabase.co"
+
+
+def start_saving(question, secrets=True, pages=None, answer="رد رفاعي"):
+    st.cache_data.clear()
+    at = AppTest.from_file(APP, default_timeout=15)
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    if secrets:
+        at.secrets["SUPABASE_URL"] = SUPABASE
+        at.secrets["SUPABASE_KEY"] = "anon-key"
+    api, patched = fake_api(answer)
+    pages = {"supabase.co": (201, "")} if pages is None else pages
+    with patched, fake_web(pages) as net:
+        at.run()
+        at.chat_input[0].set_value(question).run()
+    return at, net
+
+
+def saved_requests(net):
+    return [c.args[0] for c in net.call_args_list if "supabase.co" in c.args[0].full_url]
+
+
+def test_notice_is_on_the_page():
+    at = AppTest.from_file(APP, default_timeout=15).run()
+    notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
+    assert len(notes) == 1
+    assert "هذا الشات محفوظ بأمان" in notes[0]
+    assert "إلا في أوقات الضرورة القصوى" in notes[0]
+
+
+def test_saves_question_and_answer_with_time():
+    at, net = start_saving("سؤال تجربة")
+    check_no_error(at)
+    sent = saved_requests(net)
+    assert len(sent) == 1
+    request = sent[0]
+    assert request.full_url == SUPABASE + "/rest/v1/chats"
+    assert request.get_method() == "POST"
+    assert request.get_header("Apikey") == "anon-key"
+    row = json.loads(request.data.decode("utf-8"))
+    assert row["question"] == "سؤال تجربة"
+    assert row["answer"] == "رد رفاعي"
+    assert datetime.fromisoformat(row["created_at"]).utcoffset() is not None
+    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+
+
+def test_missing_secrets_means_no_save_and_no_error():
+    at, net = start_saving("سؤال", secrets=False)
+    check_no_error(at)
+    assert saved_requests(net) == []
+    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+
+
+def test_save_failure_is_silent():
+    at, net = start_saving("سؤال", pages={"supabase.co": urllib.error.URLError("down")})
+    check_no_error(at)
+    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+    assert UNAVAILABLE not in [m.value for m in at.markdown]
+
+
+def test_non_https_url_is_ignored():
+    st.cache_data.clear()
+    at = AppTest.from_file(APP, default_timeout=15)
+    at.secrets["GEMINI_API_KEY"] = "k"
+    at.secrets["SUPABASE_URL"] = "http://proj.supabase.co"
+    at.secrets["SUPABASE_KEY"] = "anon-key"
+    api, patched = fake_api("رد")
+    with patched, fake_web({"supabase.co": (201, "")}) as net:
+        at.run()
+        at.chat_input[0].set_value("س").run()
+    assert saved_requests(net) == []

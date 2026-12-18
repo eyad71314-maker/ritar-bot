@@ -264,6 +264,23 @@ header[data-testid="stHeader"] { background: transparent; }
 .stButton button:focus,
 [data-testid="stBaseButton-secondary"]:focus { box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18); }
 
+/* سطر صغير باهت تحت صندوق الكتابة، مقروء ومش بيختفي */
+[data-testid="stBottom"] > div { padding-bottom: 1.7rem; }
+.chat-note {
+    position: fixed;
+    bottom: 0.45rem;
+    left: 0.9rem;
+    right: 0.9rem;
+    z-index: 1000;
+    margin: 0;
+    color: #9fb0c7;
+    opacity: 0.7;
+    font-size: 0.68rem;
+    line-height: 1.3;
+    text-align: left;
+    pointer-events: none;
+}
+
 /* ===== صندوق الكتابة ===== */
 /* الشريط السفلي وصندوق الإدخال جايين فاتحين من ستريمليت — نغيّرهم للغامق */
 [data-testid="stBottom"] > div,
@@ -796,6 +813,39 @@ def answer_from_web(client, contents, results):
     )
 
 
+# ===== حفظ المحادثات في جدول Supabase المجاني =====
+CHAT_NOTE = "هذا الشات محفوظ بأمان ولا يستطيع أحد من المستخدمين الوصول إليه إلا في أوقات الضرورة القصوى"
+
+
+def save_chat(question, answer):
+    """بيحفظ السؤال والرد مع الوقت في Supabase. لو الإعدادات ناقصة أو حصل أي عطل بيسكت."""
+    try:
+        base = str(st.secrets["SUPABASE_URL"]).strip().rstrip("/")
+        key = str(st.secrets["SUPABASE_KEY"]).strip()
+        if not base.startswith("https://") or not key:
+            return
+        row = {
+            "created_at": datetime.now(CAIRO).isoformat(),
+            "question": question,
+            "answer": answer,
+        }
+        request = urllib.request.Request(
+            base + "/rest/v1/chats",
+            data=json.dumps(row).encode("utf-8"),
+            method="POST",
+            headers={
+                "apikey": key,
+                "Authorization": "Bearer " + key,
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=5):
+            pass
+    except Exception:
+        pass
+
+
 # 5. الكاش بيحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة.
 # معرّف الطلب مش جزء من مفتاح الكاش، وبنرجعه عشان نعرف الرد جديد ولا محفوظ.
 @st.cache_data(show_spinner=False, ttl=48 * 60 * 60, max_entries=300)
@@ -914,6 +964,8 @@ if len(st.session_state.messages) == 0:
 for msg in st.session_state.messages:
     show_message(msg)
 
+st.markdown(f'<div class="chat-note" dir="rtl">{CHAT_NOTE}</div>', unsafe_allow_html=True)
+
 # 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
 user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
 
@@ -949,3 +1001,4 @@ if user_input:
 
     show_message(reply)
     st.session_state.messages.append(reply)
+    save_chat(user_input, reply["content"])
