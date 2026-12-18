@@ -304,11 +304,14 @@ header[data-testid="stHeader"] { background: transparent; }
     background: linear-gradient(90deg, rgba(168, 85, 247, 0.24), rgba(56, 189, 248, 0.1));
     box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.16), 0 10px 26px rgba(2, 6, 23, 0.45);
 }
-/* الحشو الداخلي هو اللي كان بيطوّل الصندوق — نقلّله عشان يبقى رفيع */
-[data-testid="stChatInput"] > div { padding: 5px 18px 5px 6px !important; }
-/* ستريمليت بتحط إطار أحمر جوه الصندوق وقت الكتابة — نلغي الأحمر
-   عشان الكبسولة تفضل بنفسجي التطبيق ومفيش إطارين فوق بعض */
-[data-testid="stChatInput"] > div:focus-within { border-color: transparent !important; }
+/* الحشو الداخلي هو اللي كان بيطوّل الصندوق — نقلّله عشان يبقى رفيع.
+   والحاوية الداخلية دي عندها إطار رمادي (وأحمر وقت الكتابة) بزوايا 8px،
+   فبنخليه شفاف عشان يبان إطار الكبسولة البنفسجي المدوّر بس */
+[data-testid="stChatInput"] > div {
+    padding: 5px 18px 5px 6px !important;
+    border-color: transparent !important;
+    border-radius: inherit !important;
+}
 [data-testid="stChatInput"] textarea:focus-visible,
 [data-testid="stChatInput"] button:focus-visible {
     outline: none !important;
