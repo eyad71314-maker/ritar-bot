@@ -286,6 +286,20 @@ SYSTEM_INSTRUCTION = """
 """
 
 
+# رسايل رفاعي لما يتعذر يجاوب
+# بتظهر كرد عادي في المحادثة، مش كخطأ أحمر، ومش بنوري أي تفاصيل تقنية.
+MSG_QUOTA = "معلش، إياد قافل البحث دلوقتي. أول ما يشتغل جرّب تاني."
+MSG_FALLBACK = "معلش، مش قادر أجاوب دلوقتي. جرّب تاني بعد شوية."
+
+
+def polite_error_text(error):
+    """بتحوّل أي خطأ تقني لرسالة هادية عشان المستخدم ميشوفش كود أو تفاصيل."""
+    text = str(error)
+    if "429" in text or "RESOURCE_EXHAUSTED" in text:
+        return MSG_QUOTA  # الطلبات خلصت
+    return MSG_FALLBACK  # أي مشكلة تانية (الشبكة، المفتاح، السيرفر)
+
+
 # 5. الرد على السؤال — الكاش بيوفر من حد الاستخدام
 # الفكرة: لو نفس السؤال اتكرر بنفس المحادثة، الرد بييجي من الذاكرة
 # من غير أي طلب جديد للـ API، فمش بنصرف من الـ 500 طلب اليومية.
@@ -404,28 +418,18 @@ if user_input:
     show_message({"role": "user", "content": user_input})
 
     # نجيب الرد (من الكاش لو السؤال مكرر) ونعرضه
-    with st.chat_message("assistant", avatar="✨"):
-        st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
-        try:
-            with st.spinner("رفاعي يبحث ويفكر..."):
-                full_response, sources_list = ask_rifai(user_input, history)
+    try:
+        with st.spinner("رفاعي يبحث ويفكر..."):
+            full_response, sources_list = ask_rifai(user_input, history)
+    except Exception as e:
+        # أي مشكلة في الـ API (حد الاستخدام، الشبكة، المفتاح) بتتحول لرد هادي
+        # بدل ما نعرض الاستثناء الخام للمستخدم
+        full_response, sources_list = polite_error_text(e), ()
 
-            st.markdown(full_response)
-
-            if sources_list:
-                with st.expander("🌐 المصادر من بحث Google"):
-                    for title, uri in sources_list:
-                        st.markdown(f"- [{title}]({uri})")
-
-            st.session_state.messages.append({
-                "role": "assistant",
-                "content": full_response,
-                "sources": list(sources_list)
-            })
-
-        except Exception as e:
-            error_text = str(e)
-            if "429" in error_text or "RESOURCE_EXHAUSTED" in error_text:
-                st.warning("⏳ وصلنا لحد الطلبات المسموح بيه دلوقتي. استنى دقيقة وجرب تاني — ولو السؤال متكرر هيتجاوب من الذاكرة على طول.")
-            else:
-                st.error(f"حدث خطأ أثناء الاتصال: {e}")
+    reply = {
+        "role": "assistant",
+        "content": full_response,
+        "sources": list(sources_list)
+    }
+    show_message(reply)
+    st.session_state.messages.append(reply)
