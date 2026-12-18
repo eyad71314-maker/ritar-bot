@@ -285,22 +285,34 @@ header[data-testid="stHeader"] { background: transparent; }
     pointer-events: none;
 }
 
-/* ===== صندوق الكتابة ===== */
+/* ===== صندوق الكتابة: كبسولة رفيعة ماسكة في آخر الشاشة ===== */
 /* الشريط السفلي وصندوق الإدخال جايين فاتحين من ستريمليت — نغيّرهم للغامق */
 [data-testid="stBottom"] > div,
 [data-testid="stChatInput"] > div {
     background: transparent;
 }
+/* الكبسولة: سطر رفيع وأطرافه مدوّرة بالكامل، بنفس بنفسجي التطبيق */
 [data-testid="stChatInput"] {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 20px;
+    background: linear-gradient(90deg, rgba(168, 85, 247, 0.18), rgba(56, 189, 248, 0.07));
+    border: 1px solid rgba(168, 85, 247, 0.38);
+    border-radius: 999px;
+    box-shadow: 0 10px 26px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
 }
 [data-testid="stChatInput"]:focus-within {
-    border-color: rgba(56, 189, 248, 0.6);
-    background: rgba(255, 255, 255, 0.07);
-    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+    border-color: rgba(192, 132, 252, 0.7);
+    background: linear-gradient(90deg, rgba(168, 85, 247, 0.24), rgba(56, 189, 248, 0.1));
+    box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.16), 0 10px 26px rgba(2, 6, 23, 0.45);
+}
+/* الحشو الداخلي هو اللي كان بيطوّل الصندوق — نقلّله عشان يبقى رفيع */
+[data-testid="stChatInput"] > div { padding: 5px 18px 5px 6px !important; }
+/* ستريمليت بتحط إطار أحمر جوه الصندوق وقت الكتابة — نلغي الأحمر
+   عشان الكبسولة تفضل بنفسجي التطبيق ومفيش إطارين فوق بعض */
+[data-testid="stChatInput"] > div:focus-within { border-color: transparent !important; }
+[data-testid="stChatInput"] textarea:focus-visible,
+[data-testid="stChatInput"] button:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
 }
 [data-testid="stChatInput"] textarea {
     direction: rtl;
@@ -308,17 +320,20 @@ header[data-testid="stHeader"] { background: transparent; }
     font-family: 'Cairo', sans-serif;
     color: #e6edf3;
     font-size: 0.95rem;
+    line-height: 1.45;
+    min-height: 24px;
+    padding: 2px 0;
 }
 [data-testid="stChatInput"] textarea::placeholder { color: #7b8aa3; }
-/* زر الإرسال */
+/* زر الإرسال: دايرة صغيرة جوه الكبسولة على الشمال */
 [data-testid="stChatInput"] button {
-    border-radius: 12px;
-    color: #7dd3fc;
-    background: rgba(56, 189, 248, 0.12);
+    border-radius: 999px;
+    color: #c084fc;
+    background: rgba(168, 85, 247, 0.18);
     transition: background 0.2s ease, transform 0.2s ease;
 }
 [data-testid="stChatInput"] button:hover {
-    background: rgba(56, 189, 248, 0.25);
+    background: rgba(168, 85, 247, 0.34);
     transform: scale(1.05);
 }
 </style>
