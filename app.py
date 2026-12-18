@@ -209,7 +209,7 @@ if user_input:
         try:
             with st.spinner("رفاعي يبحث ويفكر..."):
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=conversation_history,
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM_INSTRUCTION,
