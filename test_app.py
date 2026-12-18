@@ -4,7 +4,9 @@
 """
 
 import json
+import socket
 import urllib.error
+from email.message import Message
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -68,6 +70,45 @@ class FakeResponse:
         return False
 
 
+HOSTS = {}   # اسم موقع -> عنوان، الاختبارات بتزود عليه
+
+
+def _is_ip(host):
+    import ipaddress
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def fake_dns(host, port, *args, **kwargs):
+    ip = HOSTS.get(host, host if host.replace(".", "").replace(":", "").isalnum() and _is_ip(host) else "93.184.216.34")
+    family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+    return [(family, socket.SOCK_STREAM, 6, "", (ip, port))]
+
+
+class ExitStackPatch:
+    """بيشغّل شبكة وهمية ودي إن إس وهمي مع بعض."""
+
+    def __init__(self, net):
+        self.net = net
+        self.dns = patch("socket.getaddrinfo", side_effect=fake_dns)
+
+    def __enter__(self):
+        self.dns.start()
+        self.mock = self.net.start()
+        return self.mock
+
+    def __exit__(self, *args):
+        self.net.stop()
+        self.dns.stop()
+        return False
+
+    def __getattr__(self, name):
+        return getattr(self.net, name)
+
+
 def fake_web(pages=None):
     """شبكة وهمية: بترجع الصفحات اللي الاختبار حددها وترفض الباقي."""
     pages = pages or {}
@@ -81,7 +122,7 @@ def fake_web(pages=None):
                 return FakeResponse(*response)
         raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
 
-    return patch("urllib.request.urlopen", side_effect=urlopen)
+    return ExitStackPatch(patch("urllib.request.urlopen", side_effect=urlopen))
 
 
 def text_response(text):
@@ -219,16 +260,16 @@ def test_failed_search_is_reported_and_answered_with_the_note():
 
 def test_page_that_refuses_to_open_is_reported_to_the_model():
     api, mock = fake_api(
+        tool_response("search_web", query="سعر الذهب اليوم في مصر"),
         tool_response("open_page", url=PAGE_URL),
         "الصفحة مش مفتوحة، مش قادر أتأكد.",
     )
-    with mock, fake_web():
-        at = start("افتح صفحة الأخبار دي")
+    with mock, fake_web({"duckduckgo.com": (200, SEARCH_HTML)}):
+        at = start("سعر الذهب اليوم في مصر")
 
     check_no_error(at)
-    tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response
+    tool_result = api.call_args_list[2].kwargs["contents"][-1].parts[0].function_response
     assert "مش راضية تفتح" in tool_result.response["result"]
-    assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
 
 
 def test_quota_error_retries_the_same_question_without_browsing():
@@ -488,3 +529,124 @@ def test_non_https_url_is_ignored():
         at.run()
         at.chat_input[0].set_value("س").run()
     assert saved_requests(net) == []
+
+
+# ===== أمان فتح الصفحات =====
+import importlib.util
+
+
+@pytest.fixture(scope="module")
+def rifai():
+    spec = importlib.util.spec_from_file_location("rifai_app", APP)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def redirect(location):
+    headers = Message()
+    headers["Location"] = location
+    return urllib.error.HTTPError("http://x", 302, "Found", headers, None)
+
+
+@pytest.mark.parametrize("ip", [
+    "127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.1", "169.254.169.254",
+    "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fc00::1", "::ffff:127.0.0.1",
+    "::ffff:169.254.169.254", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::1",
+    "224.0.0.1", "not-an-ip",
+])
+def test_private_addresses_are_refused(rifai, ip):
+    assert not rifai.ip_is_public(ip)
+
+
+@pytest.mark.parametrize("ip", ["93.184.216.34", "8.8.8.8", "2606:2800:220:1::1", "::ffff:8.8.8.8"])
+def test_public_addresses_are_allowed(rifai, ip):
+    assert rifai.ip_is_public(ip)
+
+
+@pytest.mark.parametrize("url", [
+    "file:///etc/passwd", "ftp://example.com/a", "gopher://example.com", "javascript:alert(1)",
+    "http://localhost/admin", "http://127.0.0.1/", "http://[::1]/", "http://[::ffff:7f00:1]/",
+    "http://169.254.169.254/latest/meta-data/", "http://metadata.google.internal/",
+    "http://printer.local/", "http://intranet/", "http://user:pass@example.com/",
+    "http://example.com:8080/", "http://2130706433/", "", "http:///nohost",
+])
+def test_unsafe_urls_are_refused(rifai, url):
+    with fake_web():
+        assert not rifai.is_public_url(url)
+
+
+def test_hostname_that_resolves_to_private_is_refused(rifai):
+    HOSTS["sneaky.example"] = "10.0.0.5"
+    HOSTS["mapped.example"] = "::ffff:127.0.0.1"
+    HOSTS["mixed.example"] = "93.184.216.34"
+    try:
+        with fake_web():
+            assert not rifai.is_public_url("https://sneaky.example/")
+            assert not rifai.is_public_url("https://mapped.example/")
+            assert rifai.is_public_url("https://mixed.example/")
+            assert rifai.is_public_url("https://example.com/a")
+            assert rifai.is_public_url("http://example.com:80/a")
+    finally:
+        HOSTS.clear()
+
+
+def test_redirect_to_private_address_is_not_followed(rifai):
+    pages = {"start.example": redirect("http://169.254.169.254/latest/meta-data/")}
+    with fake_web(pages) as net:
+        assert rifai.http_get("https://start.example/")[0] == 0
+    assert [c.args[0].full_url for c in net.call_args_list] == ["https://start.example/"]
+
+
+def test_redirect_to_hostname_that_resolves_private_is_not_followed(rifai):
+    HOSTS["inner.example"] = "192.168.0.10"
+    try:
+        pages = {"start.example": redirect("https://inner.example/x")}
+        with fake_web(pages) as net:
+            assert rifai.http_get("https://start.example/")[0] == 0
+        assert len(net.call_args_list) == 1
+    finally:
+        HOSTS.clear()
+
+
+def test_public_redirect_is_followed(rifai):
+    pages = {"/moved": (200, "ok"), "start.example": redirect("/moved")}
+    with fake_web(pages):
+        assert rifai.http_get("https://start.example/")[:2] == (200, b"ok")
+
+
+def test_redirect_loop_is_capped(rifai):
+    with fake_web({"loop.example": redirect("https://loop.example/again")}) as net:
+        assert rifai.http_get("https://loop.example/")[0] == 0
+    assert len(net.call_args_list) == rifai.MAX_REDIRECTS + 1
+
+
+def test_reader_never_gets_private_or_odd_urls(rifai):
+    with fake_web({"jina.ai": (200, "Title: x\nMarkdown Content:\n" + "نص " * 100)}) as net:
+        assert rifai.read_with_reader("http://127.0.0.1/secret") == ("", "")
+        assert rifai.read_with_reader("file:///etc/passwd") == ("", "")
+        assert rifai.fetch_page("http://169.254.169.254/") is None
+    assert net.call_args_list == []
+
+
+def test_reader_is_used_for_public_pages_that_block_plain_fetch(rifai):
+    body = "Title: صفحة\nMarkdown Content:\n" + "كلام مفيد عن السعر " * 30
+    pages = {"jina.ai": (200, body)}   # الموقع نفسه بيرجع 403
+    with fake_web(pages):
+        page = rifai.fetch_page("https://blocked.example/p")
+    assert page and "كلام مفيد" in page["text"]
+
+
+def test_model_cannot_open_a_url_it_did_not_get_from_search():
+    at = AppTest.from_file(APP, default_timeout=15)
+    at.secrets["GEMINI_API_KEY"] = "k"
+    st.cache_data.clear()
+    api, patched = fake_api(
+        tool_response("open_page", url="http://169.254.169.254/latest/meta-data/"),
+        "جاوبت من معرفتي",
+    )
+    with patched, fake_web({"169.254": (200, "SECRET")}) as net:
+        at.run()
+        at.chat_input[0].set_value("اشرحلي حاجة").run()
+    check_no_error(at)
+    assert net.call_args_list == []

@@ -1,6 +1,8 @@
 import base64
 import json
+import ipaddress
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -335,7 +337,7 @@ BROWSE_INSTRUCTION = """
 - أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: ابحث في المواقع الأول، وبعدين افتح صفحة أو اتنين من النتايج واقرا محتواهم، وبعدين جاوب.
 - جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
 - لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
-- لو البحث مش راجع نتايج، افتح بنفسك موقع تعرفه بيجيب المعلومة دي (موقع أخبار أو أسعار أو موسوعة) واقرا منه.
+- لو البحث مش راجع نتايج، ابحث تاني بكلمات تانية أو باسم موقع بيجيب المعلومة دي، وافتح بس اللينكات اللي بتطلع في النتايج.
 - لو السؤال عام أو إجابته من معرفتك، جاوب عادي من غير بحث.
 """
 
@@ -411,20 +413,89 @@ def history_text(msg):
 
 
 # ===== 4. التصفح: بنجيب الصفحات بنفسنا من غير أي محرك بحث جوجل =====
-def http_get(url, data=None, timeout=NET_TIMEOUT):
-    """طلب واحد للنت. بيرجع (كود الحالة، البايتات، الترميز)."""
-    body = urllib.parse.urlencode(data).encode("utf-8") if data else None
-    request = urllib.request.Request(url, data=body, headers={
-        "User-Agent": BROWSER_UA,
-        "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-        "Accept-Language": "ar,en;q=0.8",
-    })
+MAX_REDIRECTS = 4
+BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".corp")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """بنوقف التحويل التلقائي عشان نفحص كل وجهة بنفسنا قبل ما نفتحها."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+urllib.request.install_opener(urllib.request.build_opener(NoRedirect))
+
+
+def ip_is_public(value):
+    """True بس لو العنوان عام. بيرفض الداخلي والـ loopback والـ link-local والـ metadata."""
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            charset = response.headers.get_content_charset() or "utf-8"
-            return response.status, response.read(2_000_000), charset
-    except urllib.error.HTTPError as error:
-        return error.code, b"", "utf-8"
+        address = ipaddress.ip_address(str(value).split("%")[0])
+    except ValueError:
+        return False
+    if address.version == 6:
+        # عناوين IPv4 جوه IPv6: ::ffff:a.b.c.d و 6to4 و NAT64
+        embedded = address.ipv4_mapped
+        if embedded is None and address in ipaddress.ip_network("64:ff9b::/96"):
+            embedded = ipaddress.ip_address(int(address) & 0xFFFFFFFF)
+        if embedded is None and address in ipaddress.ip_network("2002::/16"):
+            embedded = ipaddress.ip_address((int(address) >> 80) & 0xFFFFFFFF)
+        if embedded is not None:
+            return ip_is_public(embedded)
+    return address.is_global and not address.is_multicast
+
+
+def is_public_url(url):
+    """بنقبل http و https بس، على بورت عادي، ولأي موقع كل عناوينه عامة."""
+    try:
+        parts = urllib.parse.urlsplit((url or "").strip())
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if port not in (None, 80, 443):
+        return False
+    if host == "localhost" or host.endswith(BLOCKED_SUFFIXES) or "." not in host and ":" not in host:
+        return False
+    try:
+        found = socket.getaddrinfo(host, port or (443 if parts.scheme == "https" else 80),
+                                   proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError):
+        return False
+    addresses = {item[4][0] for item in found}
+    return bool(addresses) and all(ip_is_public(item) for item in addresses)
+
+
+def http_get(url, data=None, timeout=NET_TIMEOUT):
+    """طلب واحد للنت. بيرجع (كود الحالة، البايتات، الترميز).
+
+    كل وجهة (حتى بعد التحويلات) لازم تعدّي فحص العنوان العام، والتحويلات محدودة.
+    """
+    body = urllib.parse.urlencode(data).encode("utf-8") if data else None
+    for _ in range(MAX_REDIRECTS + 1):
+        if not is_public_url(url):
+            return 0, b"", "utf-8"
+        request = urllib.request.Request(url, data=body, headers={
+            "User-Agent": BROWSER_UA,
+            "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            "Accept-Language": "ar,en;q=0.8",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                charset = response.headers.get_content_charset() or "utf-8"
+                return response.status, response.read(2_000_000), charset
+        except urllib.error.HTTPError as error:
+            location = error.headers.get("Location") if error.headers else None
+            if error.code in (301, 302, 303, 307, 308) and location:
+                url = urllib.parse.urljoin(url, location)
+                body = None
+                continue
+            return error.code, b"", "utf-8"
+    return 0, b"", "utf-8"   # تحويلات كتير زيادة
 
 
 def decode_page(raw, charset):
@@ -620,6 +691,8 @@ def web_search(query):
 
 def read_with_reader(url):
     """قارئ خارجي بسيط بيفتح الصفحات اللي بتمنع القراءة المباشرة."""
+    if not is_public_url(url):
+        return "", ""   # القارئ الخارجي ميشوفش غير المواقع العامة
     status, raw, charset = http_get("https://r.jina.ai/" + url, timeout=20)
     if status != 200 or not raw:
         return "", ""
@@ -635,7 +708,7 @@ def read_with_reader(url):
 def fetch_page(url):
     """بيفتح لينك ويقرا نص الصفحة. بيرجع dict أو None لو مش راضي يفتح."""
     url = (url or "").strip()
-    if not url.startswith(("http://", "https://")):
+    if not is_public_url(url):
         return None
     status, raw, charset = http_get(url, timeout=15)
     text, title = "", ""
@@ -704,11 +777,18 @@ def function_calls(response):
     return calls
 
 
+def same_url(url):
+    return (url or "").strip().split("#")[0].rstrip("/")
+
+
 def run_tool(call, sources):
     """بينفّذ طلب الموديل (بحث أو فتح صفحة) ويرجع النص اللي هيقراه."""
     args = dict(call.args or {})
     if call.name == "open_page":
-        page = fetch_page(str(args.get("url", "")))
+        wanted = str(args.get("url", ""))
+        if same_url(wanted) not in {same_url(known) for known in sources}:
+            return "افتح بس لينك طلع لك في نتايج البحث. ابحث الأول.", False
+        page = fetch_page(wanted)
         if not page:
             return "الصفحة دي مش راضية تفتح دلوقتي. جرّب لينك تاني أو جاوب من نتايج البحث.", False
         sources[page["url"]] = page["title"]
