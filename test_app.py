@@ -1,8 +1,9 @@
-"""اختبارات AppTest بعميل Gemini وهمي، من غير أي طلب حقيقي للـ API.
+"""اختبارات AppTest بعميل Gemini وهمي وشبكة وهمية، من غير أي طلب حقيقي.
 
 طريقة التشغيل: python -m pytest test_app.py -v
 """
 
+import urllib.error
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,17 +16,90 @@ APP = "app.py"
 UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NO_SEARCH = "الإجابة دي من غير بحث على النت."
+PAGE_URL = "https://example.com/gold-price"
+
+# صفحة نتايج بحث شبه DuckDuckGo
+SEARCH_HTML = """
+<html><body>
+<div class="result results_links">
+  <h2><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fgold-price&rut=1">سعر الذهب اليوم في مصر</a></h2>
+  <a class="result__snippet" href="#">سعر جرام الذهب عيار 21 اليوم في مصر.</a>
+</div>
+<div class="result results_links">
+  <h2><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fother&rut=2">سعر الذهب عيار 24</a></h2>
+  <a class="result__snippet" href="#">سعر الجرام عيار 24 النهاردة.</a>
+</div>
+</body></html>
+"""
+
+# صفحة موقع فيها سعر، بنعمل نفسها إنها طويلة عشان متحتاجش القارئ الخارجي
+GOLD_HTML = """
+<html><head><title>سعر الذهب اليوم في مصر</title>
+<script>var hidden = "كود جافاسكريبت مش جزء من الصفحة";</script></head>
+<body>
+<nav>القائمة الرئيسية اتصل بنا</nav>
+<p>آخر تحديث لأسعار الذهب الجمعة 18 ديسمبر 2026 الساعة 08:25 مساءً.</p>
+<p>سعر جرام الذهب عيار 24 اليوم 6645 جنيه مصري للبيع، وسعر الشراء 6600 جنيه مصري.</p>
+<p>سعر جرام الذهب عيار 21 اليوم 5795 جنيه مصري للبيع، وسعر الشراء 5775 جنيه مصري.</p>
+<p>سعر جرام الذهب عيار 18 اليوم 4967 جنيه مصري، والجنيه الذهب 46360 جنيه مصري.</p>
+<p>الأسعار بتتغير على مدار اليوم حسب حركة السوق العالمية، وآخر تحديث من الموقع الرسمي.</p>
+</body></html>
+"""
+
+
+class FakeResponse:
+    """بديل بسيط لرد urllib."""
+
+    def __init__(self, status, body, charset="utf-8"):
+        self.status = status
+        self.body = body.encode("utf-8") if isinstance(body, str) else body
+        self.headers = MagicMock()
+        self.headers.get_content_charset.return_value = charset
+
+    def read(self, size=None):
+        return self.body if size is None else self.body[:size]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def fake_web(pages=None):
+    """شبكة وهمية: بترجع الصفحات اللي الاختبار حددها وترفض الباقي."""
+    pages = pages or {}
+
+    def urlopen(request, timeout=None):
+        url = request.full_url if hasattr(request, "full_url") else str(request)
+        for part, response in pages.items():
+            if part in url:
+                if isinstance(response, Exception):
+                    raise response
+                return FakeResponse(*response)
+        raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
+
+    return patch("urllib.request.urlopen", side_effect=urlopen)
+
+
+def text_response(text):
+    return types.GenerateContentResponse(candidates=[types.Candidate(
+        content=types.Content(role="model", parts=[types.Part.from_text(text=text)])
+    )])
+
+
+def tool_response(name, **args):
+    return types.GenerateContentResponse(candidates=[types.Candidate(
+        content=types.Content(role="model", parts=[types.Part(
+            function_call=types.FunctionCall(name=name, args=args))])
+    )])
 
 
 def fake_api(*results):
-    """كل محاولة بترجع النص أو الاستثناء اللي الاختبار محدده."""
+    """كل محاولة بترجع الرد أو الاستثناء اللي الاختبار محدده."""
     client = MagicMock()
     client.models.generate_content.side_effect = [
-        types.GenerateContentResponse(
-            candidates=[types.Candidate(content=types.Content(
-                role="model", parts=[types.Part.from_text(text=result)]
-            ))]
-        ) if isinstance(result, str) else result
+        text_response(result) if isinstance(result, str) else result
         for result in results
     ]
     return client.models.generate_content, patch("google.genai.Client", return_value=client)
@@ -33,7 +107,7 @@ def fake_api(*results):
 
 def start(question):
     st.cache_data.clear()
-    at = AppTest.from_file(APP, default_timeout=10)
+    at = AppTest.from_file(APP, default_timeout=15)
     at.secrets["GEMINI_API_KEY"] = "test-key"
     return at.run().chat_input[0].set_value(question).run()
 
@@ -54,55 +128,145 @@ def check_no_error(at):
     assert not at.warning
 
 
-def test_normal_answer_uses_search_and_keeps_sources():
-    response = types.GenerateContentResponse(candidates=[types.Candidate(
-        content=types.Content(role="model", parts=[types.Part.from_text(text="رد من البحث")]),
-        grounding_metadata=types.GroundingMetadata(grounding_chunks=[types.GroundingChunk(
-            web=types.GroundingChunkWeb(title="مصدر تجريبي", uri="https://example.com/")
-        )]),
-    )])
-    api, mock = fake_api(response)
-    with mock:
-        at = start("إيه أخبار التكنولوجيا النهارده؟")
+def search_tool(config):
+    return config.tools[0].function_declarations[0]
+
+
+def test_searches_opens_a_page_and_answers_from_it():
+    api, mock = fake_api(
+        tool_response("search_web", query="سعر الذهب اليوم في مصر"),
+        tool_response("open_page", url=PAGE_URL),
+        "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه.",
+    )
+    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML), "example.com/gold-price": (200, GOLD_HTML)})
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
-    assert api.call_count == 1
-    assert api.call_args.kwargs["config"].tools[0].google_search is not None
-    assert at.chat_message[1].markdown[1].value == "رد من البحث"
-    assert at.expander[0].label == "🌐 المصادر من بحث Google"
-    assert "https://example.com/" in at.expander[0].markdown[0].value
+    assert api.call_count == 3
+    assert search_tool(api.call_args_list[0].kwargs["config"]).name == "search_web"
+    assert api.call_args_list[0].kwargs["config"].tools[0].google_search is None
+
+    # المحادثة اللي راحت للموديل: سؤال، طلب بحث، نتيجة بحث، طلب فتح صفحة، نص الصفحة
+    contents = api.call_args_list[-1].kwargs["contents"]
+    search_result = contents[2].parts[0].function_response
+    assert search_result.name == "search_web"
+    assert PAGE_URL in search_result.response["result"]
+
+    page_result = contents[4].parts[0].function_response
+    assert page_result.name == "open_page"
+    assert "5795" in page_result.response["result"]
+    assert "جافاسكريبت" not in page_result.response["result"]
+
+    assert at.chat_message[1].markdown[1].value == "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه."
+    assert at.expander[0].label == "🌐 المصادر من تصفّح رفاعي"
+    assert PAGE_URL in at.expander[0].markdown[0].value
     assert not at.caption
     assert not dates_below_bubbles(at)
-    instruction = api.call_args.kwargs["config"].system_instruction
-    assert "إياد عثمان سيد" in instruction
-    assert "مين المطوّر" in instruction
-    assert "بطريقة دافئة ومبتكرة" in instruction
 
 
-def test_429_retries_the_same_question_without_search():
+def test_no_google_search_grounding_is_left_anywhere():
+    source = open(APP, encoding="utf-8").read()
+    assert "google_search" not in source
+    assert "grounding_metadata" not in source
+    api, mock = fake_api("أهلاً! أنا رفاعي.")
+    with mock, fake_web():
+        at = start("مين انت؟")
+    check_no_error(at)
+    config = api.call_args_list[0].kwargs["config"]
+    assert [d.name for d in config.tools[0].function_declarations] == ["search_web", "open_page"]
+    assert "إياد عثمان سيد" in config.system_instruction
+    assert "مين المطوّر" in config.system_instruction
+    assert "بطريقة دافئة ومبتكرة" in config.system_instruction
+    assert "تاريخ النهاردة" in config.system_instruction
+    # سؤال عام من غير بحث: مفيش ملاحظة
+    assert not at.caption
+
+
+def test_live_question_gets_its_own_search_when_the_model_skips_it():
+    api, mock = fake_api("سعر الذهب النهاردة حوالي 5795 جنيه.", "السعر 5795 جنيه حسب الموقع.")
+    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert api.call_count == 2
+    # البحث اتعمل من التطبيق نفسه، والنتايج راحت للموديل
+    contents = api.call_args_list[1].kwargs["contents"]
+    assert PAGE_URL in contents[-1].parts[0].text
+    assert at.chat_message[1].markdown[1].value == "السعر 5795 جنيه حسب الموقع."
+    assert PAGE_URL in at.expander[0].markdown[0].value
+    assert not at.caption
+
+
+def test_failed_search_is_reported_and_answered_with_the_note():
+    api, mock = fake_api(
+        tool_response("search_web", query="سعر الذهب النهارده"),
+        "مش قادر أتأكد من سعر النهارده.",
+    )
+    with mock, fake_web():
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert api.call_count == 2
+    tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response
+    assert "مفيش نتايج" in tool_result.response["result"]
+    assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
+    assert not at.expander
+
+
+def test_page_that_refuses_to_open_is_reported_to_the_model():
+    api, mock = fake_api(
+        tool_response("open_page", url=PAGE_URL),
+        "الصفحة مش مفتوحة، مش قادر أتأكد.",
+    )
+    with mock, fake_web():
+        at = start("افتح صفحة الأخبار دي")
+
+    check_no_error(at)
+    tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response
+    assert "مش راضية تفتح" in tool_result.response["result"]
+    assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
+
+
+def test_quota_error_retries_the_same_question_without_browsing():
     rate_limit = errors.ClientError(429, {"error": {"code": 429, "message": "too many requests"}})
     question = "مين انت؟"
     answer = "أهلاً! أنا رفاعي."
     api, mock = fake_api(rate_limit, answer)
-    with mock:
+    with mock, fake_web():
         at = start(question)
 
     check_no_error(at)
     assert api.call_count == 2
-    search, no_search = [call.kwargs for call in api.call_args_list]
-    assert search["contents"] == no_search["contents"]
-    assert no_search["contents"][-1].parts[0].text == question
-    assert search["config"].tools[0].google_search is not None
-    assert not no_search["config"].tools
+    browsing, no_browsing = [call.kwargs for call in api.call_args_list]
+    assert browsing["contents"] == no_browsing["contents"]
+    assert no_browsing["contents"][-1].parts[0].text == question
+    assert browsing["config"].tools[0].function_declarations
+    assert not no_browsing["config"].tools
     assert at.chat_message[1].markdown[1].value == answer
     assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
-    assert not at.expander
+
+
+def test_if_browsing_tools_are_rejected_it_still_searches_and_answers():
+    broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
+    api, mock = fake_api(broken_tools, "سعر الذهب 5795 جنيه من الموقع.")
+    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert api.call_count == 2
+    assert not api.call_args_list[1].kwargs["config"].tools
+    assert PAGE_URL in api.call_args_list[1].kwargs["contents"][-1].parts[0].text
+    assert at.chat_message[1].markdown[1].value == "سعر الذهب 5795 جنيه من الموقع."
+    assert not at.caption
 
 
 @pytest.mark.parametrize("second_result", [RuntimeError("Connection reset"), "", NEEDS_LIVE_INFO])
 def test_if_neither_attempt_can_answer_use_the_polite_message(second_result):
     api, mock = fake_api(RuntimeError("RESOURCE_EXHAUSTED"), second_result)
-    with mock:
+    with mock, fake_web():
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
@@ -115,7 +279,7 @@ def test_if_neither_attempt_can_answer_use_the_polite_message(second_result):
 @pytest.mark.parametrize("error", ["Connection reset by peer", "401 API key not valid"])
 def test_other_errors_use_the_same_polite_message_without_retrying(error):
     api, mock = fake_api(RuntimeError(error))
-    with mock:
+    with mock, fake_web():
         at = start("سؤال للتجربة")
 
     check_no_error(at)
@@ -129,7 +293,7 @@ def test_repeat_uses_cache_with_original_time_and_no_api_call(use_fallback):
     answer = "القمر هو التابع الطبيعي للأرض."
     results = [RuntimeError("429"), answer] if use_fallback else [answer]
     api, mock = fake_api(*results)
-    with mock:
+    with mock, fake_web():
         at = start(question)
         first = at.session_state["messages"][1]
         assert not first["from_cache"]
@@ -155,22 +319,22 @@ def test_repeat_uses_cache_with_original_time_and_no_api_call(use_fallback):
 
 def test_failed_attempt_is_not_cached():
     question = "إيه أخبار التكنولوجيا النهارده؟"
-    api, mock = fake_api(RuntimeError("429"), RuntimeError("429"), "رد جديد من البحث")
-    with mock:
+    api, mock = fake_api(RuntimeError("429"), RuntimeError("429"), "رد جديد من التصفح")
+    with mock, fake_web():
         at = start(question)
         assert at.chat_message[1].markdown[1].value == UNAVAILABLE
         at = repeat(at, question)
 
     check_no_error(at)
     assert api.call_count == 3
-    assert at.chat_message[1].markdown[1].value == "رد جديد من البحث"
+    assert at.chat_message[1].markdown[1].value == "رد جديد من التصفح"
     assert not at.caption
 
 
 def test_cache_works_next_day_then_expires_after_two_days():
     question = "إيه أخبار التكنولوجيا النهارده؟"
     api, mock = fake_api("الرد الأول", "رد جديد بعد انتهاء الكاش")
-    with mock, patch.object(cache_utils, "TTLCACHE_TIMER", return_value=0) as timer:
+    with mock, fake_web(), patch.object(cache_utils, "TTLCACHE_TIMER", return_value=0) as timer:
         at = start(question)
         first_time = at.session_state["messages"][1]["generated_at"]
 
@@ -192,7 +356,7 @@ def test_cache_works_next_day_then_expires_after_two_days():
 def test_confirmation_has_the_saved_timestamp_in_its_context():
     question = "إيه أخبار التكنولوجيا النهارده؟"
     api, mock = fake_api("رد محفوظ للتجربة", "خلي بالك ده كان رد محفوظ.")
-    with mock:
+    with mock, fake_web():
         at = start(question)
         at = repeat(at, question)
         first_time = at.session_state["messages"][1]["generated_at"]
@@ -209,8 +373,42 @@ def test_confirmation_has_the_saved_timestamp_in_its_context():
 
 def test_missing_key_uses_the_polite_message_without_exposing_configuration():
     st.cache_data.clear()
-    with patch("google.genai.Client") as client:
+    with patch("google.genai.Client") as client, fake_web():
         at = AppTest.from_file(APP).run().chat_input[0].set_value("مين انت؟").run()
     check_no_error(at)
     client.assert_not_called()
     assert at.chat_message[1].markdown[1].value == UNAVAILABLE
+
+
+def test_page_text_drops_scripts_and_keeps_the_numbers():
+    import app as app_module
+
+    text, title = app_module.page_text(GOLD_HTML)
+    assert title == "سعر الذهب اليوم في مصر"
+    assert "5795" in text
+    assert "6645" in text
+    assert "جافاسكريبت" not in text
+    assert len(text) <= app_module.PAGE_CHARS
+
+
+def test_bing_links_are_unwrapped_and_tracking_is_dropped():
+    import app as app_module
+
+    wrapped = ("https://www.bing.com/ck/a?!&&p=abc&u=a1aHR0cHM6Ly9leGFtcGxlLmNvbS9nb2xkLXByaWNl"
+               "P21zb2NraWQ9MTIz&ntb=1")
+    assert app_module.bing_real_url(wrapped) == "https://example.com/gold-price?msockid=123"
+    assert app_module.bing_real_url("https://example.com/x") == "https://example.com/x"
+
+
+def test_unrelated_search_results_are_thrown_away():
+    import app as app_module
+
+    junk = [{"title": "Zoë Yujnovich | National Grid", "url": "https://example.com/1", "snippet": "CEO"}]
+    good = [{"title": "سعر الذهب اليوم في مصر", "url": "https://example.com/2", "snippet": "5795 جنيه"}]
+    assert app_module.relevant_results(junk, "سعر الذهب النهاردة في مصر") == []
+    assert app_module.relevant_results(junk + good, "سعر الذهب النهاردة في مصر") == good
+
+
+def test_no_new_dependencies():
+    lines = [line.strip() for line in open("requirements.txt", encoding="utf-8") if line.strip()]
+    assert lines == ["streamlit", "google-genai"]

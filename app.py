@@ -1,5 +1,12 @@
+import base64
+import json
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime
+from html import unescape
+from html.parser import HTMLParser
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -223,6 +230,12 @@ header[data-testid="stHeader"] { background: transparent; }
     transition: color 0.2s ease;
 }
 [data-testid="stExpander"] summary:hover { color: #7dd3fc; }
+/* لما المستخدم يفتح المصادر، الشريط بتاعها بيبقى أبيض — نرجّعه غامق */
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] details[open] > summary {
+    background: transparent !important;
+    color: #9fb0c7 !important;
+}
 
 /* ===== الأزرار (الاقتراحات + المسح) ===== */
 .stButton button,
@@ -290,15 +303,24 @@ header[data-testid="stHeader"] { background: transparent; }
 </style>
 """, unsafe_allow_html=True)
 
-# 3. إعدادات شخصية رفاعي والبحث في جوجل
+# 3. شخصية رفاعي + أدوات التصفح بتاعته (بحث في النت وقراءة صفحات)
 SYSTEM_INSTRUCTION = """
 أنت مساعد ذكي حصري ومتطور اسمك "رفاعي"، وقد أنشأك المالك "إياد عثمان سيد".
 - تحدث بأسلوب ودود، ذكي، ومباشر باللهجة المصرية أو العربية الفصحى البسيطة حسب أسلوب المستخدم.
 - لو حد سألك عن اسمك قل إنك "رفاعي". ولو سألك مين عملك أو مين المالك أو مين المطوّر، قل بوضوح إن "إياد عثمان سيد" هو اللي عملك وصاحب المشروع. جاوب بطريقة دافئة ومبتكرة تناسب الكلام، مش مجرد اسم أو جملة محفوظة، ومن غير اختراع تفاصيل عنه.
 - لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكد منه، اذكر تاريخ الرد السابق لو موجود في سياق المحادثة. وضّح الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنش أي تاريخ.
+- إنت بتتصفح النت بنفسك: عندك أداة تدوّر بيها في المواقع وأداة تفتح بيها أي صفحة وتقرا نصها. متقولش إنك بتستخدم محرك بحث معيّن، ولو حد سألك قول إنك بتدوّر على المواقع وتقراها بنفسك.
 - نظّم إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة.
 """
 
+# تعليمات بتتضاف لما يكون معاه أدوات التصفح
+BROWSE_INSTRUCTION = """
+- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: ابحث في المواقع الأول، وبعدين افتح صفحة أو اتنين من النتايج واقرا محتواهم، وبعدين جاوب.
+- جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
+- لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
+- لو البحث مش راجع نتايج، افتح بنفسك موقع تعرفه بيجيب المعلومة دي (موقع أخبار أو أسعار أو موسوعة) واقرا منه.
+- لو السؤال عام أو إجابته من معرفتك، جاوب عادي من غير بحث.
+"""
 
 # لو مفيش إجابة، نعرض رسالة هادية من غير تفاصيل عن سبب العطل.
 MSG_UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
@@ -310,6 +332,24 @@ MONTHS = (
 )
 CAIRO = ZoneInfo("Africa/Cairo")
 
+MODEL = "gemini-3.5-flash-lite"
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+SEARCH_RESULTS = 5   # عدد النتايج اللي بنبعتهم للموديل من كل بحث
+PAGE_CHARS = 3500    # أقصى نص بنبعته للموديل من الصفحة الواحدة
+NET_TIMEOUT = 12     # ثواني قبل ما نستسلم لموقع بطيء
+MAX_TOOL_ROUNDS = 4  # أقصى عدد جولات تصفح قبل ما نطلب الرد النهائي
+
+# كلمات بتقول إن السؤال محتاج معلومة حالية (سعر، خبر، نتيجة، طقس...)
+LIVE_WORDS = (
+    "سعر", "أسعار", "اسعار", "بكام", "كام", "النهارده", "النهاردة", "دلوقتي",
+    "الآن", "حالا", "أخبار", "اخبار", "خبر", "نتيجة", "نتايج", "مباراة", "ماتش",
+    "طقس", "الدولار", "الذهب", "بورصة", "عملة", "ترتيب", "تحديث", "today", "price",
+    "news", "latest", "current",
+)
+
 
 def is_quota_error(error):
     return (
@@ -317,6 +357,23 @@ def is_quota_error(error):
         or getattr(error, "status", None) == "RESOURCE_EXHAUSTED"
         or bool(re.search(r"\b(429|RESOURCE_EXHAUSTED)\b", str(error)))
     )
+
+
+def is_tools_error(error):
+    # لو الموديل أو الـ API رفض أدوات التصفح نفسها
+    message = str(error).lower()
+    return any(word in message for word in ("function", "tool", "invalid_argument", "400"))
+
+
+def needs_fresh_info(question):
+    text = question.lower()
+    return any(word in text for word in LIVE_WORDS)
+
+
+def system_instruction():
+    """تعليمات رفاعي + تاريخ النهاردة عشان يعرف يحكم على الأخبار والأسعار."""
+    today = format_reply_time(datetime.now(CAIRO), include_year=True)
+    return SYSTEM_INSTRUCTION + f"\n- تاريخ النهاردة: {today} بتوقيت القاهرة."
 
 
 def format_reply_time(generated_at, include_year=False):
@@ -336,30 +393,410 @@ def history_text(msg):
     return msg["content"]
 
 
-def generate_reply(client, contents, use_search):
-    if use_search:
-        instruction = "استخدم بحث Google للتحقق من الأخبار والأسعار الحالية. لا تعتمد على ردود قديمة للحقائق المتغيرة."
-        tools = [{"google_search": {}}]
-    else:
-        instruction = (
-            "بحث الويب غير متاح. رد عادي على الأسئلة العامة من معرفتك. "
-            "لا تخمّن أخبار أو أسعار حالية ولا تعرض معلومة قديمة على إنها جديدة. "
-            f"لو الإجابة محتاجة تحقق مباشر ومش ممكن تجاوب من غيره، اكتب العلامة دي فقط: {NEEDS_LIVE_INFO}"
-        )
-        tools = None
+# ===== 4. التصفح: بنجيب الصفحات بنفسنا من غير أي محرك بحث جوجل =====
+def http_get(url, data=None, timeout=NET_TIMEOUT):
+    """طلب واحد للنت. بيرجع (كود الحالة، البايتات، الترميز)."""
+    body = urllib.parse.urlencode(data).encode("utf-8") if data else None
+    request = urllib.request.Request(url, data=body, headers={
+        "User-Agent": BROWSER_UA,
+        "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+        "Accept-Language": "ar,en;q=0.8",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            charset = response.headers.get_content_charset() or "utf-8"
+            return response.status, response.read(2_000_000), charset
+    except urllib.error.HTTPError as error:
+        return error.code, b"", "utf-8"
 
-    return client.models.generate_content(
-        model="gemini-3.5-flash-lite",
+
+def decode_page(raw, charset):
+    """بنحوّل البايتات لنص، وبنجرب أكتر من ترميز لو الأول مش مظبوط."""
+    for coding in (charset, "utf-8", "cp1256"):
+        if not coding:
+            continue
+        try:
+            return raw.decode(coding, "replace")
+        except LookupError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def clean_text(fragment):
+    """بيشيل التاجات والمسافات الزيادة من جزء HTML."""
+    text = unescape(re.sub(r"<[^>]+>", " ", fragment))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class TextReader(HTMLParser):
+    """بيمشي على صفحة HTML ويجمع الكلام بس، من غير سكريبت ولا ستايل."""
+
+    BLOCKS = {
+        "p", "div", "br", "li", "tr", "td", "section", "article",
+        "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+    }
+    SKIP = {"script", "style", "noscript", "svg", "template", "iframe",
+            "nav", "aside", "form", "button", "select"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.title = ""
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        if tag == "title":
+            self._in_title = True
+        if tag in self.BLOCKS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+            return
+        self.parts.append(data)
+
+
+def page_text(html, limit=PAGE_CHARS):
+    """بيرجع (نص الصفحة اللي الموديل هيقراه، عنوان الصفحة)."""
+    reader = TextReader()
+    try:
+        reader.feed(html)
+    except Exception:
+        pass
+    lines = []
+    for line in "".join(reader.parts).splitlines():
+        line = re.sub(r"\s+", " ", line).strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines)[:limit], reader.title.strip()
+
+
+def bing_real_url(link):
+    """لينكات نتايج بينج بتيجي ملفوفة في تحويلة، بنطلع اللينك الأصلي منها."""
+    if "bing.com/ck/a" not in link:
+        return link
+    encoded = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("u", [""])[0]
+    if not encoded.startswith("a1"):
+        return link
+    try:
+        raw = base64.urlsafe_b64decode(encoded[2:] + "=" * (-len(encoded[2:]) % 4))
+        return raw.decode("utf-8", "ignore")
+    except Exception:
+        return link
+
+
+def search_bing(query):
+    """بحث في المواقع عن طريق بينج (مش جوجل)."""
+    url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query})
+    status, raw, charset = http_get(url)
+    if status != 200 or not raw:
+        return []
+    html = decode_page(raw, charset)
+    results = []
+    for block in re.split(r'<li class="b_algo"', html)[1:]:
+        match = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not match:
+            continue
+        link = bing_real_url(unescape(match.group(1)))
+        if not link.startswith("http"):
+            continue
+        snippet = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+        results.append({
+            "title": clean_text(match.group(2)) or link,
+            "url": link,
+            "snippet": clean_text(snippet.group(1)) if snippet else "",
+        })
+    return results
+
+
+def search_duckduckgo(query):
+    """بحث في المواقع عن طريق DuckDuckGo (من غير جوجل)."""
+    url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
+    status, raw, charset = http_get(url)
+    if status != 200 or not raw:
+        return []
+    html = decode_page(raw, charset)
+    # كل نتيجة عبارة عن لينك بعنوان، وبعده مقتطف قصير
+    anchors = list(re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S))
+    results = []
+    for number, match in enumerate(anchors):
+        end = anchors[number + 1].start() if number + 1 < len(anchors) else len(html)
+        link = unescape(match.group(1))
+        if "uddg=" in link:
+            link = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("uddg", [link])[0]
+        # إعلانات DuckDuckGo بتبقى ملفوفة في لينك تحويل، بنشيلها
+        if not link.startswith("http") or "duckduckgo.com/y.js" in link:
+            continue
+        snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', html[match.end():end], re.S)
+        results.append({
+            "title": clean_text(match.group(2)) or link,
+            "url": link,
+            "snippet": clean_text(snippet.group(1)) if snippet else "",
+        })
+    return results
+
+
+def search_wikipedia(query, limit=3):
+    """آخر حل: موسوعة ويكيبيديا (عربي الأول وبعدين إنجليزي)."""
+    for lang in ("ar", "en"):
+        api = f"https://{lang}.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+            "action": "query", "list": "search", "srsearch": query,
+            "format": "json", "srlimit": limit,
+        })
+        status, raw, charset = http_get(api)
+        if status != 200 or not raw:
+            continue
+        try:
+            found = json.loads(decode_page(raw, charset))["query"]["search"]
+        except Exception:
+            continue
+        results = [{
+            "title": item["title"],
+            "url": f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(item["title"].replace(" ", "_")),
+            "snippet": clean_text(item.get("snippet", "")),
+        } for item in found]
+        if results:
+            return results
+    return []
+
+
+def relevant_results(results, query):
+    """بنشيل النتايج اللي ملهاش علاقة بالسؤال خالص."""
+    words = [word for word in re.split(r"\W+", query.lower()) if len(word) >= 3]
+    if not words:
+        return results
+    good = []
+    for item in results:
+        haystack = (item["title"] + " " + item["snippet"]).lower()
+        if any(word in haystack for word in words):
+            good.append(item)
+    return good
+
+
+def web_search(query):
+    """بيدوّر في المواقع بنفسه: بيجرب أكتر من مصدر لحد ما يلاقي نتايج ليها علاقة بالسؤال."""
+    for engine in (search_duckduckgo, search_bing, search_wikipedia):
+        for _ in range(2 if engine is search_duckduckgo else 1):
+            try:
+                results = engine(query)
+            except Exception:
+                break
+            good = relevant_results(results, query)
+            if good:
+                return good[:SEARCH_RESULTS]
+            if not results:
+                break
+    return []
+
+
+def read_with_reader(url):
+    """قارئ خارجي بسيط بيفتح الصفحات اللي بتمنع القراءة المباشرة."""
+    status, raw, charset = http_get("https://r.jina.ai/" + url, timeout=20)
+    if status != 200 or not raw:
+        return "", ""
+    text = decode_page(raw, charset)
+    title = ""
+    match = re.search(r"^Title:\s*(.+)$", text, re.M)
+    if match:
+        title = match.group(1).strip()
+    body = text.split("Markdown Content:", 1)[-1]
+    return re.sub(r"\n{3,}", "\n\n", body).strip()[:PAGE_CHARS], title
+
+
+def fetch_page(url):
+    """بيفتح لينك ويقرا نص الصفحة. بيرجع dict أو None لو مش راضي يفتح."""
+    url = (url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return None
+    status, raw, charset = http_get(url, timeout=15)
+    text, title = "", ""
+    if status == 200 and raw:
+        text, title = page_text(decode_page(raw, charset))
+    if len(text) < 200:
+        # صفحات كتير بتمنع القراءة المباشرة أو بتعتمد على جافاسكريبت
+        other_text, other_title = read_with_reader(url)
+        if len(other_text) > len(text):
+            text, title = other_text, other_title or title
+    if len(text) < 120:
+        return None
+    return {"url": url, "title": title or url, "text": text}
+
+
+def format_results(results):
+    """بنرتّب نتايج البحث في نص مفهوم للموديل."""
+    lines = []
+    for number, item in enumerate(results, start=1):
+        lines.append(f'{number}. {item["title"]}\n{item["url"]}\n{item["snippet"]}')
+    return "\n\n".join(lines)
+
+
+# الأدوات اللي بنقول للموديل عليها: يدوّر بنفسه، ويفتح الصفحة ويقراها
+BROWSE_TOOL = types.Tool(function_declarations=[
+    types.FunctionDeclaration(
+        name="search_web",
+        description="ابحث في المواقع عن معلومة. بيرجع نتايج فيها العنوان واللينك والمقتطف.",
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={"query": types.Schema(type="STRING", description="كلمات البحث")},
+            required=["query"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="open_page",
+        description="افتح لينك من نتايج البحث واقرا نص الصفحة عشان تجيب منها المعلومة.",
+        parameters=types.Schema(
+            type="OBJECT",
+            properties={"url": types.Schema(type="STRING", description="لينك الصفحة")},
+            required=["url"],
+        ),
+    ),
+])
+
+
+def reply_text(response):
+    """بنجمع نص الرد من الرد اللي رجع من الموديل."""
+    parts = []
+    for candidate in response.candidates or []:
+        for part in (candidate.content.parts if candidate.content else []) or []:
+            text = getattr(part, "text", None)
+            if text:
+                parts.append(text)
+    return "".join(parts).strip()
+
+
+def function_calls(response):
+    """بنجمع طلبات الأدوات اللي الموديل طلبها في الرد."""
+    calls = []
+    for candidate in response.candidates or []:
+        for part in (candidate.content.parts if candidate.content else []) or []:
+            call = getattr(part, "function_call", None)
+            if call is not None and getattr(call, "name", None):
+                calls.append(call)
+    return calls
+
+
+def run_tool(call, sources):
+    """بينفّذ طلب الموديل (بحث أو فتح صفحة) ويرجع النص اللي هيقراه."""
+    args = dict(call.args or {})
+    if call.name == "open_page":
+        page = fetch_page(str(args.get("url", "")))
+        if not page:
+            return "الصفحة دي مش راضية تفتح دلوقتي. جرّب لينك تاني أو جاوب من نتايج البحث.", False
+        sources[page["url"]] = page["title"]
+        return f'عنوان الصفحة: {page["title"]}\n\n{page["text"]}', True
+
+    results = web_search(str(args.get("query", "")))
+    if not results:
+        return "مفيش نتايج بحث دلوقتي.", False
+    for item in results:
+        sources.setdefault(item["url"], item["title"])
+    return format_results(results), True
+
+
+def browse_answer(client, contents, question):
+    """بيدي الموديل أدوات التصفح، وبيشغّل اللي هو يطلبه، لحد ما يجاوب.
+
+    بيرجع (نص الرد، المصادر، هل قريت صفحات فعلاً، هل حاول يتصفح).
+    """
+    sources = {}
+    browsed = False
+    tried = False
+    config = types.GenerateContentConfig(
+        system_instruction=system_instruction() + BROWSE_INSTRUCTION,
+        tools=[BROWSE_TOOL],
+        temperature=0.7,
+    )
+    first_round = True
+
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = client.models.generate_content(model=MODEL, contents=contents, config=config)
+        calls = function_calls(response)
+
+        if not calls:
+            # لو سؤال بيحتاج معلومة حالية والموديل مردش من النت، بندور بنفسنا
+            if first_round and not browsed and needs_fresh_info(question):
+                results = web_search(question)
+                if results:
+                    browsed = tried = True
+                    for item in results:
+                        sources.setdefault(item["url"], item["title"])
+                    contents.append(types.Content(role="user", parts=[types.Part.from_text(
+                        text="دي نتايج بحث حديثة من النت، اقراها وجاوب منها:\n\n"
+                             + format_results(results)
+                    )]))
+                    first_round = False
+                    continue
+            return reply_text(response), sources, browsed, tried
+
+        first_round = False
+        tried = True
+        # بنسجّل رد الموديل، وبعدين بنبعتله نتيجة كل أداة طلبها
+        contents.append(response.candidates[0].content)
+        tool_parts = []
+        for call in calls:
+            result, worked = run_tool(call, sources)
+            browsed = browsed or worked
+            tool_parts.append(types.Part.from_function_response(
+                name=call.name, response={"result": result}))
+        contents.append(types.Content(role="user", parts=tool_parts))
+
+    # لو لسه بيدور بعد آخر جولة، بنقوله يجاوب باللي جمعه
+    response = client.models.generate_content(
+        model=MODEL,
         contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION + "\n" + instruction,
-            tools=tools,
+            system_instruction=system_instruction() + BROWSE_INSTRUCTION
+                               + "\n- جاوب دلوقتي من اللي جمعته.",
+            temperature=0.7,
+        ),
+    )
+    return reply_text(response), sources, browsed, tried
+
+
+def answer_without_browsing(client, contents):
+    """رد من غير نت خالص — بنستخدمه لو التصفح وقف بسبب حد الاستخدام."""
+    instruction = (
+        "التصفح مش متاح دلوقتي. رد عادي على الأسئلة العامة من معرفتك. "
+        "لا تخمّن أخبار أو أسعار حالية ولا تعرض معلومة قديمة على إنها جديدة. "
+        f"لو الإجابة محتاجة تحقق مباشر ومش ممكن تجاوب من غيره، اكتب العلامة دي فقط: {NEEDS_LIVE_INFO}"
+    )
+    return client.models.generate_content(
+        model=MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction() + "\n" + instruction,
             temperature=0.7,
         ),
     )
 
 
-# 4. الكاش بيحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة.
+def answer_from_web(client, contents, results):
+    """بديل لو أدوات التصفح نفسها اتعطلت: بندور بنفسنا ونجاوب من النتايج."""
+    prompt = "دي نتايج بحث حديثة من النت. جاوب منها بالعربي:\n\n" + format_results(results)
+    extra = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+    return client.models.generate_content(
+        model=MODEL,
+        contents=list(contents) + [extra],
+        config=types.GenerateContentConfig(
+            system_instruction=system_instruction() + BROWSE_INSTRUCTION,
+            temperature=0.7,
+        ),
+    )
+
+
+# 5. الكاش بيحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة.
 # معرّف الطلب مش جزء من مفتاح الكاش، وبنرجعه عشان نعرف الرد جديد ولا محفوظ.
 @st.cache_data(show_spinner=False, ttl=48 * 60 * 60, max_entries=300)
 def ask_rifai(question, history, _request_id):
@@ -372,56 +809,62 @@ def ask_rifai(question, history, _request_id):
         types.Content(role="user", parts=[types.Part.from_text(text=question)])
     )
 
-    used_search = True
+    sources = {}
+    browsed = False
+    tried = False
     try:
-        response = generate_reply(client, contents, use_search=True)
+        answer, sources, browsed, tried = browse_answer(client, contents, question)
     except Exception as error:
-        if not is_quota_error(error):
+        if is_quota_error(error):
+            # حد الاستخدام: بنحاول مرة واحدة من غير تصفح خالص
+            tried = True
+            answer = reply_text(answer_without_browsing(client, contents))
+        elif is_tools_error(error):
+            # أدوات التصفح نفسها مش شغالة: بندور بنفسنا ونجاوب من نتايج البحث
+            results = web_search(question)
+            if not results:
+                raise
+            browsed = tried = True
+            for item in results:
+                sources.setdefault(item["url"], item["title"])
+            answer = reply_text(answer_from_web(client, contents, results))
+        else:
             raise
-        # لو البحث وقف بسبب الحد، نحاول مرة واحدة من غيره.
-        used_search = False
-        response = generate_reply(client, contents, use_search=False)
 
-    answer = (response.text or "").strip()
+    answer = (answer or "").strip()
     if not answer or NEEDS_LIVE_INFO in answer:
         raise ValueError("No answer from Gemini")
 
-    generated_at = datetime.now(CAIRO)
-
-    # استخراج روابط المصادر من رد البحث لو موجودة
-    sources = []
-    if used_search and response.candidates and response.candidates[0].grounding_metadata:
-        chunks = response.candidates[0].grounding_metadata.grounding_chunks or []
-        seen_urls = set()
-        for chunk in chunks:
-            if chunk.web and chunk.web.uri and chunk.web.uri not in seen_urls:
-                seen_urls.add(chunk.web.uri)
-                sources.append((chunk.web.title or "مصدر من الويب", chunk.web.uri))
-
-    return answer, tuple(sources), used_search, generated_at, _request_id
+    return (
+        answer,
+        tuple((title, url) for url, title in sources.items()),   # (العنوان، اللينك)
+        (not browsed and tried),   # ملاحظة "من غير بحث" تظهر بس لو حاول ومقدرش
+        datetime.now(CAIRO),
+        _request_id,
+    )
 
 
-# 5. الهيدر العلوي
+# 6. الهيدر العلوي
 st.markdown("""
     <div class="hero-box">
         <div class="hero-title">✨ رفاعي</div>
-        <div class="hero-sub">مساعدك الذكي المتصل مباشرة ببحث Google • اسأل في أي وقت</div>
+        <div class="hero-sub">مساعدك الذكي اللي يدوّر في المواقع ويقراها بنفسه • اسأل في أي وقت</div>
     </div>
     """, unsafe_allow_html=True)
 
 st.markdown("""
 <div class="owner-box">
     أهلاً بك في مساحة <span class="owner-name">رفاعي</span>، مساعدك الذكي المصمم بروح مبتكرة ولمسة ودودة.<br>
-    هذا المشروع مملوك ومطوّر بإشراف <span class="owner-name">إياد عثمان سيد</span> ليجمع بين سرعة البحث الذكي ومتعة الحوار اليومي.
+    هذا المشروع مملوك ومطوّر بإشراف <span class="owner-name">إياد عثمان سيد</span> ليجمع بين قدرته على تصفّح المواقع بنفسه ومتعة الحوار اليومي.
 </div>
 """, unsafe_allow_html=True)
 
-# 6. تهيئة سجل المحادثة
+# 7. تهيئة سجل المحادثة
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-# 7. دالة عرض رسالة واحدة
+# 8. دالة عرض رسالة واحدة
 def show_message(msg):
     avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
     with st.chat_message(msg["role"], avatar=avatar):
@@ -431,7 +874,7 @@ def show_message(msg):
         if msg.get("without_search"):
             st.caption(NOTE_NO_SEARCH)
         if msg.get("sources"):
-            with st.expander("🌐 المصادر من بحث Google"):
+            with st.expander("🌐 المصادر من تصفّح رفاعي"):
                 for title, uri in msg["sources"]:
                     st.markdown(f"- [{title}]({uri})")
     if msg.get("from_cache"):
@@ -442,7 +885,7 @@ def show_message(msg):
         )
 
 
-# 8. شريط الاقتراحات + زر المسح
+# 9. شريط الاقتراحات + زر المسح
 selected_prompt = None
 col_title, col_clear = st.columns([5, 1], vertical_alignment="center")
 
@@ -467,11 +910,11 @@ if len(st.session_state.messages) == 0:
         if st.button("🚀 اقترح لي فكرة مشروع ذكي"):
             selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
 
-# 9. عرض الرسائل السابقة
+# 10. عرض الرسائل السابقة
 for msg in st.session_state.messages:
     show_message(msg)
 
-# 10. استقبال رسالة المستخدم (من الشات أو من الأزرار)
+# 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
 user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
 
 if user_input:
@@ -489,14 +932,14 @@ if user_input:
     reply = {"role": "assistant"}
     try:
         request_id = uuid4().hex
-        with st.spinner("رفاعي يبحث ويفكر..."):
-            answer, sources, used_search, generated_at, saved_id = ask_rifai(
+        with st.spinner("رفاعي بيدور في المواقع ويقرا..."):
+            answer, sources, without_search, generated_at, saved_id = ask_rifai(
                 user_input, history, request_id
             )
         reply.update(
             content=answer,
             sources=sources,
-            without_search=not used_search,
+            without_search=without_search,
             generated_at=generated_at,
             from_cache=saved_id != request_id,
         )
