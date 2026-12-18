@@ -347,6 +347,39 @@ def test_no_google_search_grounding_is_left_anywhere():
     assert not at.caption
 
 
+def test_persona_is_in_every_system_prompt_and_the_old_tone_line_is_gone():
+    import app as app_module
+
+    persona = app_module.PERSONA.strip()
+    assert persona
+    # الشخصية بتروح للموديل في كل النداءات: العادي، التصفح، ومن غير نت
+    assert persona in app_module.system_instruction()
+    assert persona in app_module.browse_config().system_instruction
+    assert persona in app_module.without_browsing_config().system_instruction
+    # كل سطر في الشخصية واصل فعلًا، مش نص مختصر
+    for line in persona.splitlines():
+        assert line in app_module.system_instruction()
+    # التعليمات الوظيفية فضلت زي ما هي
+    for kept in ("إياد عثمان سيد", "مين المطوّر", "بتتصفح النت بنفسك", "تاريخ النهاردة"):
+        assert kept in app_module.system_instruction()
+    # الأسلوب القديم اللي كان بيسمح بفصحى جافة اتشال
+    assert "باللهجة المصرية أو العربية الفصحى البسيطة" not in app_module.system_instruction()
+
+
+def test_persona_reaches_the_model_in_the_call_it_makes():
+    import app as app_module
+
+    api, mock = fake_api("أهلاً! أنا رفاعي.")
+    web = fake_web({"searxng.world": (200, SEARCH_HTML)})
+    with mock, web:
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    system = api.call_args_list[0].kwargs["config"].system_instruction
+    assert app_module.PERSONA.strip() in system
+    assert "متتكلمش بفصحى جافة ولا بأسلوب رسمي." in system
+
+
 def test_answer_is_streamed_to_the_page_as_it_arrives():
     import app as app_module
 
@@ -565,6 +598,9 @@ def test_daily_quota_is_answered_by_groq_with_the_same_question_and_results():
     assert body["stream"] is True
     assert body["messages"][0]["role"] == "system"
     assert "رفاعي" in body["messages"][0]["content"]
+    # ونفس الشخصية الجديدة بتروح لـ Groq كمان
+    import app as app_module
+    assert app_module.PERSONA.strip() in body["messages"][0]["content"]
     text = "\n".join(message["content"] for message in body["messages"])
     assert "سعر الذهب النهارده كام؟" in text
     assert PAGE_URL in text
