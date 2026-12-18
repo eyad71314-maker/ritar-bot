@@ -139,13 +139,6 @@ def text_response(text):
     )])
 
 
-def tool_response(name, **args):
-    return types.GenerateContentResponse(candidates=[types.Candidate(
-        content=types.Content(role="model", parts=[types.Part(
-            function_call=types.FunctionCall(name=name, args=args))])
-    )])
-
-
 def chunks(response):
     """بيقسّم رد الموديل حتت صغيرة، زي ما الستريمنج بيوصل."""
     pieces = []
@@ -265,40 +258,21 @@ def check_no_error(at):
     assert not at.warning
 
 
-def search_tool(config):
-    return config.tools[0].function_declarations[0]
-
-
-def test_searches_opens_a_page_and_answers_from_it():
-    api, mock = fake_api(
-        tool_response("search_web", query="سعر الذهب اليوم في مصر"),
-        tool_response("open_page", url=PAGE_URL),
-        "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه.",
-    )
+def test_searches_reads_a_page_and_answers_in_one_call_without_tools():
+    api, mock = fake_api("سعر جرام الذهب عيار 21 النهاردة 5795 جنيه.")
     web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML), "example.com/gold-price": (200, GOLD_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
-    # جولة البحث (اتعملت من التطبيق قبل النداء)، وبعدين طلب البحث، وبعدين فتح الصفحة،
-    # وبعد كده الرد النهائي — ثلاث نداءات على الأكتر للسؤال الواحد.
-    assert api.call_count == 3
-    assert search_tool(api.call_args_list[0].kwargs["config"]).name == "search_web"
-    assert api.call_args_list[0].kwargs["config"].tools[0].google_search is None
-
-    # المحادثة اللي راحت للموديل: سؤال، نتايج بحث جاهزة، طلب بحث، نتيجة بحث، طلب صفحة، نص الصفحة
-    contents = api.call_args_list[-1].kwargs["contents"]
-    assert PAGE_URL in contents[1].parts[0].text
-    assert "6645 جنيه" in contents[1].parts[0].text
-
-    search_result = contents[3].parts[0].function_response
-    assert search_result.name == "search_web"
-    assert PAGE_URL in search_result.response["result"]
-
-    page_result = contents[5].parts[0].function_response
-    assert page_result.name == "open_page"
-    assert "5795" in page_result.response["result"]
-    assert "جافاسكريبت" not in page_result.response["result"]
+    # البحث وقراية الصفحة اتعملوا من التطبيق قبل النداء، فالرد طلع بنداء واحد للموديل.
+    assert api.call_count == 1
+    config = api.call_args.kwargs["config"]
+    assert not config.tools
+    contents = api.call_args.kwargs["contents"]
+    assert PAGE_URL in contents[-1].parts[0].text
+    assert "6645 جنيه" in contents[-1].parts[0].text
+    assert "جافاسكريبت" not in contents[-1].parts[0].text
 
     assert at.chat_message[1].markdown[1].value == "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه."
     assert at.expander[0].label == "🌐 المصادر من تصفّح رفاعي"
@@ -316,7 +290,8 @@ def test_no_google_search_grounding_is_left_anywhere():
         at = start("مين انت؟")
     check_no_error(at)
     config = api.call_args_list[0].kwargs["config"]
-    assert [d.name for d in config.tools[0].function_declarations] == ["search_web", "open_page"]
+    # مفيش أي أدوات بتروح للموديل: لا function declarations ولا غيرها
+    assert not config.tools
     assert "إياد عثمان سيد" in config.system_instruction
     assert "مين المطوّر" in config.system_instruction
     assert "بطريقة دافئة ومبتكرة" in config.system_instruction
@@ -360,53 +335,60 @@ def test_live_question_is_searched_and_answered_in_one_model_call():
     assert not at.caption
 
 
-def test_browsing_stops_after_three_calls_even_if_the_model_keeps_searching():
-    api, mock = fake_api(
-        tool_response("search_web", query="أخبار"),
-        tool_response("search_web", query="أخبار تانية"),
-        "خلاص، دي الخلاصة.",
-        tool_response("search_web", query="كمان بحث"),
-    )
+def test_no_tools_or_function_calls_are_ever_sent_to_the_model():
+    api, mock = fake_api("أهلاً! أنا رفاعي.", "تمام، تحت أمرك.")
     with mock, fake_web():
-        at = start("احكيلي عن القمر")
-
-    check_no_error(at)
-    # جولتين تصفح على الأكتر، وبعدين نداء إجباري للرد — مش أربع جولات ونداء خامس.
-    assert api.call_count == 3
-    last = api.call_args_list[-1].kwargs
-    assert not last["config"].tools
-    assert "جاوب دلوقتي" in last["config"].system_instruction
-    assert at.chat_message[1].markdown[1].value == "خلاص، دي الخلاصة."
-
-
-def test_failed_search_is_reported_and_answered_with_the_note():
-    api, mock = fake_api(
-        tool_response("search_web", query="سعر الذهب النهارده"),
-        "مش قادر أتأكد من سعر النهارده.",
-    )
-    with mock, fake_web():
-        at = start("سعر الذهب النهارده كام؟")
+        at = start("مين انت؟")
+        at = at.chat_input[0].set_value("وعامل إيه؟").run()
 
     check_no_error(at)
     assert api.call_count == 2
-    tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response
-    assert "مفيش نتايج" in tool_result.response["result"]
+    # كل نداء من غير أدوات: ده اللي بيمنع 400 بتاع الـ function call
+    for call in api.call_args_list:
+        assert not call.kwargs["config"].tools
+    source = open(APP, encoding="utf-8").read()
+    assert "function_declarations" not in source
+    assert "function_response" not in source
+    assert "types.Tool(" not in source
+
+
+def test_question_and_search_results_travel_as_one_user_turn():
+    api, mock = fake_api("رد")
+    web = fake_web({"duckduckgo.com": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)})
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    contents = api.call_args.kwargs["contents"]
+    # دور واحد بس للمستخدم: السؤال ونتايج البحث مع بعض، مش رسالتين ورا بعض
+    assert [c.role for c in contents] == ["user"]
+    assert "سعر الذهب النهارده كام؟" in contents[-1].parts[0].text
+    assert PAGE_URL in contents[-1].parts[0].text
+
+
+def test_failed_search_is_answered_with_the_note():
+    api, mock = fake_api("مش قادر أتأكد من سعر النهارده.")
+    with mock, fake_web():   # كل المواقع بترفض
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert api.call_count == 1
+    # مفيش نتايج، فالسؤال لوحده هو اللي راح للموديل
+    assert api.call_args.kwargs["contents"][-1].parts[0].text == "سعر الذهب النهارده كام؟"
     assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
     assert not at.expander
 
 
-def test_page_that_refuses_to_open_is_reported_to_the_model():
-    api, mock = fake_api(
-        tool_response("search_web", query="سعر الذهب اليوم في مصر"),
-        tool_response("open_page", url=PAGE_URL),
-        "الصفحة مش مفتوحة، مش قادر أتأكد.",
-    )
-    with mock, fake_web({"duckduckgo.com": (200, SEARCH_HTML)}):
+def test_page_that_refuses_to_open_still_leaves_the_search_snippets():
+    api, mock = fake_api("مش قادر أتأكد من السعر، بس النتايج بتقول كذا.")
+    with mock, fake_web({"duckduckgo.com": (200, SEARCH_HTML)}):   # example.com بيرفض
         at = start("سعر الذهب اليوم في مصر")
 
     check_no_error(at)
-    tool_result = api.call_args_list[2].kwargs["contents"][-1].parts[0].function_response
-    assert "مش راضية تفتح" in tool_result.response["result"]
+    assert api.call_count == 1
+    sent = api.call_args.kwargs["contents"][-1].parts[0].text
+    assert "سعر جرام الذهب عيار 21 اليوم في مصر" in sent   # المقتطف
+    assert at.chat_message[1].markdown[1].value == "مش قادر أتأكد من السعر، بس النتايج بتقول كذا."
 
 
 def test_quota_error_retries_the_same_question_without_browsing():
@@ -422,7 +404,7 @@ def test_quota_error_retries_the_same_question_without_browsing():
     browsing, no_browsing = api.call_args_list[0].kwargs, api.call_args_list[-1].kwargs
     assert browsing["contents"] == no_browsing["contents"]
     assert no_browsing["contents"][-1].parts[0].text == question
-    assert browsing["config"].tools[0].function_declarations
+    assert not browsing["config"].tools
     assert not no_browsing["config"].tools
     assert at.chat_message[1].markdown[1].value == answer
     assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
@@ -480,7 +462,7 @@ def test_retry_wait_is_capped_so_the_user_does_not_wait_long():
     assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
 
 
-def test_daily_quota_after_a_tools_failure_still_says_the_real_reason():
+def test_daily_quota_after_a_rejected_request_still_says_the_real_reason():
     broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
     api, mock = fake_api(broken_tools, daily_quota())
     web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
@@ -509,7 +491,7 @@ def test_daily_quota_says_what_happened_and_what_to_do():
     assert "مش قادر يجاوب" not in shown
 
 
-def test_if_browsing_tools_are_rejected_it_still_searches_and_answers():
+def test_if_the_model_rejects_the_request_it_still_answers_from_search_results():
     broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
     api, mock = fake_api(broken_tools, "سعر الذهب 5795 جنيه من الموقع.")
     web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
@@ -861,18 +843,17 @@ def test_reader_is_used_for_public_pages_that_block_plain_fetch(rifai):
     assert page and "كلام مفيد" in page["text"]
 
 
-def test_model_cannot_open_a_url_it_did_not_get_from_search():
+def test_the_model_never_gets_tools_so_it_cannot_open_its_own_urls():
     at = AppTest.from_file(APP, default_timeout=15)
     at.secrets["GEMINI_API_KEY"] = "k"
     st.cache_data.clear()
-    api, patched = fake_api(
-        tool_response("open_page", url="http://169.254.169.254/latest/meta-data/"),
-        "جاوبت من معرفتي",
-    )
+    api, patched = fake_api("جاوبت من معرفتي")
     with patched, fake_web({"169.254": (200, "SECRET")}) as net:
         at.run()
         at.chat_input[0].set_value("اشرحلي حاجة").run()
     check_no_error(at)
+    assert api.call_count == 1
+    assert not api.call_args.kwargs["config"].tools
     assert net.call_args_list == []
 
 
@@ -950,7 +931,7 @@ def test_archive_is_second_way_to_read_blocked_pages(rifai):
 
 def test_search_result_text_includes_page_text_and_page_is_cached():
     st.cache_data.clear()
-    api, mock = fake_api(tool_response("search_web", query="سعر الذهب"), "عيار 21 بـ 5795 جنيه")
+    api, mock = fake_api("عيار 21 بـ 5795 جنيه")
     pages = {"duckduckgo.com": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)}
     at = AppTest.from_file(APP, default_timeout=20)
     at.secrets["GEMINI_API_KEY"] = "k"
@@ -959,8 +940,8 @@ def test_search_result_text_includes_page_text_and_page_is_cached():
         at.chat_input[0].set_value("سعر الذهب").run()
         gold_fetches = [c for c in net.call_args_list if "example.com/gold-price" in c.args[0].full_url]
     check_no_error(at)
-    tool_result = api.call_args_list[1].kwargs["contents"][-1].parts[0].function_response.response["result"]
-    assert "6645 جنيه" in tool_result
+    sent = api.call_args_list[0].kwargs["contents"][-1].parts[0].text
+    assert "6645 جنيه" in sent
     assert len(gold_fetches) == 1
 
 
@@ -980,6 +961,25 @@ def test_knowledge_answer_is_retried_before_the_polite_line():
     assert UNAVAILABLE not in [m.value for m in at.markdown]
 
 
+def test_rejected_request_is_logged_with_its_full_message(capsys):
+    message = ("Function call is missing a thought_signature in functionCall parts. "
+               "This is required for models like gemini-3.5-flash.")
+    rejected = errors.ClientError(400, {"error": {
+        "code": 400, "message": message, "status": "INVALID_ARGUMENT"}})
+    api, mock = fake_api(rejected, "سعر الذهب النهاردة 5795 جنيه من نتايج البحث.")
+    with mock, fake_web({"duckduckgo.com": (200, SEARCH_HTML)}):
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    # الرد جه من نتايج البحث اللي التطبيق جمعه، واللوج فيه رسالة جوجل كاملة
+    assert api.call_count == 2
+    assert at.chat_message[1].markdown[1].value == "سعر الذهب النهاردة 5795 جنيه من نتايج البحث."
+    err = capsys.readouterr().err
+    assert "[rifai:model_failed]" in err
+    assert "thought_signature" in err
+    assert "[rifai:model_failed_message] " + message in err
+
+
 def test_polite_line_keeps_the_real_error_in_the_log(capsys):
     api, mock = fake_api(RuntimeError("boom"))
     with mock, fake_web():
@@ -991,12 +991,13 @@ def test_polite_line_keeps_the_real_error_in_the_log(capsys):
 
 
 def test_page_that_crashes_is_skipped_instead_of_failing_the_answer():
-    api, mock = fake_api(tool_response("search_web", query="سعر الذهب"), "سعر الذهب النهارده 5795 جنيه.")
+    api, mock = fake_api("سعر الذهب النهارده 5795 جنيه.")
     pages = {"duckduckgo.com": (200, SEARCH_HTML), "example.com": RuntimeError("boom")}
     with mock, fake_web(pages):
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
+    assert api.call_count == 1
     assert at.chat_message[1].markdown[1].value == "سعر الذهب النهارده 5795 جنيه."
     assert UNAVAILABLE not in [m.value for m in at.markdown]
 
@@ -1035,18 +1036,44 @@ def test_page_that_crashes_while_reading_is_skipped(rifai, capsys):
     assert "[rifai:page_failed]" in capsys.readouterr().err
 
 
-def test_tool_that_crashes_does_not_end_the_answer(rifai, capsys):
-    model = FakeModel([tool_response("open_page", url="https://x.example/1"), "الرد النهائي"])
+SEARCH_ROWS = [{"title": "سعر الدولار", "url": "https://a.example/1", "snippet": "مقتطف"}]
+
+
+def test_live_check_marker_searches_again_and_answers_in_a_second_call(rifai):
+    model = FakeModel([NEEDS_LIVE_INFO, "سعر الدولار النهاردة 48.5 جنيه من الموقع."])
     client = MagicMock()
     client.models = model
     result = {"sources": {}, "browsed": False, "tried": False}
-    contents = [types.Content(role="user", parts=[types.Part.from_text(text="سؤال عادي")])]
-    with patch.object(rifai, "run_tool", side_effect=RuntimeError("boom")):
-        text = "".join(rifai.browse_answer(client, contents, "سؤال عادي", result))
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text="سعر الدولار كام؟")])]
+    with patch.object(rifai, "search_and_read",
+                      return_value=("نتايج البحث", list(SEARCH_ROWS), [])):
+        text = "".join(rifai.browse_answer(client, contents, "سعر الدولار كام؟", result))
 
-    assert text == "الرد النهائي"
+    # العلامة مش بتظهر للمستخدم، والرد جه في نداء تاني بعد ما التطبيق دوّر
+    assert text == "سعر الدولار النهاردة 48.5 جنيه من الموقع."
+    assert NEEDS_LIVE_INFO not in text
     assert model.call_count == 2
-    assert "[rifai:tool_failed] RuntimeError: boom" in capsys.readouterr().err
+    assert result["browsed"] is True
+    assert result["sources"] == {"https://a.example/1": "سعر الدولار"}
+
+
+def test_live_check_marker_with_no_search_results_uses_the_polite_message():
+    api, mock = fake_api(NEEDS_LIVE_INFO, NEEDS_LIVE_INFO)
+    with mock, fake_web():
+        at = start("سعر الدولار النهارده كام؟")
+
+    check_no_error(at)
+    # مفيش نتايج، فالعلامة بتتقري كإنها "مش قادر يتأكد"، ومحاولة من غير نت برضه
+    # مرجّعتش حاجة، وبعدها بس تظهر الرسالة الهادية.
+    assert api.call_count == 2
+    assert at.chat_message[1].markdown[1].value == UNAVAILABLE
+    assert NEEDS_LIVE_INFO not in [m.value for m in at.markdown]
+
+
+def test_marker_never_shows_up_while_the_answer_streams(rifai):
+    pieces = list(rifai.visible_stream(iter(["سعر ", "الذهب ", NEEDS_LIVE_INFO])))
+    assert "".join(pieces) == "سعر الذهب "
+    assert NEEDS_LIVE_INFO not in "".join(pieces)
 
 
 def test_ask_rifai_answers_from_knowledge_when_search_crashes(rifai, capsys):

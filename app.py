@@ -324,26 +324,25 @@ header[data-testid="stHeader"] { background: transparent; }
 </style>
 """, unsafe_allow_html=True)
 
-# 3. شخصية رفاعي + أدوات التصفح بتاعته (بحث في النت وقراءة صفحات)
+# 3. شخصية رفاعي وتعليمات التصفح (بحث في النت وقراءة صفحات)
 SYSTEM_INSTRUCTION = """
 أنت مساعد ذكي حصري ومتطور اسمك "رفاعي"، وقد أنشأك المالك "إياد عثمان سيد".
 - تحدث بأسلوب ودود، ذكي، ومباشر باللهجة المصرية أو العربية الفصحى البسيطة حسب أسلوب المستخدم.
 - لو حد سألك عن اسمك قل إنك "رفاعي". ولو سألك مين عملك أو مين المالك أو مين المطوّر، قل بوضوح إن "إياد عثمان سيد" هو اللي عملك وصاحب المشروع. جاوب بطريقة دافئة ومبتكرة تناسب الكلام، مش مجرد اسم أو جملة محفوظة، ومن غير اختراع تفاصيل عنه.
 - لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكد منه، اذكر تاريخ الرد السابق لو موجود في سياق المحادثة. وضّح الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنش أي تاريخ.
-- إنت بتتصفح النت بنفسك: عندك أداة تدوّر بيها في المواقع وأداة تفتح بيها أي صفحة وتقرا نصها. متقولش إنك بتستخدم محرك بحث معيّن، ولو حد سألك قول إنك بتدوّر على المواقع وتقراها بنفسك.
+- إنت بتتصفح النت بنفسك: التطبيق بيدوّر على المواقع وبيقرا الصفحات وبيبعتلك نصها مع السؤال، فجاوب من النص اللي واصل لك. متقولش إنك بتستخدم محرك بحث معيّن، ولو حد سألك قول إنك بتدوّر على المواقع وتقراها بنفسك.
 - نظّم إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة.
 """
 
-# تعليمات بتتضاف لما يكون معاه أدوات التصفح
+# تعليمات بتتضاف لرد رفاعي لما يكون معاه نتايج بحث
 BROWSE_INSTRUCTION = """
-- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: ابحث في المواقع الأول وجاوب من نص الصفحات اللي اتقرت مش من المقتطفات بس.
-- حوّل سؤال المستخدم لكلمات بحث قصيرة ودقيقة (الموضوع + البلد + السنة لو مهمة)، ولو في أكتر من جانب ابحث أكتر من مرة بكلمات مختلفة في نفس الجولة.
+- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: جاوب من نتايج البحث ونص الصفحات اللي واصلين لك في الرسالة، مش من المقتطفات بس.
+- لو مفيش نتايج ولا نص صفحات في الرسالة، جاوب من معرفتك ووضّح إن الإجابة مش متأكدة من النت.
 - فضّل الموقع المتخصص أو الرسمي في الموضوع على المواقع العامة، وقارن بين مصدرين لو الأرقام مهمة، ولو اختلفوا اذكر ده.
 - جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
 - لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
-- لو البحث مش راجع نتايج، ابحث تاني بكلمات تانية أو باسم موقع بيجيب المعلومة دي، وافتح بس اللينكات اللي بتطلع في النتايج.
 - لو السؤال عام أو إجابته من معرفتك، جاوب عادي من غير بحث.
-- لو محتاج تبحث أو تفتح صفحة، نادي الأداة على طول من غير مقدمة ولا كلام قبلها.
+- ابدأ الرد على طول من غير مقدمة عن طريقة بحثك.
 """
 
 # لو مفيش إجابة، نعرض رسالة هادية من غير تفاصيل عن سبب العطل.
@@ -377,7 +376,6 @@ READ_DEADLINE = 5    # ثواني، بعدها بنكمّل باللي وصلن�
 GOOD_PAGE_CHARS = 300
 PER_PAGE_CHARS = 1100   # من كل صفحة بنبعت للموديل
 PAGE_CACHE_SECONDS = 10 * 60
-MAX_TOOL_ROUNDS = 2  # أقصى عدد جولات تصفح قبل ما نطلب الرد النهائي
 RETRY_DELAYS = (2, 5)   # ثواني بنستناها بين محاولات الموديل لو الحد في الدقيقة اتملى
 MAX_RETRY_WAIT = 10     # أقصى استنى كلي قبل ما نستسلم ونجاوب من غير تصفح
 
@@ -401,6 +399,21 @@ def log_error(tag, error):
         pass
 
 
+def log_model_error(tag, error):
+    """بنسجّل عطل الموديل كامل: الاسم والكود، ورسالة جوجل لوحدها، والتفاصيل كلها.
+
+    رسالة 400 بتتقطع على الشاشة، فاللوج هو اللي بيوضّح السبب الحقيقي.
+    """
+    log_error(tag, error)
+    message = getattr(error, "message", None)
+    if message:
+        # رسالة جوجل لوحدها في سطر واحد طويل، عشان تتقري كاملة من اللوج
+        try:
+            print(f"[rifai:{tag}_message] {message}", file=sys.stderr, flush=True)
+        except Exception:
+            pass
+
+
 def is_quota_error(error):
     return (
         getattr(error, "code", None) == 429
@@ -409,8 +422,8 @@ def is_quota_error(error):
     )
 
 
-def is_tools_error(error):
-    # لو الموديل أو الـ API رفض أدوات التصفح نفسها
+def is_bad_request(error):
+    # لو جوجل رفضت النداء نفسه (400 INVALID_ARGUMENT) قبل ما ترجع أي كلام
     message = str(error).lower()
     return any(word in message for word in ("function", "tool", "invalid_argument", "400"))
 
@@ -461,11 +474,13 @@ def generate(client, contents, config, retries=RETRY_DELAYS):
             if is_daily_quota_error(error):
                 raise DailyQuotaExceeded(str(error)) from error
             if not (is_quota_error(error) or is_transient_error(error)) or not delays:
+                log_model_error("model_failed", error)
                 raise
             default_wait = delays.pop(0)
             # لو جوجل قالت استنى قد إيه، بنحترم رقمها بدل الاستنى الافتراضي
             wait_for = retry_hint(error) or default_wait
             if waited + wait_for > MAX_RETRY_WAIT:
+                log_model_error("model_failed", error)
                 raise
             time.sleep(wait_for)
             waited += wait_for
@@ -980,6 +995,35 @@ def search_and_read(query):
     return text, results, pages
 
 
+def search_for(question, sources):
+    """بندور بنفسنا على السؤال ونجهّز النص اللي الموديل هيقراه.
+
+    بيرجع (نص للموديل، النتايج، الصفحات). لو البحث وقع بنرجّع فاضي بدل ما السؤال يفشل.
+    """
+    try:
+        found, results, pages = search_and_read(clean_query(question))
+    except Exception as error:
+        log_error("search_failed", error)
+        return "", [], []
+    for item in results:
+        sources.setdefault(item["url"], item["title"])
+    for page in pages:
+        sources[page["url"]] = page["title"]
+    return found, results, pages
+
+
+def question_with_results(question, found):
+    """سؤال المستخدم + نتايج البحث في نفس الرسالة.
+
+    بنبعته في دور واحد بس (مش رسالة زيادة بعد السؤال) عشان الحوار يفضل نضيف.
+    """
+    return types.Content(role="user", parts=[types.Part.from_text(
+        text=question
+             + "\n\nدي نتايج بحث حديثة من النت مع نص أهم الصفحات. اقراها وجاوب منها على طول:\n\n"
+             + found
+    )])
+
+
 def format_results(results):
     """بنرتّب نتايج البحث في نص مفهوم للموديل."""
     lines = []
@@ -988,27 +1032,13 @@ def format_results(results):
     return "\n\n".join(lines)
 
 
-# الأدوات اللي بنقول للموديل عليها: يدوّر بنفسه، ويفتح الصفحة ويقراها
-BROWSE_TOOL = types.Tool(function_declarations=[
-    types.FunctionDeclaration(
-        name="search_web",
-        description="ابحث في المواقع عن معلومة. بيرجع نتايج وكمان نص أهم صفحاتها. اكتب كلمات بحث قصيرة ودقيقة مش السؤال كامل.",
-        parameters=types.Schema(
-            type="OBJECT",
-            properties={"query": types.Schema(type="STRING", description="كلمات البحث")},
-            required=["query"],
-        ),
-    ),
-    types.FunctionDeclaration(
-        name="open_page",
-        description="افتح لينك من نتايج البحث واقرا نص الصفحة عشان تجيب منها المعلومة.",
-        parameters=types.Schema(
-            type="OBJECT",
-            properties={"url": types.Schema(type="STRING", description="لينك الصفحة")},
-            required=["url"],
-        ),
-    ),
-])
+# ===== نداء الموديل: من غير أدوات خالص =====
+# الأدوات (function calling) اتشالت من التطبيق كله. الموديل كان بيرجّع functionCall
+# في رده، ولما الحوار يتبعت تاني في النداء اللي بعده جوجل بترفضه بـ
+# 400 INVALID_ARGUMENT (Function call is missing a thought_signature)، والرفض ده
+# كان بيوصل للصفحة على إنه "مش قادر يجاوب". دلوقتي التطبيق هو اللي بيدوّر ويقرا
+# الصفحات ويدّي الموديل النتايج ونصها في نفس الرسالة، فمفيش أي functionCall بيتولد
+# ولا بيتعاد إرساله.
 
 
 def reply_text(response):
@@ -1022,58 +1052,43 @@ def reply_text(response):
     return "".join(parts).strip()
 
 
-def function_calls(response):
-    """بنجمع طلبات الأدوات اللي الموديل طلبها في الرد."""
-    calls = []
-    for candidate in response.candidates or []:
-        for part in (candidate.content.parts if candidate.content else []) or []:
-            call = getattr(part, "function_call", None)
-            if call is not None and getattr(call, "name", None):
-                calls.append(call)
-    return calls
-
-
-def same_url(url):
-    return (url or "").strip().split("#")[0].rstrip("/")
-
-
-TOOL_BROKEN = "الصفحة دي مش راضية تفتح دلوقتي. جرّب لينك تاني أو جاوب من نتايج البحث."
-
-
-def run_tool(call, sources):
-    """بينفّذ طلب الموديل (بحث أو فتح صفحة) ويرجع النص اللي هيقراه."""
-    args = dict(call.args or {})
-    if call.name == "open_page":
-        wanted = str(args.get("url", ""))
-        if same_url(wanted) not in {same_url(known) for known in sources}:
-            return "افتح بس لينك طلع لك في نتايج البحث. ابحث الأول.", False
-        page = fetch_page(wanted)
-        if not page:
-            return "الصفحة دي مش راضية تفتح دلوقتي. جرّب لينك تاني أو جاوب من نتايج البحث.", False
-        sources[page["url"]] = page["title"]
-        return f'عنوان الصفحة: {page["title"]}\n\n{page["text"]}', True
-
-    text, results, pages = search_and_read(str(args.get("query", "")))
-    if not results:
-        return "مفيش نتايج بحث دلوقتي.", False
-    for item in results:
-        sources.setdefault(item["url"], item["title"])
-    for page in pages:
-        sources[page["url"]] = page["title"]
-    return text, True
-
-
-def final_config():
-    """إعدادات الرد النهائي: من غير أدوات، وبنجبره يجاوب من اللي جمعه."""
+def browse_config(extra=""):
+    """إعدادات النداء العادي: شخصية رفاعي وتعليمات التصفح، من غير أي أدوات."""
     return types.GenerateContentConfig(
-        system_instruction=system_instruction() + BROWSE_INSTRUCTION
-                           + "\n- جاوب دلوقتي من اللي جمعته.",
+        system_instruction=system_instruction() + BROWSE_INSTRUCTION + extra,
         temperature=0.7,
     )
 
 
-def stream_round(client, contents, config, calls):
-    """بينادي الموديل ستريمنج، بيبعت حتت الرد أول بأول، وبيحط طلبات الأدوات في calls."""
+def visible_stream(pieces):
+    """بيبعت كلام الموديل للمستخدم أول بأول، بس بيمسك علامة [[NEEDS_LIVE_INFO]].
+
+    العلامة دي كلام داخلي بين التطبيق والموديل، مش المفروض تظهر في الشات.
+    """
+    held = ""
+    for piece in pieces:
+        held += piece
+        stripped = held.strip()
+        if stripped and NEEDS_LIVE_INFO.startswith(stripped):
+            # ممكن تكون بداية العلامة: بنستنى لحد ما تتوضّح
+            continue
+        if NEEDS_LIVE_INFO in held:
+            held = held.replace(NEEDS_LIVE_INFO, "")
+            if not held.strip():
+                held = ""
+                continue
+        yield held
+        held = ""
+    if held.strip() and NEEDS_LIVE_INFO not in held \
+            and not NEEDS_LIVE_INFO.startswith(held.strip()):
+        yield held
+
+
+def stream_round(client, contents, config):
+    """بينادي الموديل ستريمنج وبيبعت حتت الرد أول بأول.
+
+    لو الحد المؤقت اتملى أو جوجل كانت مشغولة، بيستنى ويجرّب تاني قبل ما يستسلم.
+    """
     delays = list(RETRY_DELAYS)
     waited = 0
     while True:
@@ -1086,9 +1101,6 @@ def stream_round(client, contents, config, calls):
                 for candidate in chunk.candidates or []:
                     parts = (candidate.content.parts if candidate.content else []) or []
                     for part in parts:
-                        call = getattr(part, "function_call", None)
-                        if call is not None and getattr(call, "name", None):
-                            calls.append(call)
                         text = getattr(part, "text", None)
                         if text:
                             showed = True
@@ -1097,74 +1109,61 @@ def stream_round(client, contents, config, calls):
         except Exception as error:
             if is_daily_quota_error(error):
                 raise DailyQuotaExceeded(str(error)) from error
-            # بنجرّب تاني بس لو مفيش كلام ظهر ولا أدوات اتطلبت
-            if (showed or calls or not delays
+            # بنجرّب تاني بس لو مفيش كلام ظهر للمستخدم
+            if (showed or not delays
                     or not (is_quota_error(error) or is_transient_error(error))):
+                log_model_error("model_failed", error)
                 raise
             default_wait = delays.pop(0)
             wait_for = retry_hint(error) or default_wait
             if waited + wait_for > MAX_RETRY_WAIT:
+                log_model_error("model_failed", error)
                 raise
             time.sleep(wait_for)
             waited += wait_for
 
 
 def browse_answer(client, contents, question, result):
-    """بيدوّر لو السؤال محتاج معلومة حالية، بيشغّل أدوات الموديل، وبيبعت الرد ستريمنج.
+    """بيدوّر بنفسه لو السؤال محتاج معلومة حالية، وبعدها نداء واحد للموديل ستريمنج.
+
+    لو الموديل مرجّعش كلام (أو طلب يتأكد من النت بعلامة [[NEEDS_LIVE_INFO]])، بندور
+    وبنبعتله النتايج في نداء تاني بدل ما السؤال ينتهي بالرسالة الهادية.
 
     بيسيب في result: المصادر، وهل قريت صفحات، وهل حاول يتصفح.
     """
     sources = result["sources"]
-    config = types.GenerateContentConfig(
-        system_instruction=system_instruction() + BROWSE_INSTRUCTION,
-        tools=[BROWSE_TOOL],
-        temperature=0.7,
-    )
+    found, results, pages = "", [], []
+    sent = False
 
-    # سؤال محتاج معلومة حالية: بندور بنفسنا الأول وندي الموديل النتايج ونص أهم الصفحات
-    # في نفس الرسالة، عشان السؤال يخلص في نداء واحد بدل ما الموديل يطلب بحث وبعدين صفحة.
+    # سؤال محتاج معلومة حالية: بندور بنفسنا وندي الموديل النتايج ونص أهم الصفحات
+    # في نفس الرسالة، عشان السؤال يخلص في نداء واحد.
     if needs_fresh_info(question):
-        # حاولنا ندور على نت، فلو التصفح مش راضي يشتغل لازم تظهر ملاحظة "من غير بحث"
         result["tried"] = True
-        try:
-            found, results, pages = search_and_read(clean_query(question))
-        except Exception as error:
-            # البحث وقع (شبكة أو موقع): بنجاوب من معرفة الموديل بدل ما السؤال يفشل
-            log_error("search_failed", error)
-            found, results, pages = "", [], []
+        found, results, pages = search_for(question, sources)
         if results:
             result["browsed"] = True
-            for item in results:
-                sources.setdefault(item["url"], item["title"])
-            for page in pages:
-                sources[page["url"]] = page["title"]
-            contents.append(types.Content(role="user", parts=[types.Part.from_text(
-                text="دي نتايج بحث حديثة من النت مع نص أهم الصفحات. اقراها وجاوب منها على طول، "
-                     "ولو محتاج تدور بكلمات تانية استخدم search_web:\n\n" + found
-            )]))
+            contents[-1] = question_with_results(question, found)
+            sent = True
 
-    # جولات التصفح على الأكتر، وبعدها جولة أخيرة من غير أدوات عشان يجاوب.
-    for round_number in range(MAX_TOOL_ROUNDS + 1):
-        calls = []
-        this_config = final_config() if round_number == MAX_TOOL_ROUNDS else config
-        yield from stream_round(client, contents, this_config, calls)
-        if not calls:
-            return
+    answer = ""
+    for piece in visible_stream(stream_round(client, contents, browse_config())):
+        answer += piece
+        yield piece
+    if answer.strip():
+        return
+
+    # الموديل مرجّعش كلام: بندور (لو لسه) ونبعتله النتايج في نداء تاني
+    if not results:
         result["tried"] = True
-        contents.append(types.Content(
-            role="model", parts=[types.Part(function_call=call) for call in calls]))
-        tool_parts = []
-        for call in calls:
-            try:
-                output, worked = run_tool(call, sources)
-            except Exception as error:
-                # الأداة وقعت (بحث أو صفحة): بنقول للموديل إنها مش شغالة ونكمّل
-                log_error("tool_failed", error)
-                output, worked = TOOL_BROKEN, False
-            result["browsed"] = result["browsed"] or worked
-            tool_parts.append(types.Part.from_function_response(
-                name=call.name, response={"result": output}))
-        contents.append(types.Content(role="user", parts=tool_parts))
+        found, results, pages = search_for(question, sources)
+    if not results:
+        return
+    result["browsed"] = True
+    if not sent:
+        contents[-1] = question_with_results(question, found)
+    for piece in visible_stream(stream_round(
+            client, contents, browse_config("\n- جاوب دلوقتي من نتايج البحث دي على طول."))):
+        yield piece
 
 
 def answer_without_browsing(client, contents, retries=RETRY_DELAYS):
@@ -1185,13 +1184,11 @@ def answer_without_browsing(client, contents, retries=RETRY_DELAYS):
     )
 
 
-def answer_from_web(client, contents, found):
-    """بديل لو أدوات التصفح نفسها اتعطلت: بندور بنفسنا ونجاوب من النتايج."""
-    prompt = "دي نتايج بحث حديثة من النت. جاوب منها بالعربي:\n\n" + found
-    extra = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+def answer_from_web(client, contents, question, found):
+    """بديل لو جوجل رفضت النداء نفسه: بنبعت السؤال مع نتايج البحث في دور واحد."""
     return generate(
         client,
-        list(contents) + [extra],
+        list(contents[:-1]) + [question_with_results(question, found)],
         types.GenerateContentConfig(
             system_instruction=system_instruction() + BROWSE_INSTRUCTION,
             temperature=0.7,
@@ -1276,33 +1273,40 @@ def cache_put(question, history, reply):
     }
 
 
+def knowledge_answer(client, contents, result):
+    """رد من معرفة الموديل من غير نت — بنستخدمه قبل الرسالة الهادية."""
+    result["tried"] = True
+    result["browsed"] = False
+    # الإجابة دي مش مبنية على بحث، فمفيش مصادر تتعرض معاها
+    result["sources"].clear()
+    text = (reply_text(answer_without_browsing(client, contents)) or "").strip()
+    if not text or NEEDS_LIVE_INFO in text:
+        log_error("no_answer", ValueError("fallback came back empty" if not text
+                                          else "fallback asked for a live check"))
+        raise ValueError("No answer from Gemini")
+    return text
+
+
 def fallback_answer(client, contents, question, error, result):
     """آخر محاولة قبل رسالة العطل: من غير تصفح، أو من نتايج بحث جاهزة."""
     if is_daily_quota_error(error):
         raise DailyQuotaExceeded(str(error)) from error
     if is_quota_error(error) or is_transient_error(error):
         # الحد المؤقت أو جوجل مشغولة: بنجاوب من غير تصفح بدل ما نقول مش قادر
-        result["tried"] = True
-        text = reply_text(answer_without_browsing(client, contents))
-    elif is_tools_error(error):
-        # أدوات التصفح نفسها مش شغالة: بندور بنفسنا ونجاوب من نتايج البحث
-        found, results, pages = search_and_read(clean_query(question))
+        return knowledge_answer(client, contents, result)
+    if is_bad_request(error):
+        # جوجل رفضت النداء نفسه: بندور بنفسنا ونجاوب من نتايج البحث
+        found, results, pages = search_for(question, result["sources"])
         if not results:
             raise error
         result["browsed"] = result["tried"] = True
-        for item in results:
-            result["sources"].setdefault(item["url"], item["title"])
-        for page in pages:
-            result["sources"][page["url"]] = page["title"]
-        text = reply_text(answer_from_web(client, contents, found))
-    else:
-        raise error
-    text = (text or "").strip()
-    if not text or NEEDS_LIVE_INFO in text:
-        log_error("no_answer", ValueError("fallback came back empty" if not text
-                                          else "fallback asked for a live check"))
-        raise ValueError("No answer from Gemini")
-    return text
+        text = (reply_text(answer_from_web(client, contents, question, found)) or "").strip()
+        if not text or NEEDS_LIVE_INFO in text:
+            log_error("no_answer", ValueError("fallback came back empty" if not text
+                                              else "fallback asked for a live check"))
+            raise ValueError("No answer from Gemini")
+        return text
+    raise error
 
 
 def ask_rifai(question, history, result):
@@ -1335,9 +1339,13 @@ def ask_rifai(question, history, result):
 
     answer = "".join(pieces).strip()
     if not answer or NEEDS_LIVE_INFO in answer:
+        # الموديل مرجّعش كلام خالص: محاولة أخيرة من معرفته قبل الرسالة الهادية
         log_error("no_answer", ValueError("empty answer" if not answer
                                           else "model asked for a live check"))
-        raise ValueError("No answer from Gemini")
+        text = knowledge_answer(client, contents, result)
+        pieces.append(text)
+        yield text
+        answer = text
     result.update(
         answer=answer,
         sources=tuple((title, url) for url, title in result["sources"].items()),
