@@ -5,9 +5,12 @@
 
 import json
 import socket
+import time as _time
 import urllib.error
+from contextlib import contextmanager
 from email.message import Message
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -18,6 +21,11 @@ from streamlit.testing.v1 import AppTest
 
 APP = "app.py"
 UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
+DAILY_QUOTA = (
+    "معلش، حد الاستخدام المجاني بتاع جوجل خلص النهاردة كله وبيتجدد لوحده بكرة الصبح، "
+    "فجرّب تاني بعد كام ساعة، ولو محتاج رفاعي شغال طول اليوم زوّد مفتاح تاني "
+    "أو فعّل الفاتورة في جوجل."
+)
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NO_SEARCH = "الإجابة دي من غير بحث على النت."
 PAGE_URL = "https://example.com/gold-price"
@@ -138,14 +146,67 @@ def tool_response(name, **args):
     )])
 
 
+def chunks(response):
+    """بيقسّم رد الموديل حتت صغيرة، زي ما الستريمنج بيوصل."""
+    pieces = []
+    for candidate in response.candidates or []:
+        content = candidate.content
+        for part in (content.parts if content else []) or []:
+            call = getattr(part, "function_call", None)
+            if call is not None:
+                pieces.append(types.GenerateContentResponse(candidates=[types.Candidate(
+                    content=types.Content(role="model", parts=[types.Part(function_call=call)]))]))
+                continue
+            text = getattr(part, "text", None)
+            if not text:
+                continue
+            words = text.split(" ")
+            for start in range(0, len(words), 3):
+                piece = " ".join(words[start:start + 3])
+                pieces.append(text_response(piece + (" " if start + 3 < len(words) else "")))
+    return pieces
+
+
+class FakeModel:
+    """موديل وهمي: بيرجّع الردود أو الأخطاء بالترتيب، والستريمنج بيقسّم النص حتت."""
+
+    def __init__(self, results):
+        self.results = list(results)
+        self.calls = []
+
+    def _next(self, contents, config, stream):
+        self.calls.append({"contents": contents, "config": config, "stream": stream})
+        assert self.results, "الموديل الوهمي خلص ردوده"
+        result = self.results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return text_response(result) if isinstance(result, str) else result
+
+    def generate_content(self, model=None, contents=None, config=None):
+        return self._next(contents, config, False)
+
+    def generate_content_stream(self, model=None, contents=None, config=None):
+        return iter(chunks(self._next(contents, config, True)))
+
+    @property
+    def call_count(self):
+        return len(self.calls)
+
+    @property
+    def call_args_list(self):
+        return [SimpleNamespace(kwargs=call) for call in self.calls]
+
+    @property
+    def call_args(self):
+        return SimpleNamespace(kwargs=self.calls[-1])
+
+
 def fake_api(*results):
     """كل محاولة بترجع الرد أو الاستثناء اللي الاختبار محدده."""
+    model = FakeModel(results)
     client = MagicMock()
-    client.models.generate_content.side_effect = [
-        text_response(result) if isinstance(result, str) else result
-        for result in results
-    ]
-    return client.models.generate_content, patch("google.genai.Client", return_value=client)
+    client.models = model
+    return model, patch("google.genai.Client", return_value=client)
 
 
 def start(question):
@@ -153,6 +214,39 @@ def start(question):
     at = AppTest.from_file(APP, default_timeout=15)
     at.secrets["GEMINI_API_KEY"] = "test-key"
     return at.run().chat_input[0].set_value(question).run()
+
+
+def rate_limit():
+    return errors.ClientError(429, {"error": {"code": 429, "message": "too many requests"}})
+
+
+def hinted_rate_limit():
+    return errors.ClientError(429, {"error": {
+        "code": 429,
+        "message": "Quota exceeded for metric: generate_content_free_tier_requests. Please retry in 7.9s.",
+        "status": "RESOURCE_EXHAUSTED",
+        "details": [
+            {"violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "7s"},
+        ],
+    }})
+
+
+def daily_quota():
+    return errors.ClientError(429, {"error": {
+        "code": 429,
+        "message": "Quota exceeded for quota metric 'Generate requests per day' of value 200",
+        "status": "RESOURCE_EXHAUSTED",
+    }})
+
+
+@contextmanager
+def fast_sleep():
+    """بنسرّع الاستنى بين المحاولات عشان الاختبار ميستناش سبع ثواني، وبنقدر نشوفه."""
+    real = _time.sleep
+    sleeps = MagicMock(side_effect=lambda seconds: real(min(seconds, 0.01)))
+    with patch("time.sleep", sleeps):
+        yield sleeps
 
 
 def repeat(at, question):
@@ -186,17 +280,22 @@ def test_searches_opens_a_page_and_answers_from_it():
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
+    # جولة البحث (اتعملت من التطبيق قبل النداء)، وبعدين طلب البحث، وبعدين فتح الصفحة،
+    # وبعد كده الرد النهائي — ثلاث نداءات على الأكتر للسؤال الواحد.
     assert api.call_count == 3
     assert search_tool(api.call_args_list[0].kwargs["config"]).name == "search_web"
     assert api.call_args_list[0].kwargs["config"].tools[0].google_search is None
 
-    # المحادثة اللي راحت للموديل: سؤال، طلب بحث، نتيجة بحث، طلب فتح صفحة، نص الصفحة
+    # المحادثة اللي راحت للموديل: سؤال، نتايج بحث جاهزة، طلب بحث، نتيجة بحث، طلب صفحة، نص الصفحة
     contents = api.call_args_list[-1].kwargs["contents"]
-    search_result = contents[2].parts[0].function_response
+    assert PAGE_URL in contents[1].parts[0].text
+    assert "6645 جنيه" in contents[1].parts[0].text
+
+    search_result = contents[3].parts[0].function_response
     assert search_result.name == "search_web"
     assert PAGE_URL in search_result.response["result"]
 
-    page_result = contents[4].parts[0].function_response
+    page_result = contents[5].parts[0].function_response
     assert page_result.name == "open_page"
     assert "5795" in page_result.response["result"]
     assert "جافاسكريبت" not in page_result.response["result"]
@@ -226,20 +325,58 @@ def test_no_google_search_grounding_is_left_anywhere():
     assert not at.caption
 
 
-def test_live_question_gets_its_own_search_when_the_model_skips_it():
-    api, mock = fake_api("سعر الذهب النهاردة حوالي 5795 جنيه.", "السعر 5795 جنيه حسب الموقع.")
+def test_answer_is_streamed_to_the_page_as_it_arrives():
+    import app as app_module
+
+    model = FakeModel(["كلمة " * 12])
+    client = MagicMock()
+    client.models = model
+    result = {"sources": {}, "browsed": False, "tried": False}
+    with patch.object(app_module.st, "secrets", {"GEMINI_API_KEY": "k"}), \
+            patch("google.genai.Client", return_value=client):
+        pieces = list(app_module.ask_rifai("مين انت؟", (), result))
+
+    # الرد بيوصل حتت مش مرة واحدة، والكلام الكامل هو نفسه
+    assert len(pieces) > 1
+    assert "".join(pieces).strip() == result["answer"]
+    assert model.calls[0]["stream"] is True
+
+
+def test_live_question_is_searched_and_answered_in_one_model_call():
+    api, mock = fake_api("سعر الذهب النهاردة حوالي 5795 جنيه.")
     web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
-    assert api.call_count == 2
-    # البحث اتعمل من التطبيق نفسه، والنتايج راحت للموديل
-    contents = api.call_args_list[1].kwargs["contents"]
+    # البحث وقراية الصفحات اتعملوا من التطبيق قبل النداء، فالرد طلع بنداء واحد بس.
+    assert api.call_count == 1
+    # والرد نفسه وصل للصفحة ستريمنج حتة حتة
+    assert api.call_args.kwargs["stream"] is True
+    contents = api.call_args_list[0].kwargs["contents"]
     assert PAGE_URL in contents[-1].parts[0].text
-    assert at.chat_message[1].markdown[1].value == "السعر 5795 جنيه حسب الموقع."
+    assert at.chat_message[1].markdown[1].value == "سعر الذهب النهاردة حوالي 5795 جنيه."
     assert PAGE_URL in at.expander[0].markdown[0].value
     assert not at.caption
+
+
+def test_browsing_stops_after_three_calls_even_if_the_model_keeps_searching():
+    api, mock = fake_api(
+        tool_response("search_web", query="أخبار"),
+        tool_response("search_web", query="أخبار تانية"),
+        "خلاص، دي الخلاصة.",
+        tool_response("search_web", query="كمان بحث"),
+    )
+    with mock, fake_web():
+        at = start("احكيلي عن القمر")
+
+    check_no_error(at)
+    # جولتين تصفح على الأكتر، وبعدين نداء إجباري للرد — مش أربع جولات ونداء خامس.
+    assert api.call_count == 3
+    last = api.call_args_list[-1].kwargs
+    assert not last["config"].tools
+    assert "جاوب دلوقتي" in last["config"].system_instruction
+    assert at.chat_message[1].markdown[1].value == "خلاص، دي الخلاصة."
 
 
 def test_failed_search_is_reported_and_answered_with_the_note():
@@ -273,22 +410,103 @@ def test_page_that_refuses_to_open_is_reported_to_the_model():
 
 
 def test_quota_error_retries_the_same_question_without_browsing():
-    rate_limit = errors.ClientError(429, {"error": {"code": 429, "message": "too many requests"}})
     question = "مين انت؟"
     answer = "أهلاً! أنا رفاعي."
-    api, mock = fake_api(rate_limit, answer)
-    with mock, fake_web():
+    # الحد في الدقيقة اتملى: بنستنى ونجرّب مرتين، وبعد كده بنحاول من غير تصفح.
+    api, mock = fake_api(rate_limit(), rate_limit(), rate_limit(), answer)
+    with mock, fast_sleep() as sleeps, fake_web():
         at = start(question)
 
     check_no_error(at)
-    assert api.call_count == 2
-    browsing, no_browsing = [call.kwargs for call in api.call_args_list]
+    assert api.call_count == 4
+    browsing, no_browsing = api.call_args_list[0].kwargs, api.call_args_list[-1].kwargs
     assert browsing["contents"] == no_browsing["contents"]
     assert no_browsing["contents"][-1].parts[0].text == question
     assert browsing["config"].tools[0].function_declarations
     assert not no_browsing["config"].tools
     assert at.chat_message[1].markdown[1].value == answer
     assert [note.value for note in at.chat_message[1].caption] == [NO_SEARCH]
+    assert 2 in [call.args[0] for call in sleeps.call_args_list]
+
+
+def test_short_rate_limit_is_retried_and_the_answer_still_comes():
+    question = "مين انت؟"
+    answer = "أهلاً! أنا رفاعي."
+    api, mock = fake_api(rate_limit(), answer)
+    with mock, fast_sleep(), fake_web():
+        at = start(question)
+
+    check_no_error(at)
+    # المحاولة التانية نجحت، فالمستخدم شاف الرد مش رسالة العطل.
+    assert api.call_count == 2
+    assert at.chat_message[1].markdown[1].value == answer
+    assert at.chat_message[1].markdown[1].value != UNAVAILABLE
+    assert not at.caption
+
+
+def test_busy_model_is_retried_instead_of_showing_the_failure_line():
+    busy = errors.ServerError(503, {"error": {"code": 503, "message": "The model is overloaded."}})
+    api, mock = fake_api(busy, "أهلاً! أنا رفاعي.")
+    with mock, fast_sleep(), fake_web():
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    assert api.call_count == 2
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+
+
+def test_retry_waits_the_time_google_asks_for():
+    api, mock = fake_api(hinted_rate_limit(), "أهلاً! أنا رفاعي.")
+    with mock, fast_sleep() as sleeps, fake_web():
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    assert api.call_count == 2
+    # جوجل قالت استنى 7 ثواني، فبنستنى رقمها مش الاستنى الافتراضي
+    assert [call.args[0] for call in sleeps.call_args_list if call.args[0] >= 1] == [7]
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+
+
+def test_retry_wait_is_capped_so_the_user_does_not_wait_long():
+    api, mock = fake_api(hinted_rate_limit(), hinted_rate_limit(), "أهلاً! أنا رفاعي.")
+    with mock, fast_sleep() as sleeps, fake_web():
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    # بعد سبع ثواني الاستنى الجاي هيعدّي الحد، فبنسيب التصفح ونحاول من غيره
+    assert api.call_count == 3
+    waits = [call.args[0] for call in sleeps.call_args_list if call.args[0] >= 1]
+    assert waits == [7]
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+
+
+def test_daily_quota_after_a_tools_failure_still_says_the_real_reason():
+    broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
+    api, mock = fake_api(broken_tools, daily_quota())
+    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert api.call_count == 2
+    assert at.chat_message[1].markdown[1].value == DAILY_QUOTA
+
+
+def test_daily_quota_says_what_happened_and_what_to_do():
+    api, mock = fake_api(daily_quota(), "مش المفروض توصل للرد ده")
+    with mock, fast_sleep() as sleeps, fake_web():
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    # الحد اليومي مش بيرجع بالاستنى، فمفيش محاولات زيادة ولا نداء تاني.
+    assert api.call_count == 1
+    # مفيش استنى بين محاولات (سليب ستريمليت الداخلي مش بتاعنا)
+    assert [call.args[0] for call in sleeps.call_args_list if call.args[0] >= 1] == []
+    shown = at.chat_message[1].markdown[1].value
+    assert shown == DAILY_QUOTA
+    assert shown != UNAVAILABLE
+    assert "جوجل" in shown and "بكرة" in shown
+    assert "مش قادر يجاوب" not in shown
 
 
 def test_if_browsing_tools_are_rejected_it_still_searches_and_answers():
@@ -308,12 +526,12 @@ def test_if_browsing_tools_are_rejected_it_still_searches_and_answers():
 
 @pytest.mark.parametrize("second_result", [RuntimeError("Connection reset"), "", NEEDS_LIVE_INFO])
 def test_if_neither_attempt_can_answer_use_the_polite_message(second_result):
-    api, mock = fake_api(RuntimeError("RESOURCE_EXHAUSTED"), second_result)
-    with mock, fake_web():
+    api, mock = fake_api(rate_limit(), rate_limit(), rate_limit(), second_result)
+    with mock, fast_sleep(), fake_web():
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
-    assert api.call_count == 2
+    assert api.call_count == 4
     assert at.chat_message[1].markdown[1].value == UNAVAILABLE
     assert not at.caption
     assert not dates_below_bubbles(at)
@@ -334,9 +552,9 @@ def test_other_errors_use_the_same_polite_message_without_retrying(error):
 def test_repeat_uses_cache_with_original_time_and_no_api_call(use_fallback):
     question = "احكيلي عن القمر"
     answer = "القمر هو التابع الطبيعي للأرض."
-    results = [RuntimeError("429"), answer] if use_fallback else [answer]
+    results = [rate_limit(), rate_limit(), rate_limit(), answer] if use_fallback else [answer]
     api, mock = fake_api(*results)
-    with mock, fake_web():
+    with mock, fast_sleep(), fake_web():
         at = start(question)
         first = at.session_state["messages"][1]
         assert not first["from_cache"]
@@ -362,14 +580,15 @@ def test_repeat_uses_cache_with_original_time_and_no_api_call(use_fallback):
 
 def test_failed_attempt_is_not_cached():
     question = "إيه أخبار التكنولوجيا النهارده؟"
-    api, mock = fake_api(RuntimeError("429"), RuntimeError("429"), "رد جديد من التصفح")
-    with mock, fake_web():
+    # ثلاث محاولات للتصفح + محاولة واحدة من غير تصفح، وبعدهم الرد في المرة التانية.
+    api, mock = fake_api(*([rate_limit()] * 4), "رد جديد من التصفح")
+    with mock, fast_sleep(), fake_web():
         at = start(question)
         assert at.chat_message[1].markdown[1].value == UNAVAILABLE
         at = repeat(at, question)
 
     check_no_error(at)
-    assert api.call_count == 3
+    assert api.call_count == 5
     assert at.chat_message[1].markdown[1].value == "رد جديد من التصفح"
     assert not at.caption
 
@@ -377,17 +596,21 @@ def test_failed_attempt_is_not_cached():
 def test_cache_works_next_day_then_expires_after_two_days():
     question = "إيه أخبار التكنولوجيا النهارده؟"
     api, mock = fake_api("الرد الأول", "رد جديد بعد انتهاء الكاش")
-    with mock, fake_web(), patch.object(cache_utils, "TTLCACHE_TIMER", return_value=0) as timer:
+    with mock, fake_web():
         at = start(question)
         first_time = at.session_state["messages"][1]["generated_at"]
+        store = at.session_state["reply_cache"]
+        entry = store[(question, ())]
 
-        timer.return_value = 30 * 60 * 60
+        # بعد يوم: الرد لسه محفوظ، فمفيش أي نداء جديد
+        entry["expires_at"] = _time.time() + 24 * 60 * 60
         at = repeat(at, question)
         assert api.call_count == 1
         assert at.session_state["messages"][1]["generated_at"] == first_time
         assert dates_below_bubbles(at)
 
-        timer.return_value = 48 * 60 * 60 + 1
+        # بعد يومين: الكاش خلص، فبيسأل الموديل تاني
+        store[(question, ())]["expires_at"] = _time.time() - 1
         at = repeat(at, question)
         assert api.call_count == 2
         assert at.chat_message[1].markdown[1].value == "رد جديد بعد انتهاء الكاش"
@@ -653,11 +876,22 @@ def test_model_cannot_open_a_url_it_did_not_get_from_search():
 
 
 # ===== جودة البحث والسرعة =====
-import time as _time
 
 
 def item(url, title="عنوان سعر"):
     return {"title": title, "url": url, "snippet": "سعر"}
+
+
+def test_page_text_sent_to_the_model_is_kept_short(rifai):
+    long_page = {"title": "ت", "text": "معلومة مفيدة " * 400, "url": "https://a.example/1"}
+    results = [{"title": "ت", "url": "https://a.example/1", "snippet": "مقتطف"}]
+    with patch.object(rifai, "web_search", return_value=results), \
+            patch.object(rifai, "read_pages", return_value=[long_page]):
+        text, _, _ = rifai.search_and_read("سعر الذهب")
+    page_part = text.split("نص الصفحات اللي اتقرت", 1)[1]
+    assert len(page_part) < rifai.PER_PAGE_CHARS + 300
+    assert rifai.PER_PAGE_CHARS <= 1200
+    assert rifai.NET_TIMEOUT <= 8 and rifai.READ_DEADLINE <= 6
 
 
 def test_query_is_cleaned_and_dated(rifai):
