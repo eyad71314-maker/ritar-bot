@@ -30,6 +30,13 @@ NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NO_SEARCH = "الإجابة دي من غير بحث على النت."
 PAGE_URL = "https://example.com/gold-price"
 
+# ستريمنج Groq: نفس شكل OpenAI (سطور SSE بحتت الرد)، والرد اللي بيتجمّع منه
+GROQ_ANSWER = "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه من Groq."
+GROQ_SSE = "".join(
+    "data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}) + "\n\n"
+    for piece in ["سعر جرام الذهب ", "عيار 21 النهاردة ", "5795 جنيه ", "من Groq."]
+) + "data: [DONE]\n\n"
+
 # صفحة نتايج بحث شبه نسخة SearXNG (زي searxng.world)
 SEARCH_HTML = """
 <html><body>
@@ -98,6 +105,10 @@ class FakeResponse:
     def read(self, size=None):
         return self.body if size is None else self.body[:size]
 
+    def __iter__(self):
+        # الستريمنج بيقرا الرد سطر سطر (SSE بتاع Groq)
+        return iter(self.body.splitlines(keepends=True))
+
     def __enter__(self):
         return self
 
@@ -144,11 +155,16 @@ class ExitStackPatch:
         return getattr(self.net, name)
 
 
-def fake_web(pages=None):
-    """شبكة وهمية: بترجع الصفحات اللي الاختبار حددها وترفض الباقي."""
+def fake_web(pages=None, sent=None):
+    """شبكة وهمية: بترجع الصفحات اللي الاختبار حددها وترفض الباقي.
+
+    لو اديت `sent`، كل طلب بيتسجل فيه عشان الاختبار يبص على اللي اتبعت فعلاً.
+    """
     pages = pages or {}
+    sent = sent if sent is not None else []
 
     def urlopen(request, timeout=None):
+        sent.append(request)
         url = request.full_url if hasattr(request, "full_url") else str(request)
         for part, response in pages.items():
             if part in url:
@@ -229,10 +245,14 @@ def fake_api(*results):
     return model, patch("google.genai.Client", return_value=client)
 
 
-def start(question):
+def start(question, groq=None):
     st.cache_data.clear()
+    # الكاش بقى مشترك بين الجلسات، فبنفضيه قبل كل اختبار عشان ميتلوثش من اللي قبله
+    st.cache_resource.clear()
     at = AppTest.from_file(APP, default_timeout=15)
     at.secrets["GEMINI_API_KEY"] = "test-key"
+    if groq:
+        at.secrets["GROQ_API_KEY"] = groq
     return at.run().chat_input[0].set_value(question).run()
 
 
@@ -518,6 +538,159 @@ def test_daily_quota_says_what_happened_and_what_to_do():
     assert "مش قادر يجاوب" not in shown
 
 
+def test_daily_quota_is_answered_by_groq_with_the_same_question_and_results():
+    api, mock = fake_api(daily_quota())
+    sent = []
+    web = fake_web({
+        "searxng.world": (200, SEARCH_HTML),
+        "example.com/gold-price": (200, GOLD_HTML),
+        "api.groq.com": (200, GROQ_SSE),
+    }, sent)
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟", groq="test-groq-key")
+
+    check_no_error(at)
+    # جوجل حاول مرة واحدة وخلاص، والباقي اتعمل على Groq
+    assert api.call_count == 1
+    shown = at.chat_message[1].markdown[1].value
+    assert shown == GROQ_ANSWER
+    assert shown not in (DAILY_QUOTA, UNAVAILABLE)
+
+    # Groq أخد نفس السؤال ونفس نتايج البحث ونفس شخصية رفاعي
+    calls = [request for request in sent if "api.groq.com" in request.full_url]
+    assert len(calls) == 1
+    body = json.loads(calls[0].data.decode("utf-8"))
+    assert body["model"] == "openai/gpt-oss-120b"
+    assert body["reasoning_format"] == "hidden"
+    assert body["stream"] is True
+    assert body["messages"][0]["role"] == "system"
+    assert "رفاعي" in body["messages"][0]["content"]
+    text = "\n".join(message["content"] for message in body["messages"])
+    assert "سعر الذهب النهارده كام؟" in text
+    assert PAGE_URL in text
+    assert "6645 جنيه" in text
+    assert calls[0].headers.get("Authorization") == "Bearer test-groq-key"
+
+    # والمصادر بتتعرض زي الأول، ومن غير ملاحظة "من غير بحث"
+    assert at.expander[0].label == "🌐 المصادر من تصفّح رفاعي"
+    assert PAGE_URL in at.expander[0].markdown[0].value
+    assert not at.caption
+
+
+def test_quota_that_stays_after_retries_is_answered_by_groq():
+    api, mock = fake_api(rate_limit(), rate_limit(), rate_limit())
+    web = fake_web({"api.groq.com": (200, GROQ_SSE)})
+    with mock, fast_sleep(), web:
+        at = start("مين انت؟", groq="test-groq-key")
+
+    check_no_error(at)
+    assert api.call_count == 3
+    assert at.chat_message[1].markdown[1].value == GROQ_ANSWER
+
+
+def test_without_a_groq_key_the_daily_quota_line_is_unchanged():
+    api, mock = fake_api(daily_quota())
+    sent = []
+    web = fake_web({"api.groq.com": (200, GROQ_SSE)}, sent)
+    with mock, fast_sleep(), web:
+        at = start("مين انت؟")
+
+    check_no_error(at)
+    assert api.call_count == 1
+    assert at.chat_message[1].markdown[1].value == DAILY_QUOTA
+    assert not [request for request in sent if "api.groq.com" in request.full_url]
+
+
+@pytest.mark.parametrize("groq_reply", [
+    urllib.error.HTTPError("https://api.groq.com/openai/v1/chat/completions", 500, "boom", None, None),
+    (200, ""),
+])
+def test_when_groq_fails_too_the_existing_line_is_shown(groq_reply):
+    api, mock = fake_api(daily_quota())
+    web = fake_web({"api.groq.com": groq_reply})
+    with mock, web:
+        at = start("مين انت؟", groq="test-groq-key")
+
+    check_no_error(at)
+    assert api.call_count == 1
+    assert at.chat_message[1].markdown[1].value == DAILY_QUOTA
+    assert not dates_below_bubbles(at)
+
+
+def groq_by_model(replies, sent=None):
+    """شبكة وهمية بتفرّق بين موديلات Groq حسب الموديل اللي في جسم الطلب."""
+    sent = sent if sent is not None else []
+
+    def urlopen(request, timeout=None):
+        sent.append(request)
+        url = request.full_url
+        if "api.groq.com" in url:
+            model = json.loads(request.data.decode("utf-8"))["model"]
+            reply = replies.get(model)
+            if reply is None:
+                raise urllib.error.HTTPError(url, 404, "model_not_found", None, None)
+            if isinstance(reply, Exception):
+                raise reply
+            return FakeResponse(*reply)
+        raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
+
+    return ExitStackPatch(patch("urllib.request.urlopen", side_effect=urlopen))
+
+
+def test_retired_groq_model_falls_through_to_the_next_one():
+    api, mock = fake_api(daily_quota())
+    retired = urllib.error.HTTPError(
+        "https://api.groq.com/openai/v1/chat/completions", 400, "model_decommissioned", None, None)
+    sent = []
+    web = groq_by_model({"openai/gpt-oss-120b": retired,
+                         "openai/gpt-oss-20b": (200, GROQ_SSE)}, sent)
+    with mock, web:
+        at = start("مين انت؟", groq="test-groq-key")
+
+    check_no_error(at)
+    # الموديل الأول اتشال من Groq، فالتاني رد بدل ما الرد يقع
+    assert at.chat_message[1].markdown[1].value == GROQ_ANSWER
+    models = [json.loads(request.data.decode("utf-8"))["model"] for request in sent]
+    assert models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+
+def test_bad_groq_key_is_not_retried_on_the_next_model():
+    api, mock = fake_api(daily_quota())
+    bad_key = urllib.error.HTTPError(
+        "https://api.groq.com/openai/v1/chat/completions", 401, "invalid_api_key", None, None)
+    sent = []
+    web = groq_by_model({"openai/gpt-oss-120b": bad_key,
+                         "openai/gpt-oss-20b": (200, GROQ_SSE)}, sent)
+    with mock, web:
+        at = start("مين انت؟", groq="test-groq-key")
+
+    check_no_error(at)
+    # مفتاح غلط مش مشكلة موديل: مفيش فايدة نجرب موديل تاني
+    assert at.chat_message[1].markdown[1].value == DAILY_QUOTA
+    assert len(sent) == 1
+
+
+def test_repeated_question_is_answered_from_the_shared_cache_for_a_new_visitor():
+    question = "احكيلي عن القمر"
+    answer = "القمر هو التابع الطبيعي للأرض."
+    api, mock = fake_api(answer)
+    with mock, fake_web():
+        first = start(question)
+        assert api.call_count == 1
+        # زائر تاني في جلسة جديدة: بياخد نفس الرد من غير أي نداء للموديل
+        second = AppTest.from_file(APP, default_timeout=15)
+        second.secrets["GEMINI_API_KEY"] = "test-key"
+        second = second.run().chat_input[0].set_value(question).run()
+
+    check_no_error(first)
+    check_no_error(second)
+    assert api.call_count == 1
+    cached = second.session_state["messages"][1]
+    assert cached["from_cache"]
+    assert second.chat_message[1].markdown[1].value == answer
+    assert dates_below_bubbles(second)
+
+
 def test_if_the_model_rejects_the_request_it_still_answers_from_search_results():
     broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
     api, mock = fake_api(broken_tools, "سعر الذهب 5795 جنيه من الموقع.")
@@ -786,6 +959,7 @@ SUPABASE = "https://proj.supabase.co"
 
 def start_saving(question, secrets=True, pages=None, answer="رد رفاعي"):
     st.cache_data.clear()
+    st.cache_resource.clear()
     at = AppTest.from_file(APP, default_timeout=15)
     at.secrets["GEMINI_API_KEY"] = "test-key"
     if secrets:

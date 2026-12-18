@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import re
 import socket
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -362,6 +363,15 @@ MONTHS = (
 CAIRO = ZoneInfo("Africa/Cairo")
 
 MODEL = "gemini-3.5-flash-lite"
+# الخطة البديلة: لو حد جوجل المجاني خلص، بنجاوب نفس السؤال بنفس نتايج البحث من
+# Groq على طول، عشان التطبيق ميقفش في وسط العرض. مفتاحه GROQ_API_KEY في الإعدادات،
+# ولو مش موجود بنشتغل على جوجل لوحده زي الأول بالظبط.
+# ملاحظة مهمة: llama-3.3-70b-versatile اتشال من Groq للاستخدام المجاني يوم 16/8/2026،
+# وGroq بتشيل موديلات باستمرار. عشان كده بنجرب موديلين متاحين على الخطة المجانية،
+# ولو واحد منهم اتشال بنكمّل على اللي بعده بدل ما الرد يقع.
+GROQ_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_TIMEOUT = 30    # ثواني قبل ما نسيب Groq ونجاوب برسالة الحد
 BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -465,6 +475,121 @@ def retry_hint(error):
         re.IGNORECASE,
     )
     return float(match.group(1)) if match else None
+
+
+def groq_key():
+    """مفتاح Groq من إعدادات التطبيق. لو مش متسجّل بنرجّع فاضي وبنشتغل على جوجل بس."""
+    try:
+        return str(st.secrets["GROQ_API_KEY"]).strip()
+    except Exception:
+        return ""
+
+
+def groq_messages(contents, system):
+    """نفس الحوار اللي بيتبعت لجوجل، بصيغة الرسايل اللي Groq بيفهمها."""
+    messages = [{"role": "system", "content": system or ""}]
+    for content in contents:
+        parts = (getattr(content, "parts", None) or []) or []
+        text = "".join(getattr(part, "text", "") or "" for part in parts)
+        if not text.strip():
+            continue
+        role = "assistant" if getattr(content, "role", "") == "model" else "user"
+        messages.append({"role": role, "content": text})
+    return messages
+
+
+def groq_request(key, model, system, contents):
+    """طلب Groq نفسه: نفس التعليمات ونفس الرسايل، بستريمنج."""
+    body = json.dumps({
+        "model": model,
+        "messages": groq_messages(contents, system),
+        "temperature": 0.7,
+        "stream": True,
+        # من غير خطوات التفكير في الرد: عايزين الإجابة بس زي جوجل
+        "reasoning_format": "hidden",
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        GROQ_URL,
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "User-Agent": BROWSER_UA,
+        },
+    )
+    return urllib.request.urlopen(request, timeout=GROQ_TIMEOUT)
+
+
+def groq_model_stream(key, model, system, contents):
+    """ستريمنج موديل واحد من Groq: الرد بيوصل حتة حتة زي جوجل."""
+    with groq_request(key, model, system, contents) as response:
+        for raw in response:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[len("data:"):].strip()
+            if data == "[DONE]":
+                return
+            try:
+                piece = json.loads(data)
+            except ValueError:
+                continue
+            for choice in piece.get("choices") or []:
+                text = (choice.get("delta") or {}).get("content")
+                if text:
+                    yield text
+
+
+def groq_stream(key, system, contents):
+    """بنجرب موديلات Groq بالترتيب: لو موديل اتشال، بنكمّل على اللي بعده."""
+    last_error = None
+    for model in GROQ_MODELS:
+        showed = False
+        try:
+            for piece in groq_model_stream(key, model, system, contents):
+                showed = True
+                yield piece
+            return
+        except urllib.error.HTTPError as error:
+            last_error = error
+            # موديل مش موجود أو اسمه اتغير: نجرب اللي بعده لو لسه مظهرش كلام
+            if error.code not in (400, 404) or showed:
+                raise
+            log_error("groq_model_failed", error)
+    if last_error:
+        raise last_error
+
+
+def groq_fallback(error, contents, config):
+    """حد جوجل خلص: بنجاوب من Groq بنفس السؤال ونفس نتايج البحث.
+
+    لو مفيش مفتاح، أو Groq كمان وقع، بنرمي نفس خطأ الحد عشان تظهر نفس الجملة
+    اللي كانت بتظهر قبل كده، ومفيش أي كلام جديد في الشات.
+    """
+    key = groq_key()
+    if not key:
+        raise DailyQuotaExceeded(str(error)) from error
+    showed = False
+    try:
+        for piece in groq_stream(key, config.system_instruction, contents):
+            showed = True
+            yield piece
+    except Exception as groq_error:
+        log_error("groq_failed", groq_error)
+        raise DailyQuotaExceeded(str(error)) from error
+    if not showed:
+        log_error("groq_failed", ValueError("groq came back empty"))
+        raise DailyQuotaExceeded(str(error)) from error
+
+
+def model_text(client, contents, config, retries=RETRY_DELAYS):
+    """نداء واحد بيرجّع نص كامل: جوجل الأول، ولو حده خلص بنجيب الرد من Groq."""
+    try:
+        return (reply_text(generate(client, contents, config, retries=retries)) or "").strip()
+    except DailyQuotaExceeded as error:
+        return "".join(groq_fallback(error, contents, config)).strip()
 
 
 def generate(client, contents, config, retries=RETRY_DELAYS):
@@ -1203,11 +1328,19 @@ def stream_round(client, contents, config):
             return
         except Exception as error:
             if is_daily_quota_error(error):
-                raise DailyQuotaExceeded(str(error)) from error
+                if showed:
+                    raise DailyQuotaExceeded(str(error)) from error
+                # الحد اليومي خلص: بنكمّل على Groq بدل ما السؤال ينتهي بالرسالة الهادية
+                yield from groq_fallback(error, contents, config)
+                return
             # بنجرّب تاني بس لو مفيش كلام ظهر للمستخدم
             if (showed or not delays
                     or not (is_quota_error(error) or is_transient_error(error))):
                 log_model_error("model_failed", error)
+                if not showed and is_quota_error(error):
+                    # الحد فضل متملي بعد المحاولات: نفس الحل، نجاوب من Groq
+                    yield from groq_fallback(error, contents, config)
+                    return
                 raise
             default_wait = delays.pop(0)
             wait_for = retry_hint(error) or default_wait
@@ -1261,27 +1394,27 @@ def browse_answer(client, contents, question, result):
         yield piece
 
 
-def answer_without_browsing(client, contents, retries=RETRY_DELAYS):
-    """رد من غير نت خالص — بنستخدمه لو التصفح وقف بسبب حد الاستخدام."""
+def without_browsing_config():
+    """إعدادات الرد من غير نت خالص — بنستخدمها لو التصفح وقف بسبب حد الاستخدام."""
     instruction = (
         "التصفح مش متاح دلوقتي. رد عادي على الأسئلة العامة من معرفتك. "
         "لا تخمّن أخبار أو أسعار حالية ولا تعرض معلومة قديمة على إنها جديدة. "
         f"لو الإجابة محتاجة تحقق مباشر ومش ممكن تجاوب من غيره، اكتب العلامة دي فقط: {NEEDS_LIVE_INFO}"
     )
-    return generate(
-        client,
-        contents,
-        types.GenerateContentConfig(
-            system_instruction=system_instruction() + "\n" + instruction,
-            temperature=0.7,
-        ),
-        retries=retries,
+    return types.GenerateContentConfig(
+        system_instruction=system_instruction() + "\n" + instruction,
+        temperature=0.7,
     )
+
+
+def answer_without_browsing(client, contents, retries=RETRY_DELAYS):
+    """رد من غير نت خالص كنص جاهز (جوجل، ولو حده خلص Groq)."""
+    return model_text(client, contents, without_browsing_config(), retries=retries)
 
 
 def answer_from_web(client, contents, question, found):
     """بديل لو جوجل رفضت النداء نفسه: بنبعت السؤال مع نتايج البحث في دور واحد."""
-    return generate(
+    return model_text(
         client,
         list(contents[:-1]) + [question_with_results(question, found)],
         types.GenerateContentConfig(
@@ -1328,14 +1461,26 @@ def save_chat(question, answer):
 
 # 5. الكاش: بنحفظ الردود الناجحة يومين لنفس السؤال ونفس سياق المحادثة،
 # عشان السؤال المتكرر يطلع على طول ومن غير أي نداء للموديل.
+# الكاش واحد لكل الزوار على نفس السيرفر (مش لكل جلسة)، فاللجنة لو سألت نفس
+# الأسئلة القليلة كل واحد ياخد الرد المحفوظ على طول من غير ما يستهلك أي طلب.
 CACHE_TTL_SECONDS = 48 * 60 * 60
 CACHE_MAX_ENTRIES = 300
 
 
+@st.cache_resource(show_spinner=False)
+def shared_reply_cache():
+    """الكاش المشترك: قاموس واحد وقفل واحد لكل الزوار على نفس السيرفر."""
+    return {"entries": {}, "lock": threading.Lock()}
+
+
 def reply_cache():
-    if "reply_cache" not in st.session_state:
-        st.session_state["reply_cache"] = {}
-    return st.session_state["reply_cache"]
+    """بنرجّع الكاش المشترك، وبنحط قاموسه في الجلسة عشان يفضل متاح لأي كود بيقراه."""
+    cache = shared_reply_cache()
+    try:
+        st.session_state["reply_cache"] = cache["entries"]
+    except Exception:
+        pass
+    return cache
 
 
 def cache_key(question, history):
@@ -1343,29 +1488,33 @@ def cache_key(question, history):
 
 
 def cache_get(question, history):
-    store = reply_cache()
+    cache = reply_cache()
     key = cache_key(question, history)
-    entry = store.get(key)
-    if not entry:
-        return None
-    if entry["expires_at"] <= time.time():
-        store.pop(key, None)
-        return None
-    return entry
+    with cache["lock"]:
+        entry = cache["entries"].get(key)
+        if not entry:
+            return None
+        if entry["expires_at"] <= time.time():
+            cache["entries"].pop(key, None)
+            return None
+        # نسخة لوحدنا: الجلسات بتقرا من نفس القاموس في نفس الوقت
+        return dict(entry)
 
 
 def cache_put(question, history, reply):
-    store = reply_cache()
-    if len(store) >= CACHE_MAX_ENTRIES:
-        oldest = min(store, key=lambda key: store[key]["generated_at"])
-        store.pop(oldest, None)
-    store[cache_key(question, history)] = {
-        "answer": reply["content"],
-        "sources": reply.get("sources") or (),
-        "without_search": bool(reply.get("without_search")),
-        "generated_at": reply["generated_at"],
-        "expires_at": time.time() + CACHE_TTL_SECONDS,
-    }
+    cache = reply_cache()
+    store = cache["entries"]
+    with cache["lock"]:
+        if len(store) >= CACHE_MAX_ENTRIES:
+            oldest = min(store, key=lambda item: store[item]["generated_at"])
+            store.pop(oldest, None)
+        store[cache_key(question, history)] = {
+            "answer": reply["content"],
+            "sources": reply.get("sources") or (),
+            "without_search": bool(reply.get("without_search")),
+            "generated_at": reply["generated_at"],
+            "expires_at": time.time() + CACHE_TTL_SECONDS,
+        }
 
 
 def knowledge_answer(client, contents, result):
@@ -1374,7 +1523,7 @@ def knowledge_answer(client, contents, result):
     result["browsed"] = False
     # الإجابة دي مش مبنية على بحث، فمفيش مصادر تتعرض معاها
     result["sources"].clear()
-    text = (reply_text(answer_without_browsing(client, contents)) or "").strip()
+    text = (answer_without_browsing(client, contents) or "").strip()
     if not text or NEEDS_LIVE_INFO in text:
         log_error("no_answer", ValueError("fallback came back empty" if not text
                                           else "fallback asked for a live check"))
@@ -1395,7 +1544,7 @@ def fallback_answer(client, contents, question, error, result):
         if not results:
             raise error
         result["browsed"] = result["tried"] = True
-        text = (reply_text(answer_from_web(client, contents, question, found)) or "").strip()
+        text = (answer_from_web(client, contents, question, found) or "").strip()
         if not text or NEEDS_LIVE_INFO in text:
             log_error("no_answer", ValueError("fallback came back empty" if not text
                                               else "fallback asked for a live check"))
