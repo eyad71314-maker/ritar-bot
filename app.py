@@ -1,4 +1,3 @@
-import base64
 import json
 import ipaddress
 import time
@@ -368,6 +367,12 @@ BROWSER_UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 SEARCH_RESULTS = 4   # عدد النتايج اللي بنبعتهم للموديل من كل بحث
+SEARCH_TIMEOUT = 9   # ثواني لمصدر البحث الواحد قبل ما نكمّل على اللي بعده
+# نسخ SearXNG عامة بنجربها بالترتيب: الأولى هي اللي بترجّع نتايج فعلية من سيرفر
+# الاستضافة، والباقي بدايل لو الأولى وقفت.
+SEARX_HOSTS = ("searxng.world", "searx.be", "search.inetol.net")
+# ويكيبيديا بترفض User-Agent بتاع متصفح من سيرفر، وعايزة تعريف واضح بالتطبيق
+WIKI_UA = "RifaiBot/1.0 (https://github.com/eyad71314-maker/ritar-bot)"
 PAGE_CHARS = 2400    # أقصى نص بنبعته للموديل من الصفحة الواحدة
 NET_TIMEOUT = 7      # ثواني قبل ما نستسلم لموقع بطيء
 READ_PAGES = 3       # أقصى عدد صفحات بنقراها بالتوازي بعد كل بحث
@@ -514,7 +519,7 @@ def history_text(msg):
     return msg["content"]
 
 
-# ===== 4. التصفح: بنجيب الصفحات بنفسنا من غير أي محرك بحث جوجل =====
+# ===== 4. التصفح: بنجيب النتايج والصفحات بنفسنا من غير أي محرك بحث جوجل =====
 MAX_REDIRECTS = 4
 BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".corp")
 
@@ -572,7 +577,7 @@ def is_public_url(url):
     return bool(addresses) and all(ip_is_public(item) for item in addresses)
 
 
-def http_get(url, data=None, timeout=NET_TIMEOUT):
+def http_get(url, data=None, timeout=NET_TIMEOUT, user_agent=BROWSER_UA):
     """طلب واحد للنت. بيرجع (كود الحالة، البايتات، الترميز).
 
     كل وجهة (حتى بعد التحويلات) لازم تعدّي فحص العنوان العام، والتحويلات محدودة.
@@ -582,7 +587,7 @@ def http_get(url, data=None, timeout=NET_TIMEOUT):
         if not is_public_url(url):
             return 0, b"", "utf-8"
         request = urllib.request.Request(url, data=body, headers={
-            "User-Agent": BROWSER_UA,
+            "User-Agent": user_agent,
             "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
             "Accept-Language": "ar,en;q=0.8",
         })
@@ -613,8 +618,13 @@ def decode_page(raw, charset):
 
 
 def clean_text(fragment):
-    """بيشيل التاجات والمسافات الزيادة من جزء HTML."""
+    """بيشيل التاجات والمسافات الزيادة من جزء HTML.
+
+    مرتين: بعض المصادر (زي موجز جوجل نيوز) بتبعت الوصف متشفّر، فالتاج بيبان
+    كنص إلا لو فكّينا التشفير الأول وبعدين شيلنا التاج.
+    """
     text = unescape(re.sub(r"<[^>]+>", " ", fragment))
+    text = unescape(re.sub(r"<[^>]+>", " ", text))
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -673,69 +683,145 @@ def page_text(html, limit=PAGE_CHARS):
     return "\n".join(lines)[:limit], reader.title.strip()
 
 
-def bing_real_url(link):
-    """لينكات نتايج بينج بتيجي ملفوفة في تحويلة، بنطلع اللينك الأصلي منها."""
-    if "bing.com/ck/a" not in link:
-        return link
-    encoded = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("u", [""])[0]
-    if not encoded.startswith("a1"):
-        return link
-    try:
-        raw = base64.urlsafe_b64decode(encoded[2:] + "=" * (-len(encoded[2:]) % 4))
-        return raw.decode("utf-8", "ignore")
-    except Exception:
-        return link
+def search_searxng(query):
+    """بحث من نسخة SearXNG عامة، ودي أكتر حاجة بتشتغل من سيرفر الاستضافة.
 
-
-def search_bing(query):
-    """بحث في المواقع عن طريق بينج (مش جوجل)."""
-    url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query})
-    status, raw, charset = http_get(url)
-    if status != 200 or not raw:
-        return []
-    html = decode_page(raw, charset)
-    results = []
-    for block in re.split(r'<li class="b_algo"', html)[1:]:
-        match = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
-        if not match:
+    محركات كتير بترفض IP السيرفر (DuckDuckGo بيرجّع صفحة تحقق، Bing بيرجّع نتايج
+    مش بتاعة السؤال، Mojeek وEcosia وBrave بيرجّعوا 403/429)، والنسخة دي بترجّع
+    نتايج حقيقية للسؤال. لو نسخة وقفت بنجرّب اللي بعدها.
+    """
+    for host in SEARX_HOSTS:
+        url = f"https://{host}/search?" + urllib.parse.urlencode({"q": query})
+        status, raw, charset = http_get(url, timeout=SEARCH_TIMEOUT)
+        if status != 200 or not raw:
             continue
-        link = bing_real_url(unescape(match.group(1)))
+        results = parse_searx(decode_page(raw, charset))
+        if results:
+            return results
+    return []
+
+
+def parse_searx(html):
+    """من صفحة نتايج SearXNG: العنوان واللينك والمقتطف لكل نتيجة."""
+    results = []
+    for block in re.split(r'<article class="result', html)[1:]:
+        anchor = re.search(r'<a\b([^>]*class="[^"]*result__a[^"]*"[^>]*)>(.*?)</a>', block, re.S)
+        if not anchor:
+            continue
+        href = re.search(r'href="([^"]+)"', anchor.group(1))
+        if not href:
+            continue
+        link = unescape(href.group(1)).strip()
         if not link.startswith("http"):
             continue
-        snippet = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+        snippet = re.search(r'<p[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</p>', block, re.S)
         results.append({
-            "title": clean_text(match.group(2)) or link,
+            "title": clean_text(anchor.group(2)) or link,
             "url": link,
             "snippet": clean_text(snippet.group(1)) if snippet else "",
         })
     return results
 
 
-def search_duckduckgo(query):
-    """بحث في المواقع عن طريق DuckDuckGo (من غير جوجل)."""
-    url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
-    status, raw, charset = http_get(url)
+def search_mwmbl(query):
+    """بحث في فهرس Mwmbl المفتوح (من غير مفتاح ولا تسجيل)."""
+    url = "https://api.mwmbl.org/api/v1/search/?" + urllib.parse.urlencode({"s": query})
+    status, raw, charset = http_get(url, timeout=SEARCH_TIMEOUT)
     if status != 200 or not raw:
         return []
-    html = decode_page(raw, charset)
-    # كل نتيجة عبارة عن لينك بعنوان، وبعده مقتطف قصير
-    anchors = list(re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html, re.S))
+    try:
+        found = json.loads(decode_page(raw, charset))
+    except Exception as error:
+        log_error("mwmbl_failed", error)
+        return []
     results = []
-    for number, match in enumerate(anchors):
-        end = anchors[number + 1].start() if number + 1 < len(anchors) else len(html)
-        link = unescape(match.group(1))
-        if "uddg=" in link:
-            link = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("uddg", [link])[0]
-        # إعلانات DuckDuckGo بتبقى ملفوفة في لينك تحويل، بنشيلها
-        if not link.startswith("http") or "duckduckgo.com/y.js" in link:
+    for item in found if isinstance(found, list) else []:
+        if not isinstance(item, dict):
             continue
-        snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', html[match.end():end], re.S)
+        link = str(item.get("url") or "").strip()
+        if not link.startswith("http"):
+            continue
         results.append({
-            "title": clean_text(match.group(2)) or link,
+            "title": mwmbl_text(item.get("title")) or link,
             "url": link,
-            "snippet": clean_text(snippet.group(1)) if snippet else "",
+            "snippet": mwmbl_text(item.get("extract")),
         })
     return results
+
+
+def mwmbl_text(field):
+    """Mwmbl بيرجّع العنوان والمقتطف أجزاء، وكل جزء معلّم لو مطابق لكلمة البحث."""
+    if isinstance(field, str):
+        return clean_text(field)
+    if isinstance(field, list):
+        return clean_text("".join(
+            str(part.get("value", "")) for part in field if isinstance(part, dict)
+        ))
+    return ""
+
+
+def news_target(url):
+    """لينك خبر Bing بيبقى تحويلة، واللينك الحقيقي جوّه الباراميتر url."""
+    parts = urllib.parse.urlsplit(url)
+    if "bing.com" not in (parts.hostname or "") or "apiclick" not in parts.path:
+        return ""
+    target = urllib.parse.parse_qs(parts.query).get("url", [""])[0]
+    return target if target.startswith("http") else ""
+
+
+def parse_rss(html, source=""):
+    """من موجز RSS: العنوان واللينك والمقتطف لكل خبر."""
+    results = []
+    for item in re.findall(r"<item>(.*?)</item>", html, re.S):
+        title = re.search(r"<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>", item, re.S)
+        link = re.search(r"<link>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</link>", item, re.S)
+        if not title or not link:
+            continue
+        url = unescape(link.group(1)).strip()
+        if not url.startswith("http"):
+            continue
+        description = re.search(r"<description>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</description>", item, re.S)
+        publisher = re.search(r"<source[^>]*>(.*?)</source>", item, re.S)
+        snippet = clean_text(description.group(1)) if description else ""
+        name = clean_text(publisher.group(1)) if publisher else source
+        real = news_target(url)
+        title_text = clean_text(title.group(1)) or url
+        if snippet and title_text[:30] in snippet:
+            # في موجز جوجل نيوز الوصف بيبقى عنوان الخبر نفسه، فبنستبدله باسم المصدر
+            snippet = name or snippet
+        elif name and name not in snippet:
+            snippet = (name + ": " + snippet).strip(": ")
+        results.append({
+            "title": title_text,
+            "url": real or url,
+            # لينك الخبر لو فضل تحويلة مش صفحة، بنعتمد على العنوان والمقتطف
+            # بدل ما نضيّع وقت في فتحه.
+            "snippet_only": not real,
+            "snippet": snippet,
+        })
+    return results
+
+
+def search_google_news(query, limit=6):
+    """عناوين الأخبار من موجز جوجل نيوز بالعربي (مصر)."""
+    url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({
+        "q": query, "hl": "ar", "gl": "EG", "ceid": "EG:ar",
+    })
+    status, raw, charset = http_get(url, timeout=SEARCH_TIMEOUT)
+    if status != 200 or not raw:
+        return []
+    return parse_rss(decode_page(raw, charset))[:limit]
+
+
+def search_bing_news(query, limit=6):
+    """عناوين الأخبار من موجز Bing للأخبار."""
+    url = "https://www.bing.com/news/search?" + urllib.parse.urlencode({
+        "q": query, "format": "RSS",
+    })
+    status, raw, charset = http_get(url, timeout=SEARCH_TIMEOUT)
+    if status != 200 or not raw:
+        return []
+    return parse_rss(decode_page(raw, charset))[:limit]
 
 
 def search_wikipedia(query, limit=3):
@@ -745,7 +831,7 @@ def search_wikipedia(query, limit=3):
             "action": "query", "list": "search", "srsearch": query,
             "format": "json", "srlimit": limit,
         })
-        status, raw, charset = http_get(api)
+        status, raw, charset = http_get(api, timeout=SEARCH_TIMEOUT, user_agent=WIKI_UA)
         if status != 200 or not raw:
             continue
         try:
@@ -837,32 +923,36 @@ def merge_results(groups, limit=SEARCH_RESULTS, fresh=False):
 
 
 def run_engine(engine, query):
-    for _ in range(2 if engine is search_duckduckgo else 1):
-        try:
-            results = engine(query)
-        except Exception:
-            return []
-        good = relevant_results(results, query)
-        if good:
-            return good
-        if not results:
-            break
-    return []
+    """بينفّذ مصدر بحث واحد. لو المصدر وقع بنرجّع فاضي ونكمّل على اللي بعده."""
+    try:
+        results = engine(query)
+    except Exception as error:
+        log_error("search_source_failed", error)
+        return []
+    return relevant_results(results, query)
 
 
 def web_search(query):
-    """بيدوّر في أكتر من مصدر مع بعض (من غير جوجل) ويدمج النتايج من غير تكرار."""
+    """بيدوّر في أكتر من مصدر مع بعض (من غير جوجل) ويدمج النتايج من غير تكرار.
+
+    المصادر دي هي اللي بترجّع نتايج فعلية من سيرفر استضافة (IP داتا سنتر):
+    نسخة SearXNG عامة، فهرس Mwmbl المفتوح، وموجزات أخبار عربي لو السؤال محتاج
+    معلومة حالية. أي مصدر بيرفض أو بيقع بيسيب مكانه للي بعده.
+    """
     query = (query or "").strip()
     if not query:
         return []
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(run_engine, engine, query) for engine in (search_duckduckgo, search_bing)]
-        groups = [f.result() for f in futures]
     fresh = needs_fresh_info(query)
-    results = merge_results([g for g in groups if g], fresh=fresh)
+    engines = [search_searxng, search_mwmbl]
+    if fresh:
+        engines += [search_google_news, search_bing_news]
+    with ThreadPoolExecutor(max_workers=len(engines)) as pool:
+        futures = [pool.submit(run_engine, engine, query) for engine in engines]
+        groups = [future.result() for future in futures]
+    results = merge_results([group for group in groups if group], fresh=fresh)
     if len(results) < 2 and not fresh:   # الموسوعة مش مصدر أسعار ولا أخبار
         wiki = run_engine(search_wikipedia, query)
-        results = merge_results([g for g in (results, wiki) if g])
+        results = merge_results([group for group in (results, wiki) if group])
     return results
 
 
@@ -950,7 +1040,8 @@ def read_page(url):
 def read_pages(results, count=READ_PAGES, deadline=READ_DEADLINE):
     """بيقرا أول صفحات من النتايج بالتوازي. بيكمّل أول ما تتقري صفحتين كويسين أو الوقت يخلص،
     والصفحة البطيئة بتتساب."""
-    urls = [item["url"] for item in results[:count]]
+    # نتايج الأخبار لينكاتها تحويلات مش صفحات، فمش بنضيّع وقت في فتحها
+    urls = [item["url"] for item in results if not item.get("snippet_only")][:count]
     pool = ThreadPoolExecutor(max_workers=max(1, len(urls)))
     pending = {pool.submit(read_page, url): url for url in urls}
     pages, end = [], time.monotonic() + deadline
@@ -1028,7 +1119,11 @@ def format_results(results):
     """بنرتّب نتايج البحث في نص مفهوم للموديل."""
     lines = []
     for number, item in enumerate(results, start=1):
-        lines.append(f'{number}. {item["title"]}\n{item["url"]}\n{item["snippet"]}')
+        head = f'{number}. {item["title"]}'
+        # لينكات الأخبار اللي مش صفحات مش بنبعتها، المصدر مذكور في المقتطف
+        if not item.get("snippet_only"):
+            head += "\n" + item["url"]
+        lines.append(head + "\n" + item["snippet"])
     return "\n\n".join(lines)
 
 

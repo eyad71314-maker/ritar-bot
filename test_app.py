@@ -30,18 +30,45 @@ NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NO_SEARCH = "الإجابة دي من غير بحث على النت."
 PAGE_URL = "https://example.com/gold-price"
 
-# صفحة نتايج بحث شبه DuckDuckGo
+# صفحة نتايج بحث شبه نسخة SearXNG (زي searxng.world)
 SEARCH_HTML = """
 <html><body>
-<div class="result results_links">
-  <h2><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fgold-price&rut=1">سعر الذهب اليوم في مصر</a></h2>
-  <a class="result__snippet" href="#">سعر جرام الذهب عيار 21 اليوم في مصر.</a>
-</div>
-<div class="result results_links">
-  <h2><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fother&rut=2">سعر الذهب عيار 24</a></h2>
-  <a class="result__snippet" href="#">سعر الجرام عيار 24 النهاردة.</a>
-</div>
+<article class="result results_links web-result">
+<h3 class="result__title"><a rel="nofollow" class="result__a result-link" href="https://example.com/gold-price">سعر الذهب اليوم في مصر</a></h3>
+<a rel="nofollow" class="result__url url_header link-text" href="https://example.com/gold-price">https://example.com/gold-price</a>
+<p class="result__snippet result-snippet content">سعر جرام الذهب عيار 21 اليوم في مصر.</p>
+<span class="engine">mwmbl</span>
+</article>
+<article class="result results_links web-result">
+<h3 class="result__title"><a rel="nofollow" class="result__a result-link" href="https://example.com/other">سعر الذهب عيار 24</a></h3>
+<p class="result__snippet result-snippet content">سعر الجرام عيار 24 النهاردة.</p>
+</article>
 </body></html>
+"""
+
+# رد فهرس Mwmbl: العنوان والمقتطف أجزاء معلّمة
+MWMBL_JSON = """[
+ {"url": "https://example.com/mwmbl-gold",
+  "title": [{"value": "سعر", "is_bold": true}, {"value": " الذهب اليوم", "is_bold": false}],
+  "extract": [{"value": "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه.", "is_bold": false}],
+  "source": "mwmbl"}
+]"""
+
+# موجز أخبار RSS (جوجل نيوز / Bing News)
+NEWS_RSS = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>أخبار</title>
+<item>
+  <title>سعر الذهب اليوم الجمعة 18 ديسمبر 2026</title>
+  <link>https://news.example/gold-today</link>
+  <description>سعر جرام الذهب عيار 21 استقر عند 5795 جنيه.</description>
+  <source url="https://example.com">المصري اليوم</source>
+</item>
+<item>
+  <title>خبر مالوش علاقة</title>
+  <link>https://news.example/other</link>
+  <description>كورة وبطولات.</description>
+</item>
+</channel></rss>
 """
 
 # صفحة موقع فيها سعر، بنعمل نفسها إنها طويلة عشان متحتاجش القارئ الخارجي
@@ -260,7 +287,7 @@ def check_no_error(at):
 
 def test_searches_reads_a_page_and_answers_in_one_call_without_tools():
     api, mock = fake_api("سعر جرام الذهب عيار 21 النهاردة 5795 جنيه.")
-    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML), "example.com/gold-price": (200, GOLD_HTML)})
+    web = fake_web({"searxng.world": (200, SEARCH_HTML), "example.com/gold-price": (200, GOLD_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
@@ -319,7 +346,7 @@ def test_answer_is_streamed_to_the_page_as_it_arrives():
 
 def test_live_question_is_searched_and_answered_in_one_model_call():
     api, mock = fake_api("سعر الذهب النهاردة حوالي 5795 جنيه.")
-    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
+    web = fake_web({"searxng.world": (200, SEARCH_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
@@ -354,7 +381,7 @@ def test_no_tools_or_function_calls_are_ever_sent_to_the_model():
 
 def test_question_and_search_results_travel_as_one_user_turn():
     api, mock = fake_api("رد")
-    web = fake_web({"duckduckgo.com": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)})
+    web = fake_web({"searxng.world": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
@@ -381,7 +408,7 @@ def test_failed_search_is_answered_with_the_note():
 
 def test_page_that_refuses_to_open_still_leaves_the_search_snippets():
     api, mock = fake_api("مش قادر أتأكد من السعر، بس النتايج بتقول كذا.")
-    with mock, fake_web({"duckduckgo.com": (200, SEARCH_HTML)}):   # example.com بيرفض
+    with mock, fake_web({"searxng.world": (200, SEARCH_HTML)}):   # example.com بيرفض
         at = start("سعر الذهب اليوم في مصر")
 
     check_no_error(at)
@@ -465,7 +492,7 @@ def test_retry_wait_is_capped_so_the_user_does_not_wait_long():
 def test_daily_quota_after_a_rejected_request_still_says_the_real_reason():
     broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
     api, mock = fake_api(broken_tools, daily_quota())
-    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
+    web = fake_web({"searxng.world": (200, SEARCH_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
@@ -494,7 +521,7 @@ def test_daily_quota_says_what_happened_and_what_to_do():
 def test_if_the_model_rejects_the_request_it_still_answers_from_search_results():
     broken_tools = RuntimeError("400 INVALID_ARGUMENT: function calling is not supported")
     api, mock = fake_api(broken_tools, "سعر الذهب 5795 جنيه من الموقع.")
-    web = fake_web({"html.duckduckgo.com": (200, SEARCH_HTML)})
+    web = fake_web({"searxng.world": (200, SEARCH_HTML)})
     with mock, web:
         at = start("سعر الذهب النهارده كام؟")
 
@@ -640,13 +667,103 @@ def test_page_text_drops_scripts_and_keeps_the_numbers():
     assert len(text) <= app_module.PAGE_CHARS
 
 
-def test_bing_links_are_unwrapped_and_tracking_is_dropped():
+def test_searx_results_are_parsed_with_links_and_snippets():
     import app as app_module
 
-    wrapped = ("https://www.bing.com/ck/a?!&&p=abc&u=a1aHR0cHM6Ly9leGFtcGxlLmNvbS9nb2xkLXByaWNl"
-               "P21zb2NraWQ9MTIz&ntb=1")
-    assert app_module.bing_real_url(wrapped) == "https://example.com/gold-price?msockid=123"
-    assert app_module.bing_real_url("https://example.com/x") == "https://example.com/x"
+    results = app_module.parse_searx(SEARCH_HTML)
+    assert [item["url"] for item in results] == ["https://example.com/gold-price",
+                                                 "https://example.com/other"]
+    assert results[0]["title"] == "سعر الذهب اليوم في مصر"
+    assert "5795" not in results[0]["snippet"]
+    assert "عيار 21" in results[0]["snippet"]
+
+
+def test_mwmbl_results_join_the_highlighted_pieces():
+    import app as app_module
+
+    with fake_web({"api.mwmbl.org": (200, MWMBL_JSON)}) as net:
+        results = app_module.search_mwmbl("سعر الذهب النهارده")
+
+    assert len(results) == 1
+    assert results[0]["url"] == "https://example.com/mwmbl-gold"
+    assert results[0]["title"] == "سعر الذهب اليوم"
+    assert "5795" in results[0]["snippet"]
+
+
+def test_news_rss_results_carry_the_publisher_and_are_not_fetched():
+    import app as app_module
+
+    results = app_module.parse_rss(NEWS_RSS)
+    assert len(results) == 2
+    assert results[0]["url"] == "https://news.example/gold-today"
+    assert results[0]["snippet"].startswith("المصري اليوم")
+    # لينك الخبر تحويل مش صفحة، فمش بنحاول نفتحه
+    assert all(item["snippet_only"] for item in results)
+
+
+def test_news_snippet_that_repeats_the_title_becomes_the_publisher_name():
+    import app as app_module
+
+    rss = """<rss><channel><item>
+      <title>سعر الدولار اليوم الجمعة 18 ديسمبر 2026</title>
+      <link>https://news.google.com/rss/articles/abc</link>
+      <description>سعر الدولار اليوم الجمعة 18 ديسمبر 2026 سعر الدولار</description>
+      <source url="https://example.com">اليوم السابع</source>
+    </item></channel></rss>"""
+    results = app_module.parse_rss(rss)
+    assert results[0]["snippet"] == "اليوم السابع"
+
+    fetched = []
+    def counted(request, timeout=None):
+        fetched.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", None, None)
+
+    with patch("urllib.request.urlopen", side_effect=counted), \
+            patch("socket.getaddrinfo", side_effect=fake_dns):
+        pages = app_module.read_pages(results)
+    assert pages == []
+    assert not [url for url in fetched if "news.example" in url]
+
+
+def test_blocked_source_falls_through_to_the_next_one():
+    import app as app_module
+
+    # نسخة SearXNG بترفض (403)، فبنجيب من فهرس Mwmbl بدلها
+    pages = {"api.mwmbl.org": (200, MWMBL_JSON)}
+    with fake_web(pages):
+        results = app_module.web_search("سعر الذهب النهارده")
+
+    assert results
+    assert results[0]["url"] == "https://example.com/mwmbl-gold"
+
+
+def test_every_source_blocked_returns_no_results_instead_of_raising():
+    import app as app_module
+
+    with fake_web():   # كل المصادر 403
+        assert app_module.web_search("سعر الذهب النهارده") == []
+
+
+def test_wikipedia_is_asked_with_its_own_user_agent():
+    import app as app_module
+
+    seen = {}
+
+    body = json.dumps({"query": {"search": [
+        {"title": "دولار أمريكي", "snippet": "عملة"}
+    ]}}).encode("utf-8")
+
+    def fake_get(url, data=None, timeout=None, user_agent=None):
+        seen["url"] = url
+        seen["ua"] = user_agent
+        return 200, body, "utf-8"
+
+    with patch.object(app_module, "http_get", side_effect=fake_get):
+        results = app_module.search_wikipedia("دولار")
+
+    assert results and results[0]["url"].startswith("https://ar.wikipedia.org/wiki/")
+    assert seen["ua"] == app_module.WIKI_UA
+    assert "wikipedia.org/w/api.php" in seen["url"]
 
 
 def test_unrelated_search_results_are_thrown_away():
@@ -932,7 +1049,7 @@ def test_archive_is_second_way_to_read_blocked_pages(rifai):
 def test_search_result_text_includes_page_text_and_page_is_cached():
     st.cache_data.clear()
     api, mock = fake_api("عيار 21 بـ 5795 جنيه")
-    pages = {"duckduckgo.com": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)}
+    pages = {"searxng.world": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)}
     at = AppTest.from_file(APP, default_timeout=20)
     at.secrets["GEMINI_API_KEY"] = "k"
     with mock, fake_web(pages) as net:
@@ -967,7 +1084,7 @@ def test_rejected_request_is_logged_with_its_full_message(capsys):
     rejected = errors.ClientError(400, {"error": {
         "code": 400, "message": message, "status": "INVALID_ARGUMENT"}})
     api, mock = fake_api(rejected, "سعر الذهب النهاردة 5795 جنيه من نتايج البحث.")
-    with mock, fake_web({"duckduckgo.com": (200, SEARCH_HTML)}):
+    with mock, fake_web({"searxng.world": (200, SEARCH_HTML)}):
         at = start("سعر الذهب النهارده كام؟")
 
     check_no_error(at)
@@ -992,7 +1109,7 @@ def test_polite_line_keeps_the_real_error_in_the_log(capsys):
 
 def test_page_that_crashes_is_skipped_instead_of_failing_the_answer():
     api, mock = fake_api("سعر الذهب النهارده 5795 جنيه.")
-    pages = {"duckduckgo.com": (200, SEARCH_HTML), "example.com": RuntimeError("boom")}
+    pages = {"searxng.world": (200, SEARCH_HTML), "example.com": RuntimeError("boom")}
     with mock, fake_web(pages):
         at = start("سعر الذهب النهارده كام؟")
 
