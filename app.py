@@ -2882,8 +2882,14 @@ def render_chat():
             with st.chat_message("assistant", avatar="✨"):
                 st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
                 try:
-                    spinner = ("رفاعي بيقرا الملف..." if attachments
-                               else "رفاعي بيدور في المواقع ويقرا...")
+                    # الحالة اللي مش محتاجة بحث: الترس بيلف لوحده من غير أي كلام
+                    # والحالة اللي بيجيب فيها معلومة من بره: جملة قصيرة واحدة
+                    if attachments:
+                        spinner = "رفاعي بيقرا الملف..."
+                    elif needs_fresh_info(user_input):
+                        spinner = "ثانية بس...."
+                    else:
+                        spinner = ""
                     with st.spinner(spinner):
                         st.write_stream(ask_rifai(user_input, history, result, attachments))
                     if result["without_search"]:
