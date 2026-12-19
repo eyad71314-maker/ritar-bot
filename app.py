@@ -362,6 +362,10 @@ header[data-testid="stHeader"] { background: transparent; }
 /* ===== الملفات اللي الطالب بيبعتها ===== */
 /* الكارت اللي فوق صندوق الكتابة: اسم الملف وحجمه وزرار يشيله */
 .st-key-attach-row { margin: 2px 0 8px; }
+/* على الموبايل: الشيب والزرار يفضلوا في سطر واحد مش تحت بعض */
+.st-key-attach-row [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; gap: 0.35rem; }
+.st-key-attach-row [data-testid="stColumn"]:first-child { flex: 1 1 auto; min-width: 0; }
+.st-key-attach-row [data-testid="stColumn"]:last-child { flex: 0 0 38px; width: 38px; }
 .attach-chip {
     display: flex;
     align-items: center;
