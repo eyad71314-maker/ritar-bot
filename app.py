@@ -348,6 +348,17 @@ header[data-testid="stHeader"] { background: transparent; }
     background: rgba(168, 85, 247, 0.34);
     transform: scale(1.05);
 }
+/* أيقونة الملف: مشبك ورقة زي الموكاب، بدل علامة + بتاعة ستريمليت */
+[data-testid="stChatInputFileUploadButton"] button svg { display: none; }
+[data-testid="stChatInputFileUploadButton"] button::after {
+    content: "";
+    display: block;
+    width: 17px;
+    height: 17px;
+    background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H9v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S6 2.79 6 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z'/></svg>") center / 17px 17px no-repeat;
+    mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H9v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S6 2.79 6 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z'/></svg>") center / 17px 17px no-repeat;
+}
 /* ===== الملفات اللي الطالب بيبعتها ===== */
 /* الكارت اللي فوق صندوق الكتابة: اسم الملف وحجمه وزرار يشيله */
 .st-key-attach-row { margin: 2px 0 8px; }
@@ -1100,6 +1111,9 @@ def read_upload(uploaded):
             item["data"] = data
             return item, None
         item["text"] = text[:MAX_FILE_CHARS]
+        # بنبعت ملف الـ PDF نفسه كمان، عشان الموديل يشوف الصفحة زي ما هي:
+        # نص الـ PDF العربي بيطلع ساعات بترتيب مقلوب (46 تطلع 64)
+        item["raw"] = data
         return item, None
 
     try:
@@ -1118,7 +1132,7 @@ def collect_files(uploaded, existing=()):
     """بيضيف ملفات الرسالة على المرفقات، وبيرجّع (المرفقات, رسايل الخطأ)."""
     files = list(existing or ())
     errors = []
-    total = sum(len(item.get("data") or b"") for item in files)
+    total = sum(len(item.get("data") or item.get("raw") or b"") for item in files)
     for item in uploaded or ():
         if not hasattr(item, "getvalue"):
             continue  # ده ملف المستخدم شاله من الصندوق قبل الإرسال
@@ -1134,11 +1148,12 @@ def collect_files(uploaded, existing=()):
         if any(old["name"] == attachment["name"] and old["size"] == attachment["size"]
                for old in files):
             continue
-        if total + len(attachment.get("data") or b"") > MAX_TOTAL_MB * 1024 * 1024:
+        weight = len(attachment.get("data") or attachment.get("raw") or b"")
+        if total + weight > MAX_TOTAL_MB * 1024 * 1024:
             if MSG_FILE_BIG not in errors:
                 errors.append(MSG_FILE_BIG)
             continue
-        total += len(attachment.get("data") or b"")
+        total += weight
         files.append(attachment)
     return files, errors
 
@@ -1171,6 +1186,8 @@ def attachment_parts(attachments):
             text = text[:max(0, MAX_TOTAL_CHARS - used)] + "\n[اتقص باقي الملف]"
         used += len(text)
         parts.append(types.Part.from_text(text=f"[محتوى الملف: {item['name']}]\n{text}"))
+        if item.get("raw"):
+            parts.append(types.Part.from_bytes(data=item["raw"], mime_type=item["mime"]))
     return parts
 
 
@@ -2853,6 +2870,8 @@ def render_chat():
                     st.markdown(MSG_UNAVAILABLE)
         st.session_state.messages.append(reply)
         save_chat(user_input, reply["content"])
+        # ريفريش عشان شيب الملف فوق صندوق الكتابة يظهر مع الرد على طول
+        st.rerun()
 
 
 
