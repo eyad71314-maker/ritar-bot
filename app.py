@@ -2020,6 +2020,7 @@ LIVE_KIND_WORDS = {
     "crypto": ("بيتكوين", "بتكوين", "ايثيريوم", "إيثيريوم", "bitcoin", "btc",
                "ethereum", "eth", "crypto", "عملة رقمية", "عملات رقمية"),
     "sports": ("نتيجة", "ماتش", "مباراة", "ماتشات", "كسب", "فاز", "خسر", "تعادل"),
+    "population": ("عدد سكان", "عدد السكان", "سكان"),
     "table": ("ترتيب الدوري", "جدول الدوري", "ترتيب الفرق", "ترتيب الدوري المصري"),
     "weather": ("طقس", "الجو", "درجة الحرارة", "درجات الحرارة", "حرارة الجو",
                 "مطر", "أمطار", "امطار", "weather", "temperature"),
@@ -2052,10 +2053,10 @@ CURRENCY_LABELS = {
 }
 
 
-def http_json(url, timeout=LIVE_API_TIMEOUT):
+def http_json(url, timeout=LIVE_API_TIMEOUT, user_agent=BROWSER_UA):
     """بنجيب JSON من مصدر بيانات. أي عطل بيرجّع None بدل ما يوقف الرد."""
     try:
-        status, raw, charset = http_get(url, timeout=timeout)
+        status, raw, charset = http_get(url, timeout=timeout, user_agent=user_agent)
         if status != 200 or not raw:
             return None
         return json.loads(raw.decode(charset or "utf-8", "replace"))
@@ -2102,8 +2103,10 @@ def live_kinds(question):
         kinds.discard("weather")
     if not kinds:
         return set()
-    if "weather" in kinds or "sports" in kinds or "table" in kinds or any(
-            word in text for word in LIVE_PRICE_CUES):
+    if "population" in kinds and not any(name in text for name in POP_COUNTRIES):
+        kinds.discard("population")
+    if "weather" in kinds or "sports" in kinds or "table" in kinds or "population" in kinds \
+            or any(word in text for word in LIVE_PRICE_CUES):
         return kinds
     return set()
 
@@ -2150,6 +2153,56 @@ def date_ar(value):
     except ValueError:
         return (value or "")[:10]
     return f"{found.day} {MONTHS[found.month - 1]}"
+
+
+# عدد السكان من ويكيداتا: رقم منظّم ومعاه سنته، والمصدر مش بيتأثر بالصفحات اللي
+# بتفتح واللي لأ. (البنك الدولي كان بيقع وقت التجربة، فاتشال.)
+POPULATION_URL = ("https://www.wikidata.org/w/api.php?action=wbgetclaims"
+                  "&entity={qid}&property=P1082&format=json")
+POP_COUNTRIES = {
+    "مصر": ("Q79", "مصر"), "السعودية": ("Q851", "السعودية"),
+    "الإمارات": ("Q878", "الإمارات"), "الامارات": ("Q878", "الإمارات"),
+    "أمريكا": ("Q30", "أمريكا"), "امريكا": ("Q30", "أمريكا"),
+    "المغرب": ("Q1028", "المغرب"), "الجزائر": ("Q262", "الجزائر"),
+    "تونس": ("Q948", "تونس"), "الأردن": ("Q810", "الأردن"),
+    "الكويت": ("Q817", "الكويت"), "قطر": ("Q846", "قطر"),
+    "تركيا": ("Q43", "تركيا"), "فرنسا": ("Q142", "فرنسا"),
+    "ألمانيا": ("Q183", "ألمانيا"), "بريطانيا": ("Q145", "بريطانيا"),
+    "الهند": ("Q668", "الهند"), "الصين": ("Q148", "الصين"),
+    "السودان": ("Q1049", "السودان"), "العراق": ("Q796", "العراق"),
+}
+
+
+def population_quote(question):
+    """عدد السكان من ويكيداتا، بآخر قيمة متسجلة ومعاها سنتها."""
+    text = question or ""
+    found = None
+    for name, (qid, label) in POP_COUNTRIES.items():
+        if name in text:
+            found = (qid, label)
+            break
+    if not found:
+        return None
+    qid, label = found
+    # ويكيداتا عايزة تعريف واضح بالمستخدم، ولو الحد في الدقيقة اتملى بنسيب السؤال
+    # للمسار العادي بدل ما نعلّقه.
+    data = http_json(POPULATION_URL.format(qid=qid), user_agent=WIKI_UA)
+    claims = ((data or {}).get("claims") or {}).get("P1082") or []
+    best = None
+    for claim in claims:
+        amount = (((claim.get("mainsnak") or {}).get("datavalue") or {})
+                  .get("value") or {}).get("amount")
+        stamp = (((claim.get("qualifiers") or {}).get("P585") or [{}])[0]
+                 .get("datavalue") or {}).get("value", {}).get("time", "")
+        if not amount:
+            continue
+        year = stamp[1:5] if stamp.startswith("+") else ""
+        value = abs(float(amount))
+        if best is None or (year, value) > (best["year"], best["value"]):
+            best = {"value": value, "year": year}
+    if not best or not best["year"]:
+        return None
+    return {"label": label, "value": best["value"], "year": best["year"]}
 
 
 def sports_quote(question):
@@ -2285,6 +2338,8 @@ def live_numbers_answer(question):
             jobs["sports"] = pool.submit(sports_quote, question)
         if "table" in kinds:
             jobs["table"] = pool.submit(league_table, question)
+        if "population" in kinds:
+            jobs["population"] = pool.submit(population_quote, question)
         for name, job in jobs.items():
             try:
                 data[name] = job.result()
@@ -2342,6 +2397,12 @@ def live_numbers_answer(question):
                                        or "eth" in text or "ethereum" in text):
             lines.append(f"• الإيثيريوم: {fmt_num(crypto['ethereum']['usd'], 2)} دولار.")
         sources.append(("أسعار العملات الرقمية (CoinGecko)", "https://www.coingecko.com"))
+    population = data.get("population")
+    if population:
+        millions = population["value"] / 1_000_000
+        lines.append(f"• عدد سكان {population['label']}: حوالي {fmt_num(millions, 1)} مليون نسمة "
+                     f"(تقدير {population['year']}).")
+        sources.append(("عدد السكان (ويكيداتا)", "https://www.wikidata.org"))
     sports = data.get("sports")
     if sports:
         event = sports["event"]
