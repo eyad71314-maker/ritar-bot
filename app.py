@@ -3657,6 +3657,34 @@ GHOST_FIELD_HTML = """
 """
 
 
+# ===== تصدير الإجابة PDF =====
+# الإجابة الطويلة بس اللي بيظهر لها زرار الـPDF: التحيات والردود القصيرة مش محتاجة ملف.
+PDF_MIN_CHARS = 200
+
+
+def answer_needs_pdf(answer):
+    """هل الإجابة دي تستاهل ملف؟ (محتوى حقيقي مش تحية ولا سطر واحد)"""
+    text = (answer or "").strip()
+    if len(text) < PDF_MIN_CHARS:
+        return False
+    return len(text.split()) >= 30
+
+
+@st.cache_data(show_spinner=False, max_entries=48)
+def answer_pdf_bytes(question, answer):
+    """ملف الـPDF كـbytes، ومتخزن عشان ميتعملش تاني مع كل rerun."""
+    from pdf_export import build_answer_pdf
+
+    return build_answer_pdf(question, answer)
+
+
+def answer_pdf_name(question):
+    """اسم الملف من السؤال نفسه."""
+    from pdf_export import pdf_filename
+
+    return pdf_filename(question)
+
+
 def render_chat():
     """شاشة الشات زي ما كانت بالظبط: الهيدر، الاقتراحات، الرسايل، والكبسولة.
 
@@ -3681,6 +3709,30 @@ def render_chat():
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
+    def question_before(index):
+        """السؤال اللي الإجابة دي ردّ عليه (من سجل المحادثة)."""
+        if index is None:
+            return ""
+        for previous in reversed(st.session_state.messages[:index]):
+            if previous.get("role") == "user":
+                return previous.get("content", "")
+        return ""
+
+    def pdf_download(question, answer, key):
+        """زرار تنزيل الإجابة كـPDF. لو التوليد وقع، الزرار مبيظهرش ومفيش إزعاج."""
+        try:
+            data = answer_pdf_bytes(question, answer)
+        except Exception as error:
+            log_error("pdf_failed", error)
+            return
+        st.download_button(
+            "📄 نزّل الإجابة PDF",
+            data=data,
+            file_name=answer_pdf_name(question),
+            mime="application/pdf",
+            key=key,
+        )
+
 
     # 8. دالة عرض رسالة واحدة
     def show_message(msg, index=None):
@@ -3694,6 +3746,9 @@ def render_chat():
                 )
                 st.markdown(f'<div class="bubble-files">{chips}</div>', unsafe_allow_html=True)
             st.markdown(isolate_formulas(msg["content"]))
+            if msg["role"] == "assistant" and answer_needs_pdf(msg.get("content")):
+                pdf_download(msg.get("question") or question_before(index),
+                             msg["content"], f"pdf-{index}")
             if msg.get("files") and msg["role"] == "assistant":
                 st.download_button(
                     "⬇️ نزّل الرد كملف نصي",
@@ -3835,7 +3890,7 @@ def render_chat():
 
         # الرد: من الكاش لو السؤال مكرر، وإلا بنجيبه وبيظهر على الشاشة حتة حتة
         # (الكاش للنص بس: نفس السؤال مع ملف مختلف مش نفس السؤال)
-        reply = {"role": "assistant", "from_cache": False}
+        reply = {"role": "assistant", "from_cache": False, "question": user_input}
         saved = None if attachments else cache_get(user_input, history)
         # سؤال موجود في بنك الإجابات: بنجاوب من الملف على طول، من غير موديل
         canned = None if (saved or attachments) else bank_match(user_input)
