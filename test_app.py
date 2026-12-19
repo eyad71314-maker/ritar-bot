@@ -2145,3 +2145,51 @@ def test_the_champions_league_table_is_never_invented():
     with patch.object(app_module, "http_json") as fake:
         assert app_module.league_table("ترتيب دوري أبطال أوروبا") is None
         assert fake.call_count == 0
+
+
+# ===== المعادلات وسط الكلام العربي =====
+# التطبيق RTL، فالمعادلة اللاتيني وسط جملة عربية بتطلع بالعكس (2H₂O + ₂CO → ₂2O + ₄CH)
+# إلا لو اتلفّت في عزل LTR. الاختبارات دي بتقفل الباب على الرجوع للمشكلة دي.
+def test_chemistry_equation_is_isolated_so_it_does_not_reverse():
+    import app as app_module
+    line = "• معادلة الاحتراق: 2CH₄ + 2O₂ → CO₂ + 2H₂O"
+    fixed = app_module.isolate_formulas(line)
+
+    assert fixed.startswith("• ")                       # النقطة فضلت برة العزل
+    assert "\u20662CH₄ + 2O₂ → CO₂ + 2H₂O\u2069" in fixed
+    # الكلام العربي والنقطتين قبل المعادلة ما اتغيروش
+    assert fixed.startswith("• معادلة الاحتراق: \u2066")
+
+
+def test_physics_equation_mid_sentence_is_isolated():
+    import app as app_module
+    line = "السرعة النهائية: v = u + a t = 0 + 3 × 5 = 15 m/s"
+    fixed = app_module.isolate_formulas(line)
+
+    assert "\u2066v = u + a t = 0 + 3 × 5 = 15 m/s\u2069" in fixed
+    assert fixed.startswith("السرعة النهائية: ")
+
+
+def test_arabic_text_and_plain_numbers_are_left_alone():
+    import app as app_module
+    for text in ("عيار 21 بـ 5,810 جنيه للبيع", "احتراق الميثان بيطلع مية وطاقة", ""):
+        assert app_module.isolate_formulas(text) == text
+
+
+def test_links_and_code_are_never_wrapped():
+    import app as app_module
+    for text in ("- [سعر الذهب](https://example.com/gold-price)",
+                 "اكتب `pip install x` في التيرمنال",
+                 "شوف https://example.com/a?b=2"):
+        assert app_module.isolate_formulas(text) == text
+
+
+def test_page_shows_the_equation_isolated():
+    # من غير العزل ده، اللي بيظهر للطالب في الصفحة بتبقى معادلة متقلبة
+    api, mock = fake_api("• معادلة الاحتراق: 2CH₄ + 2O₂ → CO₂ + 2H₂O")
+    with mock, fake_web():
+        at = start("اكتب معادلة احتراق الميثان")
+
+    check_no_error(at)
+    shown = at.chat_message[1].markdown[1].value
+    assert "\u20662CH₄ + 2O₂ → CO₂ + 2H₂O\u2069" in shown
