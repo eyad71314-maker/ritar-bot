@@ -2193,3 +2193,11 @@ def test_page_shows_the_equation_isolated():
     check_no_error(at)
     shown = at.chat_message[1].markdown[1].value
     assert "\u20662CH₄ + 2O₂ → CO₂ + 2H₂O\u2069" in shown
+
+
+def test_the_page_css_forces_equations_ltr():
+    # المعادلة اللي بتترسم بمكتبة الرياضة بتورث اتجاه الصفحة العربي، فبتتقلب.
+    # القاعدة دي هي اللي بتثبتها LTR، ومينفعش تتشال.
+    source = open("app.py", encoding="utf-8").read()
+    assert '[data-testid="stMarkdownContainer"] .katex,' in source
+    assert "unicode-bidi: isolate !important;" in source
