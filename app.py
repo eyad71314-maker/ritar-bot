@@ -1909,6 +1909,8 @@ def format_results(results):
 # بتطلع دقيقة وبسرعة ومن غير أي استهلاك لحد جوجل.
 LIVE_API_TIMEOUT = 4
 GOLD_API = "https://api.gold-api.com/price/"
+# مصدر مصري بينشر أسعار السوق بالجنيه للجرام جاهزة (بيع وشراء) لكل عيار.
+EGYPT_GOLD_URL = "https://www.gold-price-today.com/egypt/"
 FX_API = "https://open.er-api.com/v6/latest/USD"
 CRYPTO_API = ("https://api.coingecko.com/api/v3/simple/price"
               "?ids=bitcoin,ethereum&vs_currencies=usd")
@@ -2023,6 +2025,37 @@ def gold_quote():
     return {"usd_oz": float(data["price"]), "updated": str(data.get("updatedAt") or "")}
 
 
+def egypt_gold_quote():
+    """أسعار الذهب في السوق المصري بالجنيه للجرام، زي ما المصدر بينشرها جاهزة."""
+    try:
+        status, raw, charset = http_get(EGYPT_GOLD_URL, timeout=LIVE_API_TIMEOUT)
+        if status != 200 or not raw:
+            return None
+        page = unescape(raw.decode(charset or "utf-8", "replace"))
+    except Exception as error:
+        log_error("egypt_gold_failed", error)
+        return None
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+
+    def pair(label):
+        found = re.search(label + r"\s*([\d,]+)\s*جنيه\s*([\d,]+)\s*جنيه", text)
+        if not found:
+            return None
+        return (int(found.group(1).replace(",", "")), int(found.group(2).replace(",", "")))
+
+    quote = {
+        "k24": pair("عيار 24"),
+        "k21": pair("عيار 21"),
+        "k18": pair("عيار 18"),
+        "pound": pair("الجنيه الذهب"),
+    }
+    if not quote["k21"] and not quote["k24"]:
+        return None
+    stamp = re.search(r"تم تحديث أسعار الذهب في مصر،\s*([^()\n]{5,60})", text)
+    quote["stamp"] = stamp.group(1).strip(" .") if stamp else ""
+    return quote
+
+
 def silver_quote():
     data = http_json(GOLD_API + "XAG")
     if not data or not data.get("price"):
@@ -2068,6 +2101,7 @@ def live_numbers_answer(question):
         wants_silver = any(word in question.lower() for word in ("فضة", "فضه", "silver"))
         if "gold" in kinds:
             jobs["gold"] = pool.submit(gold_quote)
+            jobs["egypt"] = pool.submit(egypt_gold_quote)
             if wants_silver:
                 jobs["silver"] = pool.submit(silver_quote)
         if "fx" in kinds or "gold" in kinds:
@@ -2085,16 +2119,32 @@ def live_numbers_answer(question):
     lines, sources = [], []
     gold, fx = data.get("gold"), data.get("fx") or {}
     egp = fx.get("EGP")
-    if gold:
-        lines.append(f"• الذهب عالميًا: الأونصة {fmt_num(gold['usd_oz'], 2)} دولار.")
-        if egp:
-            gram24 = gold["usd_oz"] / OUNCE_GRAMS * egp
-            lines.append(f"• بالجنيه: الجرام عيار 24 حوالي {fmt_num(gram24)} جنيه، "
-                         f"وعيار 21 حوالي {fmt_num(gram24 * 0.875)} جنيه.")
-            lines.append(f"• الأرقام بالجنيه محسوبة من سعر الأونصة العالمي وسعر الدولار "
-                         f"({fmt_num(egp, 2)})، من غير مصنعية ولا هامش الصاغة، "
-                         "فسعر السوق المحلي بيزيد شوية.")
-        sources.append(("سعر الذهب والفضة العالمي (Gold API)", "https://gold-api.com"))
+    egypt = data.get("egypt") or {}
+    if "gold" in kinds:
+        if egypt.get("k21") or egypt.get("k24"):
+            bits = []
+            if egypt.get("k21"):
+                bits.append(f"عيار 21 بـ {fmt_num(egypt['k21'][0])} جنيه للبيع "
+                            f"و{fmt_num(egypt['k21'][1])} للشراء")
+            if egypt.get("k24"):
+                bits.append(f"عيار 24 بـ {fmt_num(egypt['k24'][0])} جنيه")
+            if egypt.get("k18"):
+                bits.append(f"عيار 18 بـ {fmt_num(egypt['k18'][0])} جنيه")
+            if egypt.get("pound"):
+                bits.append(f"الجنيه الذهب بـ {fmt_num(egypt['pound'][0])} جنيه")
+            lines.append("• في السوق المصري: " + "، و".join(bits) + ".")
+            if egypt.get("stamp"):
+                lines.append(f"• آخر تحديث من المصدر: {egypt['stamp']}.")
+            if gold:
+                lines.append(f"• الأونصة عالميًا {fmt_num(gold['usd_oz'], 2)} دولار "
+                             "(للسياق بس، مش أساس سعر الجرام في مصر).")
+            sources.append(("أسعار الذهب في السوق المصري (Gold Price Today)", EGYPT_GOLD_URL))
+        elif gold:
+            # من غير مصدر مصري: بنقول سعر الأونصة كسياق وبس، ومش بنحسب الجنيه
+            lines.append(f"• الذهب عالميًا: الأونصة {fmt_num(gold['usd_oz'], 2)} دولار.")
+            lines.append("• معرفتش أجيب سعر الجرام في السوق المصري دلوقتي، "
+                         "ومش هحسبه من الأونصة عشان مطلعش برقم غلط.")
+            sources.append(("سعر الذهب والفضة العالمي (Gold API)", "https://gold-api.com"))
     silver = data.get("silver")
     if silver:
         lines.append(f"• الفضة عالميًا: الأونصة {fmt_num(silver, 2)} دولار.")
