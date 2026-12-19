@@ -610,7 +610,7 @@ BROWSER_UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 SEARCH_RESULTS = 4   # عدد النتايج اللي بنبعتهم للموديل من كل بحث
-SEARCH_TIMEOUT = 9   # ثواني لمصدر البحث الواحد قبل ما نكمّل على اللي بعده
+SEARCH_TIMEOUT = 4   # ثواني لمصدر البحث الواحد قبل ما نكمّل على اللي بعده
 # نسخ SearXNG عامة بنجربها بالترتيب: الأولى هي اللي بترجّع نتايج فعلية من سيرفر
 # الاستضافة، والباقي بدايل لو الأولى وقفت.
 SEARX_HOSTS = ("searxng.world", "searx.be", "search.inetol.net")
@@ -620,7 +620,7 @@ PAGE_CHARS = 2400    # أقصى نص بنبعته للموديل من الصفح
 NET_TIMEOUT = 7      # ثواني قبل ما نستسلم لموقع بطيء
 READ_PAGES = 3       # أقصى عدد صفحات بنقراها بالتوازي بعد كل بحث
 ENOUGH_PAGES = 2     # لو اتقرت صفحتين كويسين مش بنستنى الباقي
-READ_DEADLINE = 5    # ثواني، بعدها بنكمّل باللي وصلنا ونسيب الصفحة البطيئة
+READ_DEADLINE = 3    # ثواني، بعدها بنكمّل باللي وصلنا ونسيب الصفحة البطيئة
 GOOD_PAGE_CHARS = 300
 PER_PAGE_CHARS = 1100   # من كل صفحة بنبعت للموديل
 PAGE_CACHE_SECONDS = 10 * 60
@@ -1206,15 +1206,36 @@ def search_wikipedia(query, limit=3):
     return []
 
 
+AR_TASHKEEL = re.compile(r"[\u064B-\u0652\u0670\u0640]")
+
+
+def normalize_ar(text):
+    """بنوحّد شكل الكلام العربي قبل المقارنة: من غير تشكيل، و"ال" مش بتفرق،
+    و(أ إ آ) كلهم ألف، و(ة/ه) و(ى/ي) واحد. من غير كده النتيجة الصح بتتشال
+    لأن "الذهب" مش بتساوي "ذهب" في المقارنة الحرفية."""
+    text = AR_TASHKEEL.sub("", (text or "").lower())
+    for source, target in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"),
+                           ("ة", "ه"), ("ؤ", "و"), ("ئ", "ي")):
+        text = text.replace(source, target)
+    words = []
+    for word in re.split(r"\W+", text):
+        if not word:
+            continue
+        if word.startswith("ال") and len(word) > 3:
+            word = word[2:]
+        words.append(word)
+    return words
+
+
 def relevant_results(results, query):
     """بنشيل النتايج اللي ملهاش علاقة بالسؤال خالص."""
-    words = [word for word in re.split(r"\W+", query.lower()) if len(word) >= 3]
+    words = [word for word in normalize_ar(query) if len(word) >= 3]
     if not words:
         return results
     need = min(2, len(words))   # لازم كلمتين على الأقل من السؤال يظهروا في النتيجة
     good = []
     for item in results:
-        haystack = (item["title"] + " " + item["snippet"]).lower()
+        haystack = " ".join(normalize_ar(item["title"] + " " + item["snippet"]))
         if sum(word in haystack for word in words) >= need:
             good.append(item)
     return good
@@ -1243,6 +1264,64 @@ def clean_query(question):
     return query
 
 
+AR_DATE_RE = re.compile(r"(\d{1,2})\s*(" + "|".join(MONTHS) + r")\s*(20\d{2})?")
+ISO_DATE_RE = re.compile(r"(20\d{2})-(\d{1,2})-(\d{1,2})")
+SHORT_DATE_RE = re.compile(r"(\d{1,2})[-/](\d{1,2})[-/](20\d{2})")
+
+
+def item_date(item):
+    """تاريخ نشر النتيجة لو مكتوب في العنوان أو المقتطف، وإلا None.
+
+    بنستخدمه عشان نفضّل نتيجة النهارده على مقال قديم، ونقول للموديل إن
+    الرقم اللي في المقال القديم مش بتاع النهارده.
+    """
+    text = (item.get("title") or "") + " " + (item.get("snippet") or "")
+    today = datetime.now(CAIRO).date()
+    match = ISO_DATE_RE.search(text)
+    if match:
+        year, month, day = (int(part) for part in match.groups())
+    else:
+        match = SHORT_DATE_RE.search(text)
+        if match:
+            day, month, year = (int(part) for part in match.groups())
+        else:
+            match = AR_DATE_RE.search(text)
+            if not match:
+                return None
+            day, month_name, year = match.groups()
+            day, month = int(day), MONTHS.index(month_name) + 1
+            year = int(year) if year else today.year
+    try:
+        found = datetime(year, month, day).date()
+    except ValueError:
+        return None
+    if found.year < 2000 or found > today:
+        return None
+    return found
+
+
+def item_age(item, today=None):
+    """النتيجة عمرها كام يوم، أو None لو تاريخها مش معروف."""
+    date = item_date(item)
+    if not date:
+        return None
+    return ((today or datetime.now(CAIRO).date()) - date).days
+
+
+def recency_bonus(item, today):
+    """بونص للنتيجة الحديثة، وعقوبة للقديمة، عشان الترتيب يفضّل النهارده."""
+    age = item_age(item, today)
+    if age is None:
+        return 0
+    if age <= 0:
+        return 3
+    if age <= 2:
+        return 1.5
+    if age <= 7:
+        return 0
+    return -2
+
+
 def url_key(url):
     """مفتاح بيخلي نفس الصفحة بلينكات مختلفة شوية تتحسب مرة واحدة."""
     parts = urllib.parse.urlsplit(url.strip())
@@ -1269,7 +1348,16 @@ def merge_results(groups, limit=SEARCH_RESULTS, fresh=False):
             if item and url_key(item["url"]) not in seen:
                 seen.add(url_key(item["url"]))
                 merged.append((rank_in_group, item))
-    merged.sort(key=lambda pair: (pair[0] - authority(pair[1]["url"], fresh) * 1.5))
+    today = datetime.now(CAIRO).date()
+    if fresh:
+        # فيه نتايج من يومين لتحت؟ يبقى المقالات القديمة مش هنبعتاها للموديل
+        # عشان ميقولش رقم قديم على إنه بتاع النهارده.
+        if any(item_age(item, today) is not None and item_age(item, today) <= 2
+               for _, item in merged):
+            merged = [(rank, item) for rank, item in merged
+                      if item_age(item, today) is None or item_age(item, today) <= 7]
+    merged.sort(key=lambda pair: (pair[0] - authority(pair[1]["url"], fresh) * 1.5
+                                  - recency_bonus(pair[1], today)))
     per_host, final = {}, []
     for _, item in merged:
         host = (urllib.parse.urlsplit(item["url"]).hostname or "").lower()
@@ -1474,15 +1562,256 @@ def question_with_results(question, found):
 
 
 def format_results(results):
-    """بنرتّب نتايج البحث في نص مفهوم للموديل."""
+    """بنرتّب نتايج البحث في نص مفهوم للموديل، ومعاها تاريخ النشر."""
     lines = []
+    today = datetime.now(CAIRO).date()
     for number, item in enumerate(results, start=1):
         head = f'{number}. {item["title"]}'
-        # لينكات الأخبار اللي مش صفحات مش بنبعتها، المصدر مذكور في المقتطف
+        # لينكات الأخبار اللي مش صفحات مش بنبعتاها، المصدر مذكور في المقتطف
         if not item.get("snippet_only"):
             head += "\n" + item["url"]
+        date = item_date(item)
+        if date and date < today:
+            # تاريخ قديم بيظهر جنب النتيجة، فالموديل ميقولش الرقم ده على إنه النهارده
+            head += f" (منشور {date.day} {MONTHS[date.month - 1]})"
         lines.append(head + "\n" + item["snippet"])
     return "\n\n".join(lines)
+
+
+# ===== 4.5 الأرقام الحية: أسعار وعملات وطقس من مصادر بيانات مباشرة =====
+# أسئلة زي "سعر الذهب النهارده" أو "الطقس في القاهرة" كانت بتتعامل زي أي سؤال
+# بحث: بندوّر في الأخبار ونقرا الصفحات. لكن الصفحة اللي بتطلع بتكون أحيانًا
+# قديمة أو من غير الرقم نفسه، فالموديل كان بيقول إنه مش قادر يتأكد، وكمان
+# الاستنى كان ٨ ثواني. المصادر دي بترجّع الرقم بنفسه في أقل من ثانية، فالإجابة
+# بتطلع دقيقة وبسرعة ومن غير أي استهلاك لحد جوجل.
+LIVE_API_TIMEOUT = 4
+GOLD_API = "https://api.gold-api.com/price/"
+FX_API = "https://open.er-api.com/v6/latest/USD"
+CRYPTO_API = ("https://api.coingecko.com/api/v3/simple/price"
+              "?ids=bitcoin,ethereum&vs_currencies=usd")
+WEATHER_API = "https://api.open-meteo.com/v1/forecast"
+OUNCE_GRAMS = 31.1034768
+
+# المدن اللي بنعرف إحداثياتها، عشان سؤال الطقس يبقى دقيق من غير بحث
+CITY_COORDS = {
+    "القاهرة": (30.0444, 31.2357), "القاهره": (30.0444, 31.2357),
+    "الجيزة": (30.0131, 31.2089), "الجيزه": (30.0131, 31.2089),
+    "الإسكندرية": (31.2001, 29.9187), "الاسكندرية": (31.2001, 29.9187),
+    "اسكندرية": (31.2001, 29.9187), "المنصورة": (31.0409, 31.3785),
+    "طنطا": (30.7865, 31.0004), "المنيا": (28.1099, 30.7503),
+    "أسيوط": (27.1809, 31.1837), "اسيوط": (27.1809, 31.1837),
+    "أسوان": (24.0889, 32.8998), "اسوان": (24.0889, 32.8998),
+    "الأقصر": (25.6872, 32.6396), "الاقصر": (25.6872, 32.6396),
+    "بورسعيد": (31.2653, 32.3019), "السويس": (29.9668, 32.5498),
+    "الإسماعيلية": (30.5965, 32.2715), "دمياط": (31.4165, 31.8133),
+    "شرم الشيخ": (27.9158, 34.3300), "الغردقة": (27.2579, 33.8116),
+    "مرسى مطروح": (31.3543, 27.2373),
+}
+WEATHER_TEXT = {
+    0: "سما صافية", 1: "صافي غالبًا", 2: "غيوم متفرقة", 3: "غيوم", 45: "شبورة",
+    48: "شبورة متجمدة", 51: "رذاذ خفيف", 53: "رذاذ", 55: "رذاذ كثيف",
+    61: "مطر خفيف", 63: "مطر", 65: "مطر غزير", 66: "مطر متجمد", 67: "مطر متجمد غزير",
+    71: "تلج خفيف", 73: "تلج", 75: "تلج كثيف", 77: "حبيبات تلج",
+    80: "زخات مطر خفيفة", 81: "زخات مطر", 82: "زخات مطر غزيرة",
+    85: "زخات تلج", 86: "زخات تلج كثيفة", 95: "رعد وبرق",
+    96: "رعد وبرق مع تلج", 99: "رعد وبرق شديد",
+}
+
+# كلمات كل نوع: بنعرف منها إيه الأرقام اللي السؤال عايزها
+LIVE_KIND_WORDS = {
+    "gold": ("ذهب", "الدهب", "دهب", "gold", "فضة", "فضه", "silver", "أونصة", "اونصة", "ounce"),
+    "fx": ("دولار", "يورو", "ريال", "درهم", "دينار", "استرليني", "عملة", "عملات",
+           "صرف", "dollar", "euro", "usd", "eur", "ريال سعودي"),
+    "crypto": ("بيتكوين", "بتكوين", "ايثيريوم", "إيثيريوم", "bitcoin", "btc",
+               "ethereum", "eth", "crypto", "عملة رقمية", "عملات رقمية"),
+    "weather": ("طقس", "الجو", "حرارة", "درجة الحرارة", "مطر", "weather", "temperature"),
+    "time": ("الساعة كام", "الساعه كام", "كام الساعة", "كام الساعه", "الوقت دلوقتي",
+             "تاريخ النهارده", "تاريخ اليوم", "what time", "today's date"),
+}
+# سؤال شرح مش سؤال رقم: لو فيه واحدة من دي بنسيبها للبحث والموديل
+LIVE_EXPLAIN_WORDS = (
+    "ليه", "إزاي", "ازاي", "اشرح", "اشرحي", "يعني إيه", "يعني ايه", "الفرق بين",
+    "قصة", "معلومات عن", "تاريخ الذهب", "why", "how to", "explain",
+)
+LIVE_PRICE_CUES = (
+    "سعر", "أسعار", "اسعار", "بكام", "كام", "النهارده", "النهاردة", "دلوقتي",
+    "الآن", "الان", "حالا", "price", "rate", "cost",
+)
+CURRENCY_LABELS = {
+    "EGP": "الدولار", "EUR": "اليورو", "SAR": "الريال السعودي",
+    "AED": "الدرهم الإماراتي", "GBP": "الجنيه الاسترليني",
+    "KWD": "الدينار الكويتي", "QAR": "الريال القطري", "JOD": "الدينار الأردني",
+}
+
+
+def http_json(url, timeout=LIVE_API_TIMEOUT):
+    """بنجيب JSON من مصدر بيانات. أي عطل بيرجّع None بدل ما يوقف الرد."""
+    try:
+        status, raw, charset = http_get(url, timeout=timeout)
+        if status != 200 or not raw:
+            return None
+        return json.loads(raw.decode(charset or "utf-8", "replace"))
+    except Exception as error:
+        log_error("live_source_failed", error)
+        return None
+
+
+def fmt_num(value, digits=0):
+    """رقم مقروء: 3,657.75 بدل 3657.7500001."""
+    return f"{value:,.{digits}f}"
+
+
+def live_kinds(question):
+    """بيرجّع أنواع الأرقام اللي السؤال عايزها، أو مجموعة فاضية لو مش سؤال رقم."""
+    text = (question or "").lower()
+    if not text.strip():
+        return set()
+    if any(word in text for word in LIVE_EXPLAIN_WORDS):
+        return set()
+    # سؤال عن سنة قديمة مش سؤال عن النهارده
+    year = str(datetime.now(CAIRO).year)
+    for match in re.finditer(r"\b(19\d{2}|20\d{2})\b", text):
+        if match.group(1) != year:
+            return set()
+    kinds = {kind for kind, words in LIVE_KIND_WORDS.items()
+             if any(word in text for word in words)}
+    if not kinds:
+        return set()
+    if "time" in kinds:
+        return {"time"}
+    if "weather" in kinds or any(word in text for word in LIVE_PRICE_CUES):
+        return kinds
+    return set()
+
+
+def pick_city(question):
+    """بيختار المدينة من السؤال، والقاهرة لو مفيش مدينة معروفة."""
+    text = question or ""
+    for name in sorted(CITY_COORDS, key=len, reverse=True):
+        if name in text:
+            return name, CITY_COORDS[name]
+    return "القاهرة", CITY_COORDS["القاهرة"]
+
+
+def gold_quote():
+    data = http_json(GOLD_API + "XAU")
+    if not data or not data.get("price"):
+        return None
+    return {"usd_oz": float(data["price"]), "updated": str(data.get("updatedAt") or "")}
+
+
+def silver_quote():
+    data = http_json(GOLD_API + "XAG")
+    if not data or not data.get("price"):
+        return None
+    return float(data["price"])
+
+
+def fx_rates():
+    data = http_json(FX_API)
+    if not data or data.get("result") != "success":
+        return None
+    return data.get("rates") or None
+
+
+def crypto_quote():
+    return http_json(CRYPTO_API)
+
+
+def weather_quote(question):
+    city, (lat, lon) = pick_city(question)
+    url = (f"{WEATHER_API}?latitude={lat}&longitude={lon}"
+           "&current=temperature_2m,weather_code,wind_speed_10m"
+           "&daily=temperature_2m_max,temperature_2m_min"
+           "&timezone=Africa%2FCairo&forecast_days=1")
+    data = http_json(url)
+    if not data or not data.get("current"):
+        return None
+    return {"city": city, "current": data["current"], "daily": data.get("daily") or {}}
+
+
+def live_numbers_answer(question):
+    """إجابة فورية من مصادر بيانات مباشرة، أو None لو السؤال مش من النوع ده."""
+    kinds = live_kinds(question)
+    if not kinds:
+        return None
+    if kinds == {"time"}:
+        now = datetime.now(CAIRO)
+        return (f"الساعة دلوقتي {format_reply_time(now, include_year=True)} بتوقيت القاهرة.",
+                ())
+    data = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = {}
+        wants_silver = any(word in question.lower() for word in ("فضة", "فضه", "silver"))
+        if "gold" in kinds:
+            jobs["gold"] = pool.submit(gold_quote)
+            if wants_silver:
+                jobs["silver"] = pool.submit(silver_quote)
+        if "fx" in kinds or "gold" in kinds:
+            jobs["fx"] = pool.submit(fx_rates)
+        if "crypto" in kinds:
+            jobs["crypto"] = pool.submit(crypto_quote)
+        if "weather" in kinds:
+            jobs["weather"] = pool.submit(weather_quote, question)
+        for name, job in jobs.items():
+            try:
+                data[name] = job.result()
+            except Exception as error:
+                log_error("live_source_failed", error)
+                data[name] = None
+    lines, sources = [], []
+    gold, fx = data.get("gold"), data.get("fx") or {}
+    egp = fx.get("EGP")
+    if gold:
+        lines.append(f"• الذهب عالميًا: الأونصة {fmt_num(gold['usd_oz'], 2)} دولار.")
+        if egp:
+            gram24 = gold["usd_oz"] / OUNCE_GRAMS * egp
+            lines.append(f"• بالجنيه: الجرام عيار 24 حوالي {fmt_num(gram24)} جنيه، "
+                         f"وعيار 21 حوالي {fmt_num(gram24 * 0.875)} جنيه.")
+            lines.append(f"• الأرقام بالجنيه محسوبة من سعر الأونصة العالمي وسعر الدولار "
+                         f"({fmt_num(egp, 2)})، من غير مصنعية ولا هامش الصاغة، "
+                         "فسعر السوق المحلي بيزيد شوية.")
+        sources.append(("سعر الذهب والفضة العالمي (Gold API)", "https://gold-api.com"))
+    silver = data.get("silver")
+    if silver:
+        lines.append(f"• الفضة عالميًا: الأونصة {fmt_num(silver, 2)} دولار.")
+    if fx and "fx" in kinds:
+        if egp:
+            lines.append(f"• الدولار: {fmt_num(egp, 2)} جنيه (سعر مرجعي، البنوك بتفرق حاجات بسيطة).")
+            wanted = [code for code in ("EUR", "SAR", "AED", "GBP", "KWD", "QAR", "JOD")
+                      if code in fx and CURRENCY_LABELS[code].split()[0] in question]
+            for code in wanted:
+                lines.append(f"• {CURRENCY_LABELS[code]}: {fmt_num(egp / fx[code], 2)} جنيه.")
+            sources.append(("أسعار العملات (ExchangeRate-API)", "https://www.exchangerate-api.com"))
+    crypto = data.get("crypto") or {}
+    if crypto.get("bitcoin") or crypto.get("ethereum"):
+        text = question.lower()
+        generic = any(word in text for word in ("عملة رقمية", "عملات رقمية", "crypto", "كوين"))
+        if crypto.get("bitcoin") and (generic or "بيتكوين" in text or "بتكوين" in text
+                                      or "btc" in text or "bitcoin" in text):
+            lines.append(f"• البيتكوين: {fmt_num(crypto['bitcoin']['usd'])} دولار.")
+        if crypto.get("ethereum") and (generic or "ايثيريوم" in text or "إيثيريوم" in text
+                                       or "eth" in text or "ethereum" in text):
+            lines.append(f"• الإيثيريوم: {fmt_num(crypto['ethereum']['usd'], 2)} دولار.")
+        sources.append(("أسعار العملات الرقمية (CoinGecko)", "https://www.coingecko.com"))
+    weather = data.get("weather")
+    if weather:
+        current, daily = weather["current"], weather["daily"]
+        temp = current.get("temperature_2m")
+        desc = WEATHER_TEXT.get(int(current.get("weather_code") or 0), "")
+        line = f"• الطقس في {weather['city']} دلوقتي: {fmt_num(temp, 1)}°"
+        lines.append(line + (f"، {desc}." if desc else "."))
+        high = (daily.get("temperature_2m_max") or [None])[0]
+        low = (daily.get("temperature_2m_min") or [None])[0]
+        if high is not None and low is not None:
+            lines.append(f"• النهاردة: من {fmt_num(low)}° لـ {fmt_num(high)}°.")
+        sources.append(("حالة الجو (Open-Meteo)", "https://open-meteo.com"))
+    if not lines:
+        return None
+    stamp = format_reply_time(datetime.now(CAIRO))
+    head = f"دي الأرقام دلوقتي (آخر تحديث {stamp} بتوقيت القاهرة):\n\n"
+    tail = "\n\nلو عايز تفاصيل أكتر عن أي رقم، قولي وأنا أكمّل معاك."
+    return head + "\n".join(lines) + tail, tuple(sources)
 
 
 # ===== نداء الموديل: من غير أدوات خالص =====
@@ -1696,7 +2025,9 @@ def save_chat(question, answer):
 # عشان السؤال المتكرر يطلع على طول ومن غير أي نداء للموديل.
 # الكاش واحد لكل الزوار على نفس السيرفر (مش لكل جلسة)، فاللجنة لو سألت نفس
 # الأسئلة القليلة كل واحد ياخد الرد المحفوظ على طول من غير ما يستهلك أي طلب.
-CACHE_TTL_SECONDS = 48 * 60 * 60
+CACHE_TTL_SECONDS = 12 * 60 * 60   # الردود العادية بتفضل ١٢ ساعة
+# سؤال عن رقم حي (سعر/طقس/نتيجة) إجابته بتقدم بسرعة، فالكاش بتاعه ١٠ دقايق بس
+LIVE_CACHE_TTL = 10 * 60
 CACHE_MAX_ENTRIES = 300
 
 
@@ -1734,7 +2065,7 @@ def cache_get(question, history):
         return dict(entry)
 
 
-def cache_put(question, history, reply):
+def cache_put(question, history, reply, ttl=CACHE_TTL_SECONDS):
     cache = reply_cache()
     store = cache["entries"]
     with cache["lock"]:
@@ -1746,7 +2077,7 @@ def cache_put(question, history, reply):
             "sources": reply.get("sources") or (),
             "without_search": bool(reply.get("without_search")),
             "generated_at": reply["generated_at"],
-            "expires_at": time.time() + CACHE_TTL_SECONDS,
+            "expires_at": time.time() + ttl,
         }
 
 
@@ -2037,6 +2368,9 @@ def render_chat():
         # الرد: من الكاش لو السؤال مكرر، وإلا بنجيبه وبيظهر على الشاشة حتة حتة
         reply = {"role": "assistant", "from_cache": False}
         saved = cache_get(user_input, history)
+        # سؤال عن رقم حي (سعر/طقس/ساعة): بنجيبه من مصدر البيانات على طول، من غير
+        # بحث ولا نداء للموديل، فالإجابة بتطلع في ثانية تقريبًا.
+        live = None if saved else live_numbers_answer(user_input)
         if saved:
             reply.update(
                 content=saved["answer"],
@@ -2046,6 +2380,19 @@ def render_chat():
                 from_cache=True,
             )
             show_message(reply)
+        elif live:
+            reply.update(
+                content=live[0],
+                sources=live[1],
+                without_search=False,
+                generated_at=datetime.now(CAIRO),
+            )
+            show_message(reply)
+            try:
+                cache_put(user_input, history, reply, ttl=LIVE_CACHE_TTL)
+            except Exception as error:
+                # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
+                log_error("cache_failed", error)
         else:
             result = {"sources": {}, "browsed": False, "tried": False}
             with st.chat_message("assistant", avatar="✨"):

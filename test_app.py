@@ -1520,3 +1520,153 @@ def test_chat_still_answers_after_the_screens():
     check_no_error(at)
     assert at.session_state["view"] == "chat"
     assert at.chat_message[-1].markdown[-1].value == "أهلاً يا صاحبي، أنا رفاعي."
+
+
+# ===== الأرقام الحية: أسعار وعملات وطقس من مصادر مباشرة =====
+import datetime as dt
+
+GOLD_JSON = json.dumps({"symbol": "XAU", "price": 3657.75, "updatedAt": "2026-12-19T07:43:10Z"})
+SILVER_JSON = json.dumps({"symbol": "XAG", "price": 42.906502})
+FX_JSON = json.dumps({"result": "success", "rates": {"EGP": 54.0, "EUR": 0.9, "SAR": 3.75}})
+WEATHER_JSON = json.dumps({
+    "current": {"temperature_2m": 14.1, "weather_code": 0},
+    "daily": {"temperature_2m_max": [21.2], "temperature_2m_min": [9.4]},
+})
+CRYPTO_JSON = json.dumps({"bitcoin": {"usd": 47075}, "ethereum": {"usd": 1569.39}})
+
+
+def live_web(**extra):
+    """شبكة فيها مصادر الأرقام الحية بس، ومن غير أي بحث."""
+    pages = {
+        "api.gold-api.com/price/XAU": (200, GOLD_JSON),
+        "api.gold-api.com/price/XAG": (200, SILVER_JSON),
+        "open.er-api.com": (200, FX_JSON),
+        "api.open-meteo.com": (200, WEATHER_JSON),
+        "api.coingecko.com": (200, CRYPTO_JSON),
+    }
+    pages.update(extra)
+    return fake_web(pages)
+
+
+def answer_of(at):
+    return at.chat_message[1].markdown[1].value
+
+
+def test_gold_price_comes_from_the_live_price_without_search_or_the_model():
+    api, mock = fake_api()   # مفيش أي رد: أي نداء للموديل يوقّع الاختبار
+    with mock, live_web():
+        at = start("سعر الذهب النهارده")
+
+    check_no_error(at)
+    assert api.call_count == 0
+    answer = answer_of(at)
+    assert "3,657.75" in answer
+    gram = 3657.75 / 31.1034768 * 54.0
+    assert f"{gram:,.0f}" in answer
+    assert f"{gram * 0.875:,.0f}" in answer
+    assert "بتوقيت القاهرة" in answer
+    assert "gold-api.com" in at.expander[0].markdown[0].value
+
+
+def test_weather_question_gets_the_real_temperature_instead_of_hedging():
+    api, mock = fake_api()
+    with mock, live_web():
+        at = start("الطقس في القاهرة النهارده")
+
+    check_no_error(at)
+    assert api.call_count == 0
+    answer = answer_of(at)
+    assert "14.1" in answer and "القاهرة" in answer
+    assert "21" in answer and "9" in answer
+    assert "open-meteo.com" in at.expander[0].markdown[0].value
+
+
+def test_dollar_question_uses_the_live_rate():
+    api, mock = fake_api()
+    with mock, live_web():
+        at = start("سعر الدولار النهارده")
+
+    check_no_error(at)
+    assert api.call_count == 0
+    assert "54.00" in answer_of(at)
+
+
+def test_time_question_is_answered_without_any_network_call():
+    api, mock = fake_api()
+    with mock, fake_web():   # كل الشبكة مرفوضة، والساعة مش محتاجة نت
+        at = start("كام الساعة دلوقتي")
+
+    check_no_error(at)
+    assert api.call_count == 0
+    assert "بتوقيت القاهرة" in answer_of(at)
+    assert not at.expander
+
+
+def test_live_answer_is_cached_for_minutes_not_two_days():
+    question = "سعر الذهب النهارده"
+    api, mock = fake_api()
+    with mock, live_web():
+        at = start(question)
+
+    entry = at.session_state["reply_cache"][(question, ())]
+    left = entry["expires_at"] - _time.time()
+    assert 0 < left <= 10 * 60 + 5
+
+
+def test_explaining_a_price_still_goes_to_the_model():
+    api, mock = fake_api("سعر الصرف هو قيمة عملة مقابل عملة تانية.")
+    with mock, live_web():
+        at = start("اشرحلي يعني إيه سعر الصرف")
+
+    check_no_error(at)
+    assert api.call_count == 1
+    assert answer_of(at) == "سعر الصرف هو قيمة عملة مقابل عملة تانية."
+
+
+def test_old_price_question_is_not_answered_from_today_live_price():
+    api, mock = fake_api("سعر الذهب في 2020 كان حوالي 1800 دولار للأونصة.")
+    with mock, live_web():
+        at = start("سعر الذهب كان كام في 2020")
+
+    assert api.call_count == 1
+
+
+def test_when_the_live_price_source_is_down_the_search_answer_still_comes():
+    api, mock = fake_api("الذهب النهاردة 5795 جنيه من الأخبار.")
+    web = fake_web({"searxng.world": (200, SEARCH_HTML), "example.com/gold-price": (200, GOLD_HTML)})
+    with mock, web:
+        at = start("سعر الذهب النهارده كام؟")
+
+    check_no_error(at)
+    assert api.call_count == 1
+    assert answer_of(at) == "الذهب النهاردة 5795 جنيه من الأخبار."
+
+
+def test_arabic_prefix_and_hamza_do_not_hide_a_relevant_result(rifai):
+    # "الذهب" و"ذهب" نفس الكلمة، و"أسعار" و"اسعار" نفس الكلمة
+    prefixed = [{"title": "ذهب عيار 21", "url": "https://a.example/1", "snippet": "الجرام بكام"}]
+    assert rifai.relevant_results(prefixed, "الذهب")
+    hamza = [{"title": "اسعار الذهب النهاردة", "url": "https://a.example/2", "snippet": "الجرام بكام"}]
+    assert rifai.relevant_results(hamza, "أسعار الذهب")
+
+
+def test_old_article_is_marked_with_its_date_for_the_model(rifai):
+    today = rifai.datetime.now(rifai.CAIRO).date()
+    past = today - dt.timedelta(days=10)
+    article = {"title": f"سعر الذهب عيار 24 {past.day} {rifai.MONTHS[past.month - 1]} {past.year} في مصر",
+               "url": "https://a.example/1", "snippet": "سعر الجرام"}
+    text = rifai.format_results([article])
+    assert f"منشور {past.day} {rifai.MONTHS[past.month - 1]}" in text
+
+
+def test_today_result_comes_before_an_old_article(rifai):
+    today = rifai.datetime.now(rifai.CAIRO).date()
+    past = today - dt.timedelta(days=40)
+    old = {"title": f"سعر الذهب {past.day} {rifai.MONTHS[past.month - 1]} {past.year}",
+           "url": "https://old.example/1", "snippet": "سعر الذهب"}
+    fresh = {"title": f"سعر الذهب اليوم {today.day} {rifai.MONTHS[today.month - 1]} {today.year}",
+             "url": "https://new.example/1", "snippet": "سعر الذهب"}
+    merged = rifai.merge_results([[old, fresh]], fresh=True)
+    urls = [entry["url"] for entry in merged]
+    assert urls and urls[0].startswith("https://new.example")
+    assert "https://old.example/1" not in urls   # المقال القديم بيتشال لو فيه أحدث منه
