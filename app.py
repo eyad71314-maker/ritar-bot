@@ -2313,6 +2313,12 @@ def answer_from_web(client, contents, question, found):
 # ===== حفظ المحادثات في جدول Supabase المجاني =====
 CHAT_NOTE = "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة."
 
+# رقم النسخة اللي الصفحة اتحملت عليه. بيتغيّر مع كل نشر، عشان نعرف إن الصفحة
+# اللي في المتصفح قديمة والجلسة اللي اتبنت عليها مش موجودة على السيرفر.
+BUILD_ID = "2026-12-19-1"
+STALE_PAGE_NOTE = ("الصفحة اللي في متصفحك قديمة من آخر تحديث، ورفع الملفات ممكن يفشل عليها. "
+                   "اضغط تحديث الصفحة وجرّب ترفع الملف تاني.")
+
 
 def save_chat(question, answer):
     """بيحفظ السؤال والرد مع الوقت في Supabase. لو الإعدادات ناقصة أو حصل أي عطل بيسكت."""
@@ -2637,11 +2643,35 @@ def render_goals():
         st.markdown(FOOT_HTML % " tight", unsafe_allow_html=True)
 
 
+def page_version_guard():
+    """بتقارن نسخة الصفحة اللي في المتصفح بنسخة السيرفر الحالية."""
+    seen = st.query_params.get("v")
+    if seen == BUILD_ID:
+        return
+    try:
+        st.query_params["v"] = BUILD_ID
+    except Exception as error:  # pragma: no cover - مش مضمون إن الـ query params متاحة
+        log_error("version_param_failed", error)
+    if seen:
+        st.session_state["stale_page"] = True
+        print(f"[rifai:stale_page] page={seen} server={BUILD_ID}", file=sys.stderr, flush=True)
+
+
+def log_rerun():
+    """سطر في اللوج مع كل تشغيل: نسخة الصفحة، وهل فيه ملفات مرفقة."""
+    files = st.session_state.get("attachments") or []
+    names = ",".join(f"{item['name']}:{item['size']}" for item in files)
+    print(f"[rifai:rerun] build={BUILD_ID} page={st.query_params.get('v')} "
+          f"attached={len(files)} [{names}]", file=sys.stderr, flush=True)
+
+
 def render_chat():
     """شاشة الشات زي ما كانت بالظبط: الهيدر، الاقتراحات، الرسايل، والكبسولة.
 
     بتتنادى من آخر الملف بس لما المستخدم يعدّي شاشتي الترحيب والأهداف.
     """
+    page_version_guard()
+    log_rerun()
     # أول دخول على الشات بعد الشاشات: حركة دخول خفيفة مرة واحدة بس
     if not st.session_state.get("chat_entered"):
         st.session_state["chat_entered"] = True
@@ -2731,6 +2761,9 @@ def render_chat():
     for index, msg in enumerate(st.session_state.messages):
         show_message(msg, index)
 
+    if st.session_state.get("stale_page"):
+        st.markdown(f'<div class="file-error">🔄 {escape(STALE_PAGE_NOTE)}</div>',
+                    unsafe_allow_html=True)
     st.markdown(f'<div class="chat-note" dir="rtl">{CHAT_NOTE}</div>', unsafe_allow_html=True)
 
     # 10.5 الملفات المرفقة: بتفضل مع المحادثة لحد ما الطالب يشيلها
@@ -2773,6 +2806,9 @@ def render_chat():
     user_input = user_input or selected_prompt or ""
 
     if uploaded:
+        print(f"[rifai:upload_arrived] build={BUILD_ID} count={len(uploaded)} "
+              + ",".join(f"{getattr(f, 'name', '?')}:{len(f.getvalue())}" for f in uploaded),
+              file=sys.stderr, flush=True)
         files, errors = collect_files(uploaded, st.session_state.attachments)
         st.session_state.attachments = files
         for error in errors:
