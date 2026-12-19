@@ -674,6 +674,7 @@ BROWSE_INSTRUCTION = """
 - لو مفيش نتايج ولا نص صفحات في الرسالة، جاوب من معرفتك ووضّح إن الإجابة مش متأكدة من النت.
 - فضّل الموقع المتخصص أو الرسمي في الموضوع على المواقع العامة، وقارن بين مصدرين لو الأرقام مهمة، ولو اختلفوا اذكر ده.
 - جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
+- لو السؤال عن رقم ثابت مش بيتغير كل يوم (عدد سكان، مساحة، طول نهر، تاريخ حادثة) والصفحات مش جايبة الرقم، جاوب من معرفتك وقول إنه تقدير، ومتقولش إنك مش قادر.
 - لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
 - لو السؤال عام أو إجابته من معرفتك، جاوب عادي من غير بحث.
 - ابدأ الرد على طول من غير مقدمة عن طريقة بحثك.
@@ -1944,15 +1945,27 @@ WEATHER_TEXT = {
 
 # كلمات كل نوع: بنعرف منها إيه الأرقام اللي السؤال عايزها
 LIVE_KIND_WORDS = {
-    "gold": ("ذهب", "الدهب", "دهب", "gold", "فضة", "فضه", "silver", "أونصة", "اونصة", "ounce"),
+    "gold": ("ذهب", "الدهب", "دهب", "gold", "فضة", "فضه", "silver", "أونصة", "اونصة",
+             "ounce", "عيار"),
     "fx": ("دولار", "يورو", "ريال", "درهم", "دينار", "استرليني", "عملة", "عملات",
            "صرف", "dollar", "euro", "usd", "eur", "ريال سعودي"),
     "crypto": ("بيتكوين", "بتكوين", "ايثيريوم", "إيثيريوم", "bitcoin", "btc",
                "ethereum", "eth", "crypto", "عملة رقمية", "عملات رقمية"),
-    "weather": ("طقس", "الجو", "حرارة", "درجة الحرارة", "مطر", "weather", "temperature"),
+    "weather": ("طقس", "الجو", "درجة الحرارة", "درجات الحرارة", "حرارة الجو",
+                "مطر", "أمطار", "امطار", "weather", "temperature"),
     "time": ("الساعة كام", "الساعه كام", "كام الساعة", "كام الساعه", "الوقت دلوقتي",
              "تاريخ النهارده", "تاريخ اليوم", "what time", "today's date"),
 }
+# كلمات بتقول إن السؤال عن علم مش عن الجو: "التفاعل الطارد للحرارة" مثلاً
+LIVE_SCIENCE_WORDS = (
+    "تفاعل", "طارد", "ماص", "كيمياء", "فيزياء", "حرارة الجسم", "التمثيل الغذائي",
+    "انثالبي", "احتراق",
+)
+# وقت الكلام اللي بيخلي سؤال الطقس سؤال عن النهارده أو بكرة
+LIVE_WHEN_WORDS = (
+    "النهارده", "النهاردة", "دلوقتي", "بكرة", "بكره", "غدا", "غدًا", "الآن", "الان",
+    "هيمطر", "هتمطر", "today", "tomorrow", "now",
+)
 # سؤال شرح مش سؤال رقم: لو فيه واحدة من دي بنسيبها للبحث والموديل
 LIVE_EXPLAIN_WORDS = (
     "ليه", "إزاي", "ازاي", "اشرح", "اشرحي", "يعني إيه", "يعني ايه", "الفرق بين",
@@ -2004,9 +2017,25 @@ def live_kinds(question):
         return set()
     if "time" in kinds:
         return {"time"}
+    # "حرارة" في سؤال كيمياء أو فيزياء مش طقس
+    if any(word in text for word in LIVE_SCIENCE_WORDS):
+        kinds.discard("weather")
+    # سؤال الطقس لازم يقول مكان أو وقت، وإلا ممكن يكون أي كلام فيه "مطر"
+    if "weather" in kinds and not (
+            any(name in text for name in CITY_COORDS)
+            or any(word in text for word in LIVE_WHEN_WORDS)):
+        kinds.discard("weather")
+    if not kinds:
+        return set()
     if "weather" in kinds or any(word in text for word in LIVE_PRICE_CUES):
         return kinds
     return set()
+
+
+def wants_tomorrow(question):
+    """السؤال عن بكرة؟ ساعتها بنجيب توقعات بكرة مش قراية النهارده."""
+    text = question or ""
+    return any(word in text for word in ("بكرة", "بكره", "غدا", "غدًا", "tomorrow"))
 
 
 def pick_city(question):
@@ -2076,14 +2105,16 @@ def crypto_quote():
 
 def weather_quote(question):
     city, (lat, lon) = pick_city(question)
+    tomorrow = wants_tomorrow(question)
     url = (f"{WEATHER_API}?latitude={lat}&longitude={lon}"
            "&current=temperature_2m,weather_code,wind_speed_10m"
            "&daily=temperature_2m_max,temperature_2m_min"
-           "&timezone=Africa%2FCairo&forecast_days=1")
+           f"&timezone=Africa%2FCairo&forecast_days={2 if tomorrow else 1}")
     data = http_json(url)
     if not data or not data.get("current"):
         return None
-    return {"city": city, "current": data["current"], "daily": data.get("daily") or {}}
+    return {"city": city, "current": data["current"], "daily": data.get("daily") or {},
+            "tomorrow": tomorrow}
 
 
 def live_numbers_answer(question):
@@ -2170,14 +2201,18 @@ def live_numbers_answer(question):
     weather = data.get("weather")
     if weather:
         current, daily = weather["current"], weather["daily"]
-        temp = current.get("temperature_2m")
-        desc = WEATHER_TEXT.get(int(current.get("weather_code") or 0), "")
-        line = f"• الطقس في {weather['city']} دلوقتي: {fmt_num(temp, 1)}°"
-        lines.append(line + (f"، {desc}." if desc else "."))
-        high = (daily.get("temperature_2m_max") or [None])[0]
-        low = (daily.get("temperature_2m_min") or [None])[0]
-        if high is not None and low is not None:
-            lines.append(f"• النهاردة: من {fmt_num(low)}° لـ {fmt_num(high)}°.")
+        tomorrow = bool(weather.get("tomorrow"))
+        if not tomorrow:
+            temp = current.get("temperature_2m")
+            desc = WEATHER_TEXT.get(int(current.get("weather_code") or 0), "")
+            line = f"• الطقس في {weather['city']} دلوقتي: {fmt_num(temp, 1)}°"
+            lines.append(line + (f"، {desc}." if desc else "."))
+        index = 1 if tomorrow else 0
+        highs = daily.get("temperature_2m_max") or []
+        lows = daily.get("temperature_2m_min") or []
+        if index < len(highs) and index < len(lows):
+            when = "بكرة" if tomorrow else "النهاردة"
+            lines.append(f"• {when}: من {fmt_num(lows[index])}° لـ {fmt_num(highs[index])}°.")
         sources.append(("حالة الجو (Open-Meteo)", "https://open-meteo.com"))
     if not lines:
         return None
