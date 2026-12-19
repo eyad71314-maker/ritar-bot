@@ -801,6 +801,69 @@ MSG_DAILY_QUOTA = (
 )
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NOTE_NO_SEARCH = "الإجابة دي من غير بحث على النت."
+
+# ===== عزل المعادلات =====
+# التطبيق عربي RTL، فمعادلة لاتيني وسط كلام عربي بتتقلب: المتصفح بيقري حدود
+# المعادلة من اليمين لليسار فـ 2CH₄ + 2O₂ → CO₂ + 2H₂O بتطلع 2H₂O + ₂CO → ₂2O + ₄CH.
+# الحل: كل جزء لاتيني/رياضي بيتلف في عزل LTR (U+2066 ... U+2069) — محرفين مخفيين
+# المتصفح بيعرض اللي بينهم كوحدة مستقلة اتجاهها من الشمال لليمين. مفيش HTML ولا
+# مكتبة ولا صورة، فمفيش أي تكلفة على الموبايل.
+BIDI_LTR_START = "\u2066"
+BIDI_LTR_END = "\u2069"
+MATH_OPERATORS = set("+=<>^±×÷√∫→←⇌⟶↑↓≤≥≈")
+SUPER_SUB = re.compile(r"[\u2080-\u2089\u2070-\u2079\u207a\u207b\u00b2\u00b3\u00b9]")
+LATIN_LETTER = re.compile(r"[A-Za-z]")
+ANY_DIGIT = re.compile(r"[0-9\u0660-\u0669]")
+ARABIC_LETTERS = "\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF"
+NON_ARABIC_RUN = re.compile(r"([^" + ARABIC_LETTERS + r"]+)")
+LINE_MARKER = re.compile(r"^(\s*(?:[-*+•]|\d+[.)]|#{1,6}|>)\s+)")
+# علامات مش بنلفها: لينكات وكود وHTML (لو لفّيناها ممكن اللينك نفسه يتكسر)
+NO_ISOLATE = ("`", "](", "http://", "https://", "www.", "<", "&", BIDI_LTR_START)
+EDGE_PUNCT = ":،,;."
+
+
+def isolate_formulas(text):
+    """بيلف كل جزء لاتيني أو رياضي وسط النص العربي في عزل LTR عشان ميتقلبش."""
+    if not text:
+        return text
+    return "\n".join(_isolate_line(line) for line in text.split("\n"))
+
+
+def _isolate_line(line):
+    """بيحافظ على علامة النقطة أو الترقيم في أول السطر، وبيلف اللي بعدها."""
+    marker = ""
+    match = LINE_MARKER.match(line)
+    if match:
+        marker = match.group(1)
+        line = line[match.end():]
+    return marker + "".join(_isolate_part(part) for part in NON_ARABIC_RUN.split(line))
+
+
+def _isolate_part(part):
+    """جزء من غير حروف عربية: لو فيه رياضة أو لاتيني مع أرقام بيتلف، غير كده زي ما هو."""
+    if not part or any(mark in part for mark in NO_ISOLATE):
+        return part
+    core = part.strip()
+    if not core:
+        return part
+    # الترقيم اللي بيخص الكلام العربي (زي نقطتين قبل المعادلة) بيفضل برة العزل
+    while core and core[0] in EDGE_PUNCT:
+        core = core[1:].strip()
+    while core and core[-1] in EDGE_PUNCT:
+        core = core[:-1].strip()
+    if not core:
+        return part
+    has_operator = any(char in MATH_OPERATORS for char in core)
+    has_script = bool(SUPER_SUB.search(core))
+    has_latin = bool(LATIN_LETTER.search(core))
+    has_digit = bool(ANY_DIGIT.search(core))
+    if not (has_operator or has_script or (has_latin and has_digit)):
+        return part
+    # اللي اتشال من الأول والآخر (مسافات وترقيم) بيرجع مكانه برة العزل
+    start = part.index(core)
+    lead = part[:start]
+    tail = part[start + len(core):]
+    return lead + BIDI_LTR_START + core + BIDI_LTR_END + tail
 MONTHS = (
     "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
     "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
@@ -3614,7 +3677,7 @@ def render_chat():
                     f'<span class="bubble-file">📎 {escape(name)}</span>' for name in msg["files"]
                 )
                 st.markdown(f'<div class="bubble-files">{chips}</div>', unsafe_allow_html=True)
-            st.markdown(msg["content"])
+            st.markdown(isolate_formulas(msg["content"]))
             if msg.get("files") and msg["role"] == "assistant":
                 st.download_button(
                     "⬇️ نزّل الرد كملف نصي",
@@ -3835,11 +3898,15 @@ def render_chat():
                     unsafe_allow_html=True,
                 )
                 try:
-                    # المؤشر بيتشال أول ما أول حتة من الرد توصل
-                    st.write_stream(
-                        stream_first(ask_rifai(user_input, history, result, attachments),
-                                     lambda: clear_typing(bubble))
-                    )
+                    # المؤشر بيتشال أول ما أول حتة من الرد توصل، والنص بيتعرض حتة
+                    # حتة، وكل لقطة بتتعرض بعد عزل المعادلات عشان متتقلبش
+                    answer_box = st.empty()
+                    streamed = ""
+                    for piece in stream_first(
+                            ask_rifai(user_input, history, result, attachments),
+                            lambda: clear_typing(bubble)):
+                        streamed += piece
+                        answer_box.markdown(isolate_formulas(streamed))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
                     if result["sources"]:
