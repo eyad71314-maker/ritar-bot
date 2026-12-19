@@ -245,11 +245,23 @@ def fake_api(*results):
     return model, patch("google.genai.Client", return_value=client)
 
 
+def app_at(default_timeout=15):
+    """AppTest جاهز على شاشة الشات.
+
+    شاشتي الترحيب والأهداف بيظهروا مرة واحدة في أول زيارة، فبنبدأ منهم في
+    اختباراتهم لوحدها (آخر الملف) وبنعدّيهم هنا عشان باقي الاختبارات تفضل
+    بتختبر الشات زي ما هو.
+    """
+    at = AppTest.from_file(APP, default_timeout=default_timeout)
+    at.session_state["view"] = "chat"
+    return at
+
+
 def start(question, groq=None):
     st.cache_data.clear()
     # الكاش بقى مشترك بين الجلسات، فبنفضيه قبل كل اختبار عشان ميتلوثش من اللي قبله
     st.cache_resource.clear()
-    at = AppTest.from_file(APP, default_timeout=15)
+    at = app_at()
     at.secrets["GEMINI_API_KEY"] = "test-key"
     if groq:
         at.secrets["GROQ_API_KEY"] = groq
@@ -714,7 +726,7 @@ def test_repeated_question_is_answered_from_the_shared_cache_for_a_new_visitor()
         first = start(question)
         assert api.call_count == 1
         # زائر تاني في جلسة جديدة: بياخد نفس الرد من غير أي نداء للموديل
-        second = AppTest.from_file(APP, default_timeout=15)
+        second = app_at()
         second.secrets["GEMINI_API_KEY"] = "test-key"
         second = second.run().chat_input[0].set_value(question).run()
 
@@ -859,7 +871,7 @@ def test_confirmation_has_the_saved_timestamp_in_its_context():
 def test_missing_key_uses_the_polite_message_without_exposing_configuration():
     st.cache_data.clear()
     with patch("google.genai.Client") as client, fake_web():
-        at = AppTest.from_file(APP).run().chat_input[0].set_value("مين انت؟").run()
+        at = app_at().run().chat_input[0].set_value("مين انت؟").run()
     check_no_error(at)
     client.assert_not_called()
     assert at.chat_message[1].markdown[1].value == UNAVAILABLE
@@ -996,7 +1008,7 @@ SUPABASE = "https://proj.supabase.co"
 def start_saving(question, secrets=True, pages=None, answer="رد رفاعي"):
     st.cache_data.clear()
     st.cache_resource.clear()
-    at = AppTest.from_file(APP, default_timeout=15)
+    at = app_at()
     at.secrets["GEMINI_API_KEY"] = "test-key"
     if secrets:
         at.secrets["SUPABASE_URL"] = SUPABASE
@@ -1014,7 +1026,7 @@ def saved_requests(net):
 
 
 def test_notice_is_on_the_page():
-    at = AppTest.from_file(APP, default_timeout=15).run()
+    at = app_at().run()
     notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
     assert len(notes) == 1
     assert "هذا الشات محفوظ بأمان" in notes[0]
@@ -1053,7 +1065,7 @@ def test_save_failure_is_silent():
 
 def test_non_https_url_is_ignored():
     st.cache_data.clear()
-    at = AppTest.from_file(APP, default_timeout=15)
+    at = app_at()
     at.secrets["GEMINI_API_KEY"] = "k"
     at.secrets["SUPABASE_URL"] = "http://proj.supabase.co"
     at.secrets["SUPABASE_KEY"] = "anon-key"
@@ -1171,7 +1183,7 @@ def test_reader_is_used_for_public_pages_that_block_plain_fetch(rifai):
 
 
 def test_the_model_never_gets_tools_so_it_cannot_open_its_own_urls():
-    at = AppTest.from_file(APP, default_timeout=15)
+    at = app_at()
     at.secrets["GEMINI_API_KEY"] = "k"
     st.cache_data.clear()
     api, patched = fake_api("جاوبت من معرفتي")
@@ -1260,7 +1272,7 @@ def test_search_result_text_includes_page_text_and_page_is_cached():
     st.cache_data.clear()
     api, mock = fake_api("عيار 21 بـ 5795 جنيه")
     pages = {"searxng.world": (200, SEARCH_HTML), "example.com": (200, GOLD_HTML)}
-    at = AppTest.from_file(APP, default_timeout=20)
+    at = app_at(default_timeout=20)
     at.secrets["GEMINI_API_KEY"] = "k"
     with mock, fake_web(pages) as net:
         at.run()
@@ -1418,3 +1430,94 @@ def test_ask_rifai_answers_from_knowledge_when_search_crashes(rifai, capsys):
     # الملاحظة اللي بتظهر للمستخدم: الإجابة من غير بحث
     assert result["without_search"] is True
     assert "[rifai:search_failed] RuntimeError: dns down" in capsys.readouterr().err
+
+
+# ===== الشاشات الأولى: الترحيب والأهداف =====
+def first_visit(**secrets):
+    """زيارة جديدة خالص: مفيش أي حالة محفوظة، فالشاشات لازم تظهر من الأول."""
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    at = AppTest.from_file(APP, default_timeout=15)
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    for name, value in secrets.items():
+        at.secrets[name] = value
+    return at.run()
+
+
+def page_text(at):
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_first_visit_opens_on_the_intro_screen():
+    at = first_visit()
+    check_no_error(at)
+    assert at.session_state["view"] == "intro"
+    assert len(at.chat_input) == 0
+    assert [b.label for b in at.button] == ["ابدأ المحادثة"]
+    page = page_text(at)
+    assert "مساعد ذكي للطلبة" in page
+    assert "رفاعي" in page
+    assert "مساعدك الذكي في المذاكرة" in page
+    assert "وبيدوّر في المواقع بنفسه" in page
+    assert "إياد عثمان سيد" in page
+
+
+def test_intro_button_moves_to_the_objectives_screen():
+    at = first_visit()
+    at.button[0].click().run()
+    check_no_error(at)
+    assert at.session_state["view"] == "goals"
+    assert [b.label for b in at.button] == ["يلا نبدأ"]
+    assert len(at.chat_input) == 0
+    page = page_text(at)
+    assert "الأهداف" in page
+    assert "إيه اللي هتاخده" in page and "من رفاعي؟" in page
+    assert "خمس حاجات بتفرق معاك في يومك الدراسي" in page
+    for title in ("تفهم الدرس بسهولة", "ترتّب وقتك", "تاخد نصيحة صادقة",
+                  "تلاقي المعلومة الجديدة", "تكمّل للأخر"):
+        assert title in page
+
+
+def test_continue_button_opens_the_chat_with_the_notice():
+    at = first_visit()
+    at.button[0].click().run()
+    at.button[0].click().run()
+    check_no_error(at)
+    assert at.session_state["view"] == "chat"
+    assert len(at.chat_input) == 1
+    notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
+    assert len(notes) == 1 and "هذا الشات محفوظ بأمان" in notes[0]
+    assert "🗑️ مسح" in [b.label for b in at.button]
+    assert "💡 جرب تسأل رفاعي عن:" in page_text(at)
+
+
+def test_screens_show_once_per_visit():
+    at = first_visit()
+    at.button[0].click().run()
+    at.button[0].click().run()
+    at.run().run()
+    assert at.session_state["view"] == "chat"
+    assert len(at.chat_input) == 1
+    assert "مساعد ذكي للطلبة" not in page_text(at)
+    assert "إيه اللي هتاخده" not in page_text(at)
+
+
+def test_buttons_switch_the_screen_without_an_extra_rerun():
+    # on_click بتحط الحالة قبل الرسم، فالشاشة الجديدة بتيجي في نفس النداء
+    at = first_visit()
+    at.button[0].click().run()
+    assert at.session_state["view"] == "goals"
+    assert len(at.button) == 1
+    assert at.button[0].label == "يلا نبدأ"
+
+
+def test_chat_still_answers_after_the_screens():
+    api, patched = fake_api("أهلاً يا صاحبي، أنا رفاعي.")
+    at = first_visit()
+    with patched:
+        at.button[0].click().run()
+        at.button[0].click().run()
+        at.chat_input[0].set_value("إنت مين؟").run()
+    check_no_error(at)
+    assert at.session_state["view"] == "chat"
+    assert at.chat_message[-1].markdown[-1].value == "أهلاً يا صاحبي، أنا رفاعي."

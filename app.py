@@ -339,6 +339,198 @@ header[data-testid="stHeader"] { background: transparent; }
     background: rgba(168, 85, 247, 0.34);
     transform: scale(1.05);
 }
+/* ===== الشاشات الأولى: الترحيب والأهداف ===== */
+/* عمود بعرض الموبايل في النص، ومساحة أقل فوق وتحت عشان الشاشة تبان كاملة */
+.st-key-welcome-col {
+    max-width: 392px;
+    margin: 0 auto;
+}
+[data-testid="stMainBlockContainer"]:has(.welcome) {
+    padding-top: 0.9rem;
+    padding-bottom: 1.2rem;
+}
+/* دخول الشاشة: شفافية وحركة خفيفة بدل أي ريلود */
+@keyframes screenIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+.welcome {
+    animation: screenIn 0.24s cubic-bezier(0.22, 0.7, 0.3, 1) backwards;
+}
+/* أول ما الشات يفتح بعد الشاشات بيدخل بفيد سريع مرة واحدة بس.
+   من غير transform عشان النوتة اللي تحت الشات ثابتة في مكانها */
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+[data-testid="stMainBlockContainer"]:has(.chat-enter) {
+    animation: fadeIn 0.24s ease-out backwards;
+}
+/* نشيل علامة التشغيل اللي بتظهر فوق وقت التبديل بين الشاشات */
+[data-testid="stStatusWidget"] { display: none !important; }
+
+/* شاشة الترحيب */
+.w-intro {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: clamp(0.2rem, 1vh, 0.6rem) 0 0;
+}
+.w-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #cbd5e1;
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1;
+    box-shadow: 0 6px 18px rgba(2, 6, 23, 0.35);
+}
+.w-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 9px rgba(56, 189, 248, 0.9);
+}
+.w-orb {
+    width: 112px;
+    height: 112px;
+    margin: clamp(2rem, 12vh, 7rem) 0 0;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.22), rgba(168, 85, 247, 0.22) 48%, rgba(7, 10, 17, 0) 74%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 0 44px rgba(56, 189, 248, 0.15), 0 0 56px rgba(168, 85, 247, 0.12);
+}
+.w-orb svg { width: 58px; height: 58px; filter: drop-shadow(0 0 10px rgba(125, 211, 252, 0.45)); }
+.w-mark {
+    margin-top: clamp(2rem, 12vh, 7rem);
+    font-size: 3.5rem;
+    font-weight: 800;
+    line-height: 1.1;
+    background: linear-gradient(90deg, #7dd3fc, #c084fc);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.w-tag {
+    margin-top: 1rem;
+    font-size: 1.02rem;
+    font-weight: 600;
+    line-height: 1.8;
+    color: #e6edf3;
+}
+.w-sub { margin-top: 0.7rem; font-size: 0.84rem; line-height: 1.7; color: #93a4bb; }
+.w-foot { margin-top: clamp(2rem, 10vh, 6rem); text-align: center; }
+.w-foot.tight { margin-top: 1.4rem; }
+.w-foot .w-cap { font-size: 0.72rem; color: #7b8aa3; }
+.w-foot .w-name { margin-top: 2px; font-size: 0.96rem; font-weight: 700; color: #e6edf3; }
+
+/* شاشة الأهداف */
+.w-goals { text-align: right; padding-top: 0.3rem; }
+.g-title { margin: 1rem 0 0; font-size: 2rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
+.g-title .g-grad {
+    background: linear-gradient(90deg, #7dd3fc, #c084fc);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.g-sub { margin-top: 0.5rem; font-size: 0.83rem; color: #93a4bb; }
+.g-list { margin-top: 1.1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.g-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 17px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.075);
+}
+.g-icon {
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(168, 85, 247, 0.18));
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #c9a7fb;
+}
+.g-icon svg {
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.g-text { display: flex; flex-direction: column; gap: 2px; }
+.g-text b { font-size: 0.98rem; font-weight: 700; color: #eef4fb; line-height: 1.5; }
+.g-text i { font-style: normal; font-size: 0.79rem; color: #9fb0c7; line-height: 1.6; }
+
+/* زر الشاشات: كبسولة متدرجة زي التصميم */
+.st-key-welcome-col [data-testid="stElementContainer"],
+.st-key-welcome-col .stButton,
+.st-key-welcome-col .stButton > div {
+    width: 100%;
+}
+/* شوية مسافة بين آخر سطر والزر */
+.st-key-welcome-col [data-testid="stElementContainer"]:has([data-testid="stBaseButton-primary"]) {
+    margin-top: 0.85rem;
+}
+.stButton [data-testid="stBaseButton-primary"] {
+    display: flex;
+    width: 100%;
+    min-height: 3.4rem;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #a855f7);
+    color: #ffffff;
+    font-family: 'Cairo', sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    box-shadow: 0 14px 32px rgba(56, 189, 248, 0.2), 0 10px 26px rgba(168, 85, 247, 0.24);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.stButton [data-testid="stBaseButton-primary"]:hover,
+.stButton [data-testid="stBaseButton-primary"]:focus {
+    background: linear-gradient(90deg, #38bdf8, #a855f7);
+    color: #ffffff;
+    border: none;
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+    box-shadow: 0 18px 38px rgba(56, 189, 248, 0.26), 0 12px 30px rgba(168, 85, 247, 0.3);
+}
+.stButton [data-testid="stBaseButton-primary"]:active { transform: translateY(0); }
+.stButton [data-testid="stBaseButton-primary"] p {
+    color: #ffffff !important;
+    font-size: 1rem !important;
+    font-weight: 700 !important;
+}
+/* سهم صغير جنب الكلام على الشمال زي التصميم، مرسوم بـ CSS عشان ميتقلبش مع العربي */
+.stButton [data-testid="stBaseButton-primary"] p::after {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-inline-start: 0.7rem;
+    vertical-align: middle;
+    border-left: 2px solid rgba(255, 255, 255, 0.95);
+    border-bottom: 2px solid rgba(255, 255, 255, 0.95);
+    border-radius: 1px;
+    transform: rotate(45deg) translate(2px, -1px);
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -1629,136 +1821,266 @@ def ask_rifai(question, history, result):
     )
 
 
-# 6. الهيدر العلوي
-st.markdown("""
-    <div class="hero-box">
-        <div class="hero-title">✨ رفاعي</div>
-        <div class="hero-sub">بيدوّر في النت ويجاوبك</div>
+# 6. الشاشات الأولى: الترحيب والأهداف قبل الشات
+# بتظهر مرة واحدة في أول زيارة، وبعدها الشات على طول. الحالة في st.session_state،
+# والأزرار بتغيّرها في on_click: يعني الحالة بتتغيّر قبل ما الصفحة تترسم تاني،
+# فالانتقال من شاشة لشاشة بيحصل في نفس النداء من غير أي ريلود زيادة، وبدون ما
+# الشاشة القديمة تفضل معروضة في النص.
+VIEW_KEY = "view"
+VIEW_INTRO = "intro"
+VIEW_GOALS = "goals"
+VIEW_CHAT = "chat"
+
+SPARKLE_SVG = """
+<svg viewBox="0 0 100 100" aria-hidden="true">
+  <defs>
+    <linearGradient id="rf-spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+  <path d="M50 4 L60.5 39.5 L96 50 L60.5 60.5 L50 96 L39.5 60.5 L4 50 L39.5 39.5 Z" fill="url(#rf-spark)"/>
+  <path d="M82 12 L85.5 24.5 L98 28 L85.5 31.5 L82 44 L78.5 31.5 L66 28 L78.5 24.5 Z" fill="url(#rf-spark)" opacity="0.75"/>
+</svg>
+"""
+
+# أيقونات الأهداف: خطوط رفيعة زي اللي في التصميم، من غير أي مكتبة أو صورة خارجية
+GOAL_ICONS = {
+    "book": '<path d="M12 6.6C10.4 5.3 8.3 4.7 5.8 4.7v12.6c2.5 0 4.6.6 6.2 1.9 1.6-1.3 3.7-1.9 6.2-1.9V4.7c-2.5 0-4.6.6-6.2 1.9z"/><path d="M12 6.6v12.6"/>',
+    "cal": '<rect x="3.2" y="5.2" width="17.6" height="15.6" rx="3.4"/><path d="M8.2 3.2v4M15.8 3.2v4M3.4 10.4h17.2"/>',
+    "bulb": '<path d="M12 3.2a5.9 5.9 0 00-3.4 10.7c.4.3.6.8.6 1.3v1.1h5.6v-1.1c0-.5.2-1 .6-1.3A5.9 5.9 0 0012 3.2z"/><path d="M9.4 19.6h5.2M10.6 21.9h2.8"/>',
+    "globe": '<circle cx="12" cy="12" r="8.6"/><path d="M3.4 12h17.2"/><path d="M12 3.4c2.4 2.3 3.7 5.4 3.7 8.6s-1.3 6.3-3.7 8.6c-2.4-2.3-3.7-5.4-3.7-8.6S9.6 5.7 12 3.4z"/>',
+    "target": '<circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="4.3"/><circle cx="12" cy="12" r="0.9" fill="currentColor" stroke="none"/>',
+}
+
+# الأهداف الخمسة: عنوان قصير + جملة تقول للطالب هو بياخد إيه
+GOALS = (
+    ("book", "تفهم الدرس بسهولة", "يشرحلك بأسلوب بسيط لحد ما الفكرة توصل."),
+    ("cal", "ترتّب وقتك", "يعملك جدول مذاكرة على قد أيامك، من غير ضغط."),
+    ("bulb", "تاخد نصيحة صادقة", "في المذاكرة والتركيز وقراراتك اليومية."),
+    ("globe", "تلاقي المعلومة الجديدة", "يفتح المواقع بنفسه ويقراها ويجيبلك الخلاصة."),
+    ("target", "تكمّل للأخر", "وفي التطوير الجاي، يجاوبك من منهجك انت."),
+)
+
+
+def goal_rows():
+    """كروت الأهداف كـ HTML، كل كارت بأيقونته."""
+    rows = []
+    for icon, title, line in GOALS:
+        rows.append(
+            '<div class="g-item">'
+            f'<span class="g-icon"><svg viewBox="0 0 24 24" aria-hidden="true">{GOAL_ICONS[icon]}</svg></span>'
+            f'<span class="g-text"><b>{title}</b><i>{line}</i></span>'
+            '</div>'
+        )
+    return "".join(rows)
+
+
+INTRO_HTML = """
+<div class="welcome">
+  <div class="w-intro">
+    <div class="w-chip"><span class="w-dot"></span>مساعد ذكي للطلبة</div>
+    <div class="w-orb">%s</div>
+    <div class="w-mark">رفاعي</div>
+    <div class="w-tag">مساعدك الذكي في المذاكرة،<br>وتنظيم وقتك، والنصايح.</div>
+    <div class="w-sub">وبيدوّر في المواقع بنفسه لما تحتاج معلومة جديدة.</div>
+  </div>
+</div>
+""" % SPARKLE_SVG
+
+GOALS_HTML = """
+<div class="welcome">
+  <div class="w-goals">
+    <div class="w-chip"><span class="w-dot"></span>الأهداف</div>
+    <h1 class="g-title">إيه اللي هتاخده<br><span class="g-grad">من رفاعي؟</span></h1>
+    <div class="g-sub">خمس حاجات بتفرق معاك في يومك الدراسي.</div>
+    <div class="g-list">%s</div>
+  </div>
+</div>
+""" % goal_rows()
+
+FOOT_HTML = """
+<div class="w-foot%s">
+  <div class="w-cap">المالك والمطوّر</div>
+  <div class="w-name">إياد عثمان سيد</div>
+</div>
+"""
+
+
+def go_to(view):
+    """بتتنده قبل ما الصفحة تترسم تاني، فالشاشة الجديدة هي اللي بتظهر على طول."""
+    st.session_state[VIEW_KEY] = view
+
+
+def render_intro():
+    # عمود بعرض الموبايل في النص، عشان الشكل يفضل زي التصميم على الديسكتوب
+    with st.container(key="welcome-col"):
+        st.markdown(INTRO_HTML, unsafe_allow_html=True)
+        st.button("ابدأ المحادثة", key="intro_start", type="primary",
+                  on_click=go_to, args=(VIEW_GOALS,))
+        st.markdown(FOOT_HTML % "", unsafe_allow_html=True)
+
+
+def render_goals():
+    with st.container(key="welcome-col"):
+        st.markdown(GOALS_HTML, unsafe_allow_html=True)
+        st.button("يلا نبدأ", key="goals_start", type="primary",
+                  on_click=go_to, args=(VIEW_CHAT,))
+        st.markdown(FOOT_HTML % " tight", unsafe_allow_html=True)
+
+
+def render_chat():
+    """شاشة الشات زي ما كانت بالظبط: الهيدر، الاقتراحات، الرسايل، والكبسولة.
+
+    بتتنادى من آخر الملف بس لما المستخدم يعدّي شاشتي الترحيب والأهداف.
+    """
+    # أول دخول على الشات بعد الشاشات: حركة دخول خفيفة مرة واحدة بس
+    if not st.session_state.get("chat_entered"):
+        st.session_state["chat_entered"] = True
+        st.markdown('<div class="chat-enter"></div>', unsafe_allow_html=True)
+
+    # 6. الهيدر العلوي
+    st.markdown("""
+        <div class="hero-box">
+            <div class="hero-title">✨ رفاعي</div>
+            <div class="hero-sub">بيدوّر في النت ويجاوبك</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown("""
+    <div class="owner-box">
+        أهلاً بك في مساحة <span class="owner-name">رفاعي</span>، مساعدك الذكي المصمم بروح مبتكرة ولمسة ودودة.<br>
+        هذا المشروع مملوك ومطوّر بإشراف <span class="owner-name">إياد عثمان سيد</span> ليجمع بين قدرته على تصفّح المواقع بنفسه ومتعة الحوار اليومي.
     </div>
     """, unsafe_allow_html=True)
 
-st.markdown("""
-<div class="owner-box">
-    أهلاً بك في مساحة <span class="owner-name">رفاعي</span>، مساعدك الذكي المصمم بروح مبتكرة ولمسة ودودة.<br>
-    هذا المشروع مملوك ومطوّر بإشراف <span class="owner-name">إياد عثمان سيد</span> ليجمع بين قدرته على تصفّح المواقع بنفسه ومتعة الحوار اليومي.
-</div>
-""", unsafe_allow_html=True)
-
-# 7. تهيئة سجل المحادثة
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-
-
-# 8. دالة عرض رسالة واحدة
-def show_message(msg):
-    avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
-    with st.chat_message(msg["role"], avatar=avatar):
-        # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
-        st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
-        st.markdown(msg["content"])
-        if msg.get("without_search"):
-            st.caption(NOTE_NO_SEARCH)
-        if msg.get("sources"):
-            with st.expander("🌐 المصادر من تصفّح رفاعي"):
-                for title, uri in msg["sources"]:
-                    st.markdown(f"- [{title}]({uri})")
-    if msg.get("from_cache"):
-        date = format_reply_time(msg["generated_at"])
-        st.markdown(
-            f'<div class="cache-date" dir="rtl" title="وقت إنشاء الرد بتوقيت القاهرة">{date}</div>',
-            unsafe_allow_html=True,
-        )
-
-
-# 9. شريط الاقتراحات + زر المسح
-selected_prompt = None
-col_title, col_clear = st.columns([5, 1], vertical_alignment="center")
-
-with col_title:
-    if len(st.session_state.messages) == 0:
-        st.markdown('<div class="suggest-title">💡 جرب تسأل رفاعي عن:</div>', unsafe_allow_html=True)
-
-with col_clear:
-    if st.button("🗑️ مسح", help="بدء محادثة جديدة"):
+    # 7. تهيئة سجل المحادثة
+    if "messages" not in st.session_state:
         st.session_state.messages = []
-        st.rerun()
 
-if len(st.session_state.messages) == 0:
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        if st.button("📰 أهم أخبار التكنولوجيا النهاردة"):
-            selected_prompt = "إيه أهم أخبار التكنولوجيا والذكاء الاصطناعي النهاردة؟"
-    with c2:
-        if st.button("💱 سعر الدولار والذهب الآن"):
-            selected_prompt = "كام سعر الدولار والذهب في مصر النهاردة؟"
-    with c3:
-        if st.button("🚀 اقترح لي فكرة مشروع ذكي"):
-            selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
 
-# 10. عرض الرسائل السابقة
-for msg in st.session_state.messages:
-    show_message(msg)
+    # 8. دالة عرض رسالة واحدة
+    def show_message(msg):
+        avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
+        with st.chat_message(msg["role"], avatar=avatar):
+            # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
+            st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
+            st.markdown(msg["content"])
+            if msg.get("without_search"):
+                st.caption(NOTE_NO_SEARCH)
+            if msg.get("sources"):
+                with st.expander("🌐 المصادر من تصفّح رفاعي"):
+                    for title, uri in msg["sources"]:
+                        st.markdown(f"- [{title}]({uri})")
+        if msg.get("from_cache"):
+            date = format_reply_time(msg["generated_at"])
+            st.markdown(
+                f'<div class="cache-date" dir="rtl" title="وقت إنشاء الرد بتوقيت القاهرة">{date}</div>',
+                unsafe_allow_html=True,
+            )
 
-st.markdown(f'<div class="chat-note" dir="rtl">{CHAT_NOTE}</div>', unsafe_allow_html=True)
 
-# 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
-user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
+    # 9. شريط الاقتراحات + زر المسح
+    selected_prompt = None
+    col_title, col_clear = st.columns([5, 1], vertical_alignment="center")
 
-if user_input:
-    # نسجّل المحادثة القديمة الأول (من غير السؤال الجديد) عشان الكاش يشتغل صح
-    history = tuple(
-        ("user" if m["role"] == "user" else "model", history_text(m))
-        for m in st.session_state.messages
-    )
+    with col_title:
+        if len(st.session_state.messages) == 0:
+            st.markdown('<div class="suggest-title">💡 جرب تسأل رفاعي عن:</div>', unsafe_allow_html=True)
 
-    # نضيف رسالة المستخدم ونعرضها
-    st.session_state.messages.append({"role": "user", "content": user_input})
-    show_message({"role": "user", "content": user_input})
+    with col_clear:
+        if st.button("🗑️ مسح", help="بدء محادثة جديدة"):
+            st.session_state.messages = []
+            st.rerun()
 
-    # الرد: من الكاش لو السؤال مكرر، وإلا بنجيبه وبيظهر على الشاشة حتة حتة
-    reply = {"role": "assistant", "from_cache": False}
-    saved = cache_get(user_input, history)
-    if saved:
-        reply.update(
-            content=saved["answer"],
-            sources=saved["sources"],
-            without_search=saved["without_search"],
-            generated_at=saved["generated_at"],
-            from_cache=True,
+    if len(st.session_state.messages) == 0:
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            if st.button("📰 أهم أخبار التكنولوجيا النهاردة"):
+                selected_prompt = "إيه أهم أخبار التكنولوجيا والذكاء الاصطناعي النهاردة؟"
+        with c2:
+            if st.button("💱 سعر الدولار والذهب الآن"):
+                selected_prompt = "كام سعر الدولار والذهب في مصر النهاردة؟"
+        with c3:
+            if st.button("🚀 اقترح لي فكرة مشروع ذكي"):
+                selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
+
+    # 10. عرض الرسائل السابقة
+    for msg in st.session_state.messages:
+        show_message(msg)
+
+    st.markdown(f'<div class="chat-note" dir="rtl">{CHAT_NOTE}</div>', unsafe_allow_html=True)
+
+    # 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
+    user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
+
+    if user_input:
+        # نسجّل المحادثة القديمة الأول (من غير السؤال الجديد) عشان الكاش يشتغل صح
+        history = tuple(
+            ("user" if m["role"] == "user" else "model", history_text(m))
+            for m in st.session_state.messages
         )
-        show_message(reply)
-    else:
-        result = {"sources": {}, "browsed": False, "tried": False}
-        with st.chat_message("assistant", avatar="✨"):
-            st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
-            try:
-                with st.spinner("رفاعي بيدور في المواقع ويقرا..."):
-                    st.write_stream(ask_rifai(user_input, history, result))
-                if result["without_search"]:
-                    st.caption(NOTE_NO_SEARCH)
-                if result["sources"]:
-                    with st.expander("🌐 المصادر من تصفّح رفاعي"):
-                        for title, uri in result["sources"]:
-                            st.markdown(f"- [{title}]({uri})")
-                reply.update(
-                    content=result["answer"],
-                    sources=result["sources"],
-                    without_search=result["without_search"],
-                    generated_at=result["generated_at"],
-                )
+
+        # نضيف رسالة المستخدم ونعرضها
+        st.session_state.messages.append({"role": "user", "content": user_input})
+        show_message({"role": "user", "content": user_input})
+
+        # الرد: من الكاش لو السؤال مكرر، وإلا بنجيبه وبيظهر على الشاشة حتة حتة
+        reply = {"role": "assistant", "from_cache": False}
+        saved = cache_get(user_input, history)
+        if saved:
+            reply.update(
+                content=saved["answer"],
+                sources=saved["sources"],
+                without_search=saved["without_search"],
+                generated_at=saved["generated_at"],
+                from_cache=True,
+            )
+            show_message(reply)
+        else:
+            result = {"sources": {}, "browsed": False, "tried": False}
+            with st.chat_message("assistant", avatar="✨"):
+                st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
                 try:
-                    cache_put(user_input, history, reply)
+                    with st.spinner("رفاعي بيدور في المواقع ويقرا..."):
+                        st.write_stream(ask_rifai(user_input, history, result))
+                    if result["without_search"]:
+                        st.caption(NOTE_NO_SEARCH)
+                    if result["sources"]:
+                        with st.expander("🌐 المصادر من تصفّح رفاعي"):
+                            for title, uri in result["sources"]:
+                                st.markdown(f"- [{title}]({uri})")
+                    reply.update(
+                        content=result["answer"],
+                        sources=result["sources"],
+                        without_search=result["without_search"],
+                        generated_at=result["generated_at"],
+                    )
+                    try:
+                        cache_put(user_input, history, reply)
+                    except Exception as error:
+                        # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
+                        log_error("cache_failed", error)
+                except DailyQuotaExceeded:
+                    # الحد اليومي خلص: بنقول الحقيقة في جملة واحدة بدل الرسالة العامة
+                    reply["content"] = MSG_DAILY_QUOTA
+                    st.markdown(MSG_DAILY_QUOTA)
                 except Exception as error:
-                    # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
-                    log_error("cache_failed", error)
-            except DailyQuotaExceeded:
-                # الحد اليومي خلص: بنقول الحقيقة في جملة واحدة بدل الرسالة العامة
-                reply["content"] = MSG_DAILY_QUOTA
-                st.markdown(MSG_DAILY_QUOTA)
-            except Exception as error:
-                # منعرضش تفاصيل الأخطاء التقنية في الشات، بس بنسجّلها في اللوج بتاج.
-                log_error("answer_failed", error)
-                reply["content"] = MSG_UNAVAILABLE
-                st.markdown(MSG_UNAVAILABLE)
-    st.session_state.messages.append(reply)
-    save_chat(user_input, reply["content"])
+                    # منعرضش تفاصيل الأخطاء التقنية في الشات، بس بنسجّلها في اللوج بتاج.
+                    log_error("answer_failed", error)
+                    reply["content"] = MSG_UNAVAILABLE
+                    st.markdown(MSG_UNAVAILABLE)
+        st.session_state.messages.append(reply)
+        save_chat(user_input, reply["content"])
+
+
+# 12. اختيار الشاشة: الترحيب ← الأهداف ← الشات
+# الشاشات بتظهر مرة واحدة في أول زيارة، وبعد كده الشات على طول في نفس الزيارة.
+if VIEW_KEY not in st.session_state:
+    st.session_state[VIEW_KEY] = VIEW_INTRO
+
+if st.session_state[VIEW_KEY] == VIEW_CHAT:
+    render_chat()
+elif st.session_state[VIEW_KEY] == VIEW_GOALS:
+    render_goals()
+else:
+    render_intro()
