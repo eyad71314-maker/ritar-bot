@@ -2316,6 +2316,8 @@ CHAT_NOTE = "المحادثة بتتحفظ لمراجعة الأخطاء وتح�
 # رقم النسخة اللي الصفحة اتحملت عليه. بيتغيّر مع كل نشر، عشان نعرف إن الصفحة
 # اللي في المتصفح قديمة والجلسة اللي اتبنت عليها مش موجودة على السيرفر.
 BUILD_ID = "2026-12-19-1"
+# كلمات بتقول إن الرسالة كانت عن ملف — بنستخدمها عشان نلاحظ الرفع اللي فشل
+FILE_WORDS = ("ملف", "صورة", "صوره", "ورقة", "ورقه", "مرفق", "ارفع", "رفعت", "pdf")
 STALE_PAGE_NOTE = ("الصفحة اللي في متصفحك قديمة من آخر تحديث، ورفع الملفات ممكن يفشل عليها. "
                    "اضغط تحديث الصفحة وجرّب ترفع الملف تاني.")
 
@@ -2788,6 +2790,12 @@ def render_chat():
                     st.rerun()
 
     # 11. استقبال رسالة المستخدم (من الشات أو من الأزرار) ومعاها ملفات لو فيه
+    if st.session_state.pop("file_maybe_lost", False):
+        st.markdown(
+            '<div class="file-error">📎 لو كنت بتحاول ترفع ملف، فهو ماوصلش. جرّب ترفعه تاني.</div>',
+            unsafe_allow_html=True,
+        )
+
     prompt = st.chat_input(
         "اكتب رسالتك لرفاعي هنا...",
         accept_file="multiple",
@@ -2818,6 +2826,10 @@ def render_chat():
             )
 
     attachments = list(st.session_state.attachments)
+    # لو الرسالة جت من غير أي ملف وفيها كلام عن ملف، يبقى غالبًا الملف ماوصلش
+    # (رفع فشل على المتصفح) — بنعرض سطر واضح بدل ما الطالب يفتكر التطبيق باظ
+    if user_input and not attachments and any(word in user_input for word in FILE_WORDS):
+        st.session_state["file_maybe_lost"] = True
     # ملف من غير سؤال: بنسأله هو عن أهم اللي فيه بدل ما الرسالة تروح فاضية
     if prompt is not None and not user_input and attachments:
         user_input = DEFAULT_FILE_QUESTION
