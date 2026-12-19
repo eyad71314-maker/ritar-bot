@@ -2018,3 +2018,61 @@ def test_a_question_about_another_country_is_not_answered_with_an_egyptian_minis
     app_module = officials_module()
     with patch.object(app_module, "cabinet_officials", return_value=app_module.bundled_officials()):
         assert app_module.officials_answer("مين رئيس وزراء بريطانيا") is None
+
+
+# ===== الدوريات الأوروبية ودوري أبطال أوروبا =====
+EPL_TABLE_JSON = json.dumps({"table": [
+    {"intRank": "1", "strTeam": "Arsenal", "intPoints": "34"},
+    {"intRank": "2", "strTeam": "Manchester City", "intPoints": "31"},
+    {"intRank": "3", "strTeam": "Liverpool", "intPoints": "30"},
+]})
+
+CUP_JSON = json.dumps({"events": [
+    {"strHomeTeam": "Real Madrid", "strAwayTeam": "Manchester City",
+     "intHomeScore": "2", "intAwayScore": "1", "dateEvent": "2026-12-10"},
+    {"strHomeTeam": "Bayern Munich", "strAwayTeam": "Paris Saint-Germain",
+     "intHomeScore": "3", "intAwayScore": "0", "dateEvent": "2026-12-09"},
+]})
+
+
+def test_each_big_league_asks_the_source_for_its_own_id():
+    import app as app_module
+    seen = []
+
+    def fake_json(url, **kwargs):
+        seen.append(url)
+        return {"table": [{"intRank": "1", "strTeam": "Arsenal", "intPoints": "1"}]}
+
+    with patch.object(app_module, "http_json", side_effect=fake_json):
+        for question in ("ترتيب البريميرليج", "ترتيب الليجا", "ترتيب الكالتشيو",
+                         "ترتيب البوندسليجا", "ترتيب الليج 1", "ترتيب الدوري"):
+            app_module.league_table(question)
+    assert [url.split("l=")[1].split("&")[0] for url in seen] == [
+        "4328", "4335", "4332", "4331", "4334", "4829"]
+
+
+def test_the_english_league_table_is_answered_locally():
+    api, mock = fake_api()
+    with mock, fake_web({"lookuptable.php?l=4328": (200, EPL_TABLE_JSON)}):
+        at = start("ترتيب الدوري الإنجليزي النهارده؟")
+    check_no_error(at)
+    assert api.call_count == 0
+    answer = at.chat_message[1].markdown[1].value
+    assert "أرسنال" in answer and "الدوري الإنجليزي" in answer
+
+
+def test_the_champions_league_results_come_from_the_source():
+    api, mock = fake_api()
+    with mock, fake_web({"eventspastleague.php?id=4480": (200, CUP_JSON)}):
+        at = start("نتايج ماتشات دوري أبطال أوروبا")
+    check_no_error(at)
+    assert api.call_count == 0
+    answer = at.chat_message[1].markdown[1].value
+    assert "ريال مدريد" in answer and "دوري أبطال أوروبا" in answer
+
+
+def test_the_champions_league_table_is_never_invented():
+    import app as app_module
+    with patch.object(app_module, "http_json") as fake:
+        assert app_module.league_table("ترتيب دوري أبطال أوروبا") is None
+        assert fake.call_count == 0
