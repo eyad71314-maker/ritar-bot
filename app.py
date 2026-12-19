@@ -429,14 +429,24 @@ header[data-testid="stHeader"] { background: transparent; }
     color: #e6edf3;
 }
 .w-sub { margin-top: 0.7rem; font-size: 0.84rem; line-height: 1.7; color: #93a4bb; }
-.w-foot { margin-top: clamp(2rem, 10vh, 6rem); text-align: center; }
+.w-foot { text-align: center; }
+/* في شاشة الترحيب النوتة بتفضل في آخر الشاشة زي التصميم، مهما كان طولها */
+.w-foot.fixed {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 1.1rem;
+    margin: 0;
+    z-index: 5;
+    pointer-events: none;
+}
 .w-foot.tight { margin-top: 1.4rem; }
 .w-foot .w-cap { font-size: 0.72rem; color: #7b8aa3; }
 .w-foot .w-name { margin-top: 2px; font-size: 0.96rem; font-weight: 700; color: #e6edf3; }
 
 /* شاشة الأهداف */
-.w-goals { text-align: right; padding-top: 0.3rem; }
-.g-title { margin: 1rem 0 0; font-size: 2rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
+.w-goals { text-align: right; }
+.g-title { margin: 0.85rem 0 0; font-size: 1.88rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
 .g-title .g-grad {
     background: linear-gradient(90deg, #7dd3fc, #c084fc);
     -webkit-background-clip: text;
@@ -444,21 +454,21 @@ header[data-testid="stHeader"] { background: transparent; }
     -webkit-text-fill-color: transparent;
 }
 .g-sub { margin-top: 0.5rem; font-size: 0.83rem; color: #93a4bb; }
-.g-list { margin-top: 1.1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.g-list { margin-top: 0.95rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .g-item {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.7rem 0.8rem;
+    gap: 0.7rem;
+    padding: 0.58rem 0.75rem;
     border-radius: 17px;
     background: rgba(255, 255, 255, 0.035);
     border: 1px solid rgba(255, 255, 255, 0.075);
 }
 .g-icon {
     flex: 0 0 auto;
-    width: 44px;
-    height: 44px;
-    border-radius: 14px;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1917,7 +1927,7 @@ def render_intro():
         st.markdown(INTRO_HTML, unsafe_allow_html=True)
         st.button("ابدأ المحادثة", key="intro_start", type="primary",
                   on_click=go_to, args=(VIEW_GOALS,))
-        st.markdown(FOOT_HTML % "", unsafe_allow_html=True)
+        st.markdown(FOOT_HTML % " fixed", unsafe_allow_html=True)
 
 
 def render_goals():
