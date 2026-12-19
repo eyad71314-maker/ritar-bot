@@ -1,6 +1,8 @@
 import hmac
 import io
 import json
+import os
+import random
 import ipaddress
 import time
 import zipfile
@@ -1902,6 +1904,72 @@ def format_results(results):
     return "\n\n".join(lines)
 
 
+# ===== بنك الإجابات المحلي =====
+# الأسئلة المتكررة (تحية، مذاكرة، امتحانات، تحفيز، معرفة عامة، نكت، نصايح)
+# إجاباتها محفوظة في answer_bank.json جوه الريبو، وبتتقال من غير أي نداء للموديل
+# ومن غير أي حصة من جوجل. المطابقة بتتساهل مع الهمزات والتشكيل وال"ال" والكلمات
+# الزيادة؛ ولو مفيش تطابق كفاية، السؤال بيروح للمسار العادي (بحث + موديل).
+BANK_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_bank.json")
+BANK_MIN_SCORE = 0.75      # أقل نسبة تشابه نقبلها، وأقل من كده بنسيب السؤال للموديل
+BANK_CACHE_TTL = 7 * 24 * 60 * 60
+
+
+@st.cache_resource(show_spinner=False)
+def load_answer_bank():
+    """بيقرا ملف البنك مرة واحدة ويجهّز كلماته المطبّعة عشان المطابقة تبقى سريعة."""
+    try:
+        with open(BANK_PATH, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except Exception as error:
+        log_error("bank_load_failed", error)
+        return []
+    entries = []
+    for item in (data.get("entries") or []):
+        answer = (item.get("answer") or "").strip()
+        keys = []
+        for phrase in (item.get("ask") or []):
+            words = tuple(word for word in normalize_ar(phrase) if len(word) >= 2)
+            if words:
+                keys.append(words)
+        if keys and answer:
+            entries.append({"topic": (item.get("topic") or "").strip(),
+                            "keys": tuple(keys), "answer": answer})
+    return entries
+
+
+def bank_match(question):
+    """بيرجّع إجابة جاهزة لو السؤال قريب كفاية من سؤال في البنك، وإلا None."""
+    words = [word for word in normalize_ar(question) if len(word) >= 2]
+    if not words:
+        return None
+    asked = set(words)
+    best_score, best = 0.0, []
+    for entry in load_answer_bank():
+        for key in entry["keys"]:
+            key_words = set(key)
+            common = len(asked & key_words)
+            if not common:
+                continue
+            score = common / max(len(asked), len(key_words))
+            # عبارة كاملة من البنك ظاهرة جوه السؤال = إشارة قوية
+            if key_words <= asked:
+                score = max(score, 0.9)
+            # السؤال نفسه جزء من عبارة معروفة: مقبول لو فيه كلمتين على الأقل،
+            # عشان كلمة واحدة عامة زي "سؤال" متسحبش إجابة جاهزة غلط
+            elif asked <= key_words and len(asked) >= 2:
+                score = max(score, 0.9)
+            if score > best_score + 1e-9:
+                best_score, best = score, [entry]
+            elif abs(score - best_score) <= 1e-9 and entry not in best:
+                best.append(entry)
+    if not best or best_score < BANK_MIN_SCORE:
+        return None
+    if len(best) > 1 and best[0]["topic"] == "نكتة":
+        # النكت متعددة عمدًا: كل مرة نكتة مختلفة
+        return random.choice(best)
+    return best[0]
+
+
 # ===== 4.5 الأرقام الحية: أسعار وعملات وطقس من مصادر بيانات مباشرة =====
 # أسئلة زي "سعر الذهب النهارده" أو "الطقس في القاهرة" كانت بتتعامل زي أي سؤال
 # بحث: بندوّر في الأخبار ونقرا الصفحات. لكن الصفحة اللي بتطلع بتكون أحيانًا
@@ -2937,9 +3005,11 @@ def render_chat():
         # (الكاش للنص بس: نفس السؤال مع ملف مختلف مش نفس السؤال)
         reply = {"role": "assistant", "from_cache": False}
         saved = None if attachments else cache_get(user_input, history)
+        # سؤال متكرر موجود في بنك الإجابات: بنجاوب من الملف على طول، من غير موديل
+        canned = None if (saved or attachments) else bank_match(user_input)
         # سؤال عن رقم حي (سعر/طقس/ساعة): بنجيبه من مصدر البيانات على طول، من غير
         # بحث ولا نداء للموديل، فالإجابة بتطلع في ثانية تقريبًا.
-        live = None if (saved or attachments) else live_numbers_answer(user_input)
+        live = None if (saved or attachments or canned) else live_numbers_answer(user_input)
         if saved:
             reply.update(
                 content=saved["answer"],
@@ -2949,6 +3019,18 @@ def render_chat():
                 from_cache=True,
             )
             show_message(reply, len(st.session_state.messages))
+        elif canned:
+            reply.update(
+                content=canned["answer"],
+                sources=(),
+                without_search=False,
+                generated_at=datetime.now(CAIRO),
+            )
+            show_message(reply, len(st.session_state.messages))
+            try:
+                cache_put(user_input, history, reply, ttl=BANK_CACHE_TTL)
+            except Exception as error:
+                log_error("cache_failed", error)
         elif live:
             reply.update(
                 content=live[0],

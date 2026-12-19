@@ -348,7 +348,7 @@ def test_no_google_search_grounding_is_left_anywhere():
     assert "grounding_metadata" not in source
     api, mock = fake_api("أهلاً! أنا رفاعي.")
     with mock, fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
     check_no_error(at)
     config = api.call_args_list[0].kwargs["config"]
     # مفيش أي أدوات بتروح للموديل: لا function declarations ولا غيرها
@@ -386,7 +386,7 @@ def test_persona_reaches_the_model_in_the_call_it_makes():
     api, mock = fake_api("أهلاً! أنا رفاعي.")
     web = fake_web({"searxng.world": (200, SEARCH_HTML)})
     with mock, web:
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     system = api.call_args_list[0].kwargs["config"].system_instruction
@@ -403,7 +403,7 @@ def test_answer_is_streamed_to_the_page_as_it_arrives():
     result = {"sources": {}, "browsed": False, "tried": False}
     with patch.object(app_module.st, "secrets", {"GEMINI_API_KEY": "k"}), \
             patch("google.genai.Client", return_value=client):
-        pieces = list(app_module.ask_rifai("مين انت؟", (), result))
+        pieces = list(app_module.ask_rifai("اشرحلي الجاذبية", (), result))
 
     # الرد بيوصل حتت مش مرة واحدة، والكلام الكامل هو نفسه
     assert len(pieces) > 1
@@ -432,7 +432,7 @@ def test_live_question_is_searched_and_answered_in_one_model_call():
 def test_no_tools_or_function_calls_are_ever_sent_to_the_model():
     api, mock = fake_api("أهلاً! أنا رفاعي.", "تمام، تحت أمرك.")
     with mock, fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
         at = at.chat_input[0].set_value("وعامل إيه؟").run()
 
     check_no_error(at)
@@ -486,7 +486,7 @@ def test_page_that_refuses_to_open_still_leaves_the_search_snippets():
 
 
 def test_quota_error_retries_the_same_question_without_browsing():
-    question = "مين انت؟"
+    question = "اشرحلي الجاذبية"
     answer = "أهلاً! أنا رفاعي."
     # الحد في الدقيقة اتملى: بنستنى ونجرّب مرتين، وبعد كده بنحاول من غير تصفح.
     api, mock = fake_api(rate_limit(), rate_limit(), rate_limit(), answer)
@@ -506,7 +506,7 @@ def test_quota_error_retries_the_same_question_without_browsing():
 
 
 def test_short_rate_limit_is_retried_and_the_answer_still_comes():
-    question = "مين انت؟"
+    question = "اشرحلي الجاذبية"
     answer = "أهلاً! أنا رفاعي."
     api, mock = fake_api(rate_limit(), answer)
     with mock, fast_sleep(), fake_web():
@@ -524,7 +524,7 @@ def test_busy_model_is_retried_instead_of_showing_the_failure_line():
     busy = errors.ServerError(503, {"error": {"code": 503, "message": "The model is overloaded."}})
     api, mock = fake_api(busy, "أهلاً! أنا رفاعي.")
     with mock, fast_sleep(), fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     assert api.call_count == 2
@@ -534,7 +534,7 @@ def test_busy_model_is_retried_instead_of_showing_the_failure_line():
 def test_retry_waits_the_time_google_asks_for():
     api, mock = fake_api(hinted_rate_limit(), "أهلاً! أنا رفاعي.")
     with mock, fast_sleep() as sleeps, fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     assert api.call_count == 2
@@ -546,7 +546,7 @@ def test_retry_waits_the_time_google_asks_for():
 def test_retry_wait_is_capped_so_the_user_does_not_wait_long():
     api, mock = fake_api(hinted_rate_limit(), hinted_rate_limit(), "أهلاً! أنا رفاعي.")
     with mock, fast_sleep() as sleeps, fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     # بعد سبع ثواني الاستنى الجاي هيعدّي الحد، فبنسيب التصفح ونحاول من غيره
@@ -571,7 +571,7 @@ def test_daily_quota_after_a_rejected_request_still_says_the_real_reason():
 def test_daily_quota_says_what_happened_and_what_to_do():
     api, mock = fake_api(daily_quota(), "مش المفروض توصل للرد ده")
     with mock, fast_sleep() as sleeps, fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     # الحد اليومي مش بيرجع بالاستنى، فمفيش محاولات زيادة ولا نداء تاني.
@@ -631,7 +631,7 @@ def test_quota_that_stays_after_retries_is_answered_by_groq():
     api, mock = fake_api(rate_limit(), rate_limit(), rate_limit())
     web = fake_web({"api.groq.com": (200, GROQ_SSE)})
     with mock, fast_sleep(), web:
-        at = start("مين انت؟", groq="test-groq-key")
+        at = start("اشرحلي الجاذبية", groq="test-groq-key")
 
     check_no_error(at)
     assert api.call_count == 3
@@ -643,7 +643,7 @@ def test_without_a_groq_key_the_daily_quota_line_is_unchanged():
     sent = []
     web = fake_web({"api.groq.com": (200, GROQ_SSE)}, sent)
     with mock, fast_sleep(), web:
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     assert api.call_count == 1
@@ -659,7 +659,7 @@ def test_when_groq_fails_too_the_existing_line_is_shown(groq_reply):
     api, mock = fake_api(daily_quota())
     web = fake_web({"api.groq.com": groq_reply})
     with mock, web:
-        at = start("مين انت؟", groq="test-groq-key")
+        at = start("اشرحلي الجاذبية", groq="test-groq-key")
 
     check_no_error(at)
     assert api.call_count == 1
@@ -695,7 +695,7 @@ def test_retired_groq_model_falls_through_to_the_next_one():
     web = groq_by_model({"openai/gpt-oss-120b": retired,
                          "openai/gpt-oss-20b": (200, GROQ_SSE)}, sent)
     with mock, web:
-        at = start("مين انت؟", groq="test-groq-key")
+        at = start("اشرحلي الجاذبية", groq="test-groq-key")
 
     check_no_error(at)
     # الموديل الأول اتشال من Groq، فالتاني رد بدل ما الرد يقع
@@ -712,7 +712,7 @@ def test_bad_groq_key_is_not_retried_on_the_next_model():
     web = groq_by_model({"openai/gpt-oss-120b": bad_key,
                          "openai/gpt-oss-20b": (200, GROQ_SSE)}, sent)
     with mock, web:
-        at = start("مين انت؟", groq="test-groq-key")
+        at = start("اشرحلي الجاذبية", groq="test-groq-key")
 
     check_no_error(at)
     # مفتاح غلط مش مشكلة موديل: مفيش فايدة نجرب موديل تاني
@@ -859,12 +859,12 @@ def test_confirmation_has_the_saved_timestamp_in_its_context():
         at = start(question)
         at = repeat(at, question)
         first_time = at.session_state["messages"][1]["generated_at"]
-        at = at.chat_input[0].set_value("انت متأكد؟").run()
+        at = at.chat_input[0].set_value("طيب زودني تفاصيل اكتر").run()
 
     check_no_error(at)
     assert api.call_count == 2
     contents = api.call_args.kwargs["contents"]
-    assert contents[-1].parts[0].text == "انت متأكد؟"
+    assert contents[-1].parts[0].text == "طيب زودني تفاصيل اكتر"
     previous = contents[-2].parts[0].text
     assert "تاريخ الرد المحفوظ" in previous
     assert f"{first_time.year}، {first_time.hour % 12 or 12}:{first_time.minute:02d}" in previous
@@ -873,7 +873,7 @@ def test_confirmation_has_the_saved_timestamp_in_its_context():
 def test_missing_key_uses_the_polite_message_without_exposing_configuration():
     st.cache_data.clear()
     with patch("google.genai.Client") as client, fake_web():
-        at = app_at().run().chat_input[0].set_value("مين انت؟").run()
+        at = app_at().run().chat_input[0].set_value("اشرحلي الجاذبية").run()
     check_no_error(at)
     client.assert_not_called()
     assert at.chat_message[1].markdown[1].value == UNAVAILABLE
@@ -1295,7 +1295,7 @@ def test_knowledge_answer_is_retried_before_the_polite_line():
         rate_limit(), rate_limit(), rate_limit(), rate_limit(), "أهلاً! أنا رفاعي.",
     )
     with mock, fast_sleep(), fake_web():
-        at = start("مين انت؟")
+        at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     assert api.call_count == 5
@@ -1521,7 +1521,7 @@ def test_chat_still_answers_after_the_screens():
     with patched:
         at.button[0].click().run()
         at.button[0].click().run()
-        at.chat_input[0].set_value("إنت مين؟").run()
+        at.chat_input[0].set_value("اشرحلي الجاذبية").run()
     check_no_error(at)
     assert at.session_state["view"] == "chat"
     assert at.chat_message[-1].markdown[-1].value == "أهلاً يا صاحبي، أنا رفاعي."
@@ -1833,3 +1833,56 @@ def test_the_preview_session_gets_past_the_maintenance_screen():
 
     assert len(at.chat_input) == 1
     assert "رفاعي مش متاح دلوقتي" not in page_text(at)
+
+
+# ===== بنك الإجابات المحلي =====
+def bank_file():
+    return json.load(open("answer_bank.json", encoding="utf-8"))
+
+
+def test_bank_is_valid_data_with_answers_and_questions():
+    entries = bank_file()["entries"]
+    assert len(entries) >= 150
+    for entry in entries:
+        assert entry["ask"] and entry["answer"].strip()
+        assert entry["topic"]
+
+
+def test_bank_has_no_dated_or_live_content():
+    banned = ("سعر الذهب", "سعر الدولار", "النهارده", "النهاردة", "دلوقتي")
+    for entry in bank_file()["entries"]:
+        joined = " ".join(entry["ask"]) + " " + entry["answer"]
+        for word in banned:
+            assert word not in joined, (entry["topic"], word)
+
+
+def test_bank_question_is_answered_locally_without_the_model():
+    api, mock = fake_api()   # مفيش ردود: أي نداء للموديل يفشل الاختبار
+    with mock, fake_web():
+        at = start("ازيك يا رفاعي")
+    check_no_error(at)
+    assert api.call_count == 0
+    assert "الحمد لله" in at.chat_message[1].markdown[1].value
+
+
+def test_bank_matches_without_hamza_or_diacritics():
+    api, mock = fake_api()
+    with mock, fake_web():
+        at = start("ازاى احفظ الدرس بسرعه")
+    assert api.call_count == 0
+    assert "الحفظ" in at.chat_message[1].markdown[1].value
+
+
+def test_out_of_bank_question_still_goes_to_the_model():
+    api, mock = fake_api("الإجابة من الموديل.")
+    with mock, fake_web():
+        at = start("اشرحلي الجاذبية")
+    assert api.call_count == 1
+    assert at.chat_message[1].markdown[1].value == "الإجابة من الموديل."
+
+
+def test_one_generic_word_does_not_pull_a_canned_answer():
+    api, mock = fake_api("رد الموديل.")
+    with mock, fake_web():
+        at = start("سؤال")
+    assert api.call_count == 1
