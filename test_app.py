@@ -2256,3 +2256,13 @@ def test_pdf_filename_comes_from_the_question():
     name = pdf_export.pdf_filename("إزاي تذاكر أقل وتفتكر أكتر؟")
     assert name.startswith("رفاعي - ") and name.endswith(".pdf")
     assert "/" not in pdf_export.pdf_filename("سؤال/ فيه شرطة / ورموز")
+
+
+def test_pdf_table_rows_are_readable_and_separators_dropped():
+    import pdf_export
+
+    assert pdf_export.table_row("| الطريقة | الوقت |") == ["الطريقة", "الوقت"]
+    assert pdf_export.table_row("|---|---|") is None
+    assert pdf_export.table_row("|:---|---:|") is None
+    data = pdf_export.build_answer_pdf("جدول", "| أ | ب |\n|---|---|\n| 1 | 2 |\n" * 4)
+    assert data.startswith(b"%PDF")
