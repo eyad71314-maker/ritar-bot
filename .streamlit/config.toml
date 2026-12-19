@@ -1,4 +1,6 @@
 [server]
 # كوكيز الحماية بتتعلّم Partitioned عشان رفع الملفات يشتغل في المتصفحات
 # اللي بتمنع كوكيز الطرف التالت، زي Chrome على أندرويد
+# ستريمليت بيطلب SameSite=none معاها، وإلا التطبيق ما بيقومش
 xsrfCookiePartitioned = true
+xsrfCookieSameSite = "none"
