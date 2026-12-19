@@ -291,6 +291,15 @@ class AnswerPDF(FPDF):
         self._space(3)
 
 
+def table_row(line):
+    """صف جدول ماركداون → خلاياه. بيرجع None لسطر الفواصل (|---|---|)."""
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    if all(re.fullmatch(r":?-{2,}:?", cell or "-") for cell in cells):
+        return None
+    cells = [cell for cell in cells if cell]
+    return cells or None
+
+
 def _is_bullet(line):
     return bool(re.match(r"^\s*(?:[-*•]|\d+[.)])\s+", line))
 
@@ -329,6 +338,14 @@ def build_answer_pdf(question, answer):
             continue
         if line.strip() in ("---", "***"):
             pdf.rule()
+            continue
+        if line.strip().startswith("|"):
+            row = table_row(line)
+            if row is None:
+                continue
+            pdf.bullet(" · ".join(row), "·")
+            continue
+        if line.strip().startswith("```"):
             continue
         if _is_bullet(line):
             marker, text = _bullet_parts(line)
