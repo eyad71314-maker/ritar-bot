@@ -146,6 +146,8 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 .owner-line svg { width: 9px; height: 9px; flex: none; }
 .owner-name { color: #ffffff; font-weight: 800; font-size: 0.7rem; }
+/* البادج بيتحاذى مع طرف الكارت اللي بيبدأ منه في RTL، على أي عرض شاشة */
+.owner-wrap { text-align: right; margin: 0; }
 
 /* ===== الاقتراحات: صف واحد صغير + توهج مع الضغطة المطوّلة ===== */
 /* السؤالين تحت بعض: كل واحد شيب بعرض الكلام، يمين */
@@ -3547,9 +3549,9 @@ def render_chat():
         components.html(GHOST_FIELD_HTML, height=62, scrolling=False)
         # سطر الملكية تحت الترحيب مباشرة: سباركل صغير + الاسم أوضح من الباقي
         st.markdown(
-            f'<div class="owner-line">{SPARKLE_SVG}'
+            f'<div class="owner-wrap"><div class="owner-line">{SPARKLE_SVG}'
             '<span>مملوك ومطوّر بإشراف '
-            '<span class="owner-name">إياد عثمان سيد</span></span></div>',
+            '<span class="owner-name">إياد عثمان سيد</span></span></div></div>',
             unsafe_allow_html=True,
         )
 
