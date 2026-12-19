@@ -1492,7 +1492,10 @@ def test_continue_button_opens_the_chat_with_the_notice():
     notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
     assert len(notes) == 1 and "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة." in notes[0]
     assert "🗑️ مسح" in [b.label for b in at.button]
-    assert "💡 جرب تسأل رفاعي عن:" in page_text(at)
+    # عنوان "جرب تسأل رفاعي عن" اتشال في تصميم الأورورا، ومكانه بقى السؤالين
+    labels = [b.label for b in at.button]
+    assert "إزاي تذاكر أقل وتفتكر أكتر؟" in labels
+    assert "ليه الأهرامات لسه واقفة لحد دلوقتي؟" in labels
 
 
 def test_screens_show_once_per_visit():
@@ -1849,11 +1852,14 @@ def test_bank_is_valid_data_with_answers_and_questions():
 
 
 def test_bank_has_no_dated_or_live_content():
-    banned = ("سعر الذهب", "سعر الدولار", "النهارده", "النهاردة", "دلوقتي")
+    # الأسعار والتواريخ ممنوعة في السؤال والجواب. "دلوقتي" ممنوعة في الجواب بس،
+    # لأن السؤال ممكن يقول "لحد دلوقتي" في سؤال تاريخي عام، وده مش محتوى بيتقادم.
+    banned = ("سعر الذهب", "سعر الدولار", "النهارده", "النهاردة")
     for entry in bank_file()["entries"]:
         joined = " ".join(entry["ask"]) + " " + entry["answer"]
         for word in banned:
             assert word not in joined, (entry["topic"], word)
+        assert "دلوقتي" not in entry["answer"], entry["topic"]
 
 
 def test_bank_question_is_answered_locally_without_the_model():
