@@ -3658,16 +3658,107 @@ GHOST_FIELD_HTML = """
 
 
 # ===== تصدير الإجابة PDF =====
-# الإجابة الطويلة بس اللي بيظهر لها زرار الـPDF: التحيات والردود القصيرة مش محتاجة ملف.
-PDF_MIN_CHARS = 200
+# الزرار مش بيظهر لكل إجابة. بيظهر لما الإجابة تبقى حاجة تستاهل إن الطالب ينقلها
+# أو يطبعها: شرح، ملخص، قوانين، خطوات حل، جدول، خطة مذاكرة، نقاط مراجعة.
+# التحيات والكلام اللحظي (سعر الذهب، الطقس، مباراة) مبتطلعش ملف حتى لو طويلة.
+PDF_MIN_CHARS = 160
+PDF_MIN_WORDS = 25
+PDF_MIN_SCORE = 3
+
+# حاجات بتتغير كل شوية ومش محتاجة نقل
+LIVE_TOPICS = (
+    "ذهب", "دهب", "فضة", "دولار", "يورو", "ريال", "درهم", "جنيه", "عملة", "عملات",
+    "طقس", "الجو", "مطر", "أمطار", "مباراة", "ماتش", "الدوري", "بورصة", "بيتكوين",
+    "أسهم", "تذكرة", "تذاكر", "بنزين", "وقود", "درجة الحرارة", "الطقس",
+)
+LIVE_ASKS = (
+    "سعر", "أسعار", "بكام", "كام", "دلوقتي", "النهاردة", "النهارده", "حاليا",
+    "حالاً", "مباشر", "نتيجة", "موعد", "امتى", "إمتى", "بكرة", "غدا", "غداً",
+)
+# أسئلة المذاكرة والشرح: دي اللي بتستاهل ملف
+STUDY_WORDS = (
+    "اشرح", "شرح", "لخص", "ملخص", "عرف", "تعريف", "قوانين", "قانون", "معادلة",
+    "معادلات", "خطوات", "خطوة", "منهج", "مراجعة", "درس", "فصل", "باب", "مسألة",
+    "مسائل", "احسب", "مقارنة", "قارن", "جدول", "خطة", "ذاكر", "مذاكر", "امتحان",
+    "مفهوم", "نظرية", "موضوع", "براجراف", "تعبير", "أهم", "نقاط", "عناصر",
+    "أسباب", "نتائج", "مراحل", "أنواع", "خصائص", "ملاحظات", "تدريب", "منهجية",
+)
+GREETINGS = (
+    "سلام", "السلام", "أهلا", "اهلا", "هاي", "هلا", "صباح", "مساء", "ازيك",
+    "إزيك", "عامل ايه", "عاملة ايه", "اخبارك", "أخبارك", "شكرا", "شكراً", "تسلم",
+    "اوك", "أوك", "hi", "hello",
+)
+# أسئلة الشرح والتفسير: دي إجابتها محتوى يتقرا تاني
+EXPLAIN_WORDS = ("ليه", "ازاي", "إزاي", "كيف", "اشرح", "فسر", "فسّر")
 
 
-def answer_needs_pdf(answer):
-    """هل الإجابة دي تستاهل ملف؟ (محتوى حقيقي مش تحية ولا سطر واحد)"""
-    text = (answer or "").strip()
-    if len(text) < PDF_MIN_CHARS:
+def _has_word(text, words):
+    """كلمة كاملة مش جزء من كلمة تانية (عشان "اتعامل" مش تحية)."""
+    for word in words:
+        if re.search(r"\b" + re.escape(word) + r"\b", text):
+            return True
+    return False
+
+
+def _is_greeting(question):
+    """تحية قصيرة: مش محتاجة ملف مهما كان الرد."""
+    text = (question or "").strip()
+    if len(text.split()) > 6:
         return False
-    return len(text.split()) >= 30
+    return _has_word(text.lower(), GREETINGS)
+
+
+def _is_live_ask(question):
+    """سؤال لحظي (سعر/طقس/مباراة) من غير طلب شرح: مش محتاج ملف."""
+    text = (question or "").strip()
+    topic = any(word in text for word in LIVE_TOPICS)
+    ask = any(word in text for word in LIVE_ASKS)
+    study = any(word in text for word in STUDY_WORDS)
+    return topic and ask and not study
+
+
+def _answer_score(question, answer):
+    """مؤشرات المحتوى اللي يستاهل نقل: كام نقطة في الإجابة والسؤال."""
+    score = 0
+    if any(word in question for word in STUDY_WORDS):
+        score += 3
+    if _has_word(question, EXPLAIN_WORDS):
+        score += 3
+    if len(question.split()) >= 8:
+        score += 1
+    bullets = sum(
+        1 for line in answer.splitlines()
+        if re.match(r"^\s*(?:[-*•]|\d+[.)])\s+", line)
+    )
+    if bullets >= 3:
+        score += 2
+    if answer.count("|") >= 4:
+        score += 2
+    if re.search(r"^#{1,4}\s|^\*\*[^*]+\*\*\s*$", answer, re.M):
+        score += 1
+    formulas = sum(
+        1 for line in answer.splitlines()
+        if re.search(r"[=√²³Δ≤≥]|\\frac|\\sqrt", line)
+    )
+    if formulas >= 2:
+        score += 2
+    paragraphs = [p for p in re.split(r"\n\s*\n", answer) if len(p.strip()) > 120]
+    if len(paragraphs) >= 3:
+        score += 1
+    if len(answer) >= 900:
+        score += 1
+    return score
+
+
+def answer_needs_pdf(question, answer):
+    """هل الإجابة دي تستاهل ملف؟ محتوى يتنقل، مش تحية ولا سعر لحظة."""
+    text = (answer or "").strip()
+    question = (question or "").strip()
+    if len(text) < PDF_MIN_CHARS or len(text.split()) < PDF_MIN_WORDS:
+        return False
+    if _is_greeting(question) or _is_live_ask(question):
+        return False
+    return _answer_score(question, text) >= PDF_MIN_SCORE
 
 
 @st.cache_data(show_spinner=False, max_entries=48)
@@ -3746,7 +3837,9 @@ def render_chat():
                 )
                 st.markdown(f'<div class="bubble-files">{chips}</div>', unsafe_allow_html=True)
             st.markdown(isolate_formulas(msg["content"]))
-            if msg["role"] == "assistant" and answer_needs_pdf(msg.get("content")):
+            if msg["role"] == "assistant" and answer_needs_pdf(
+                msg.get("question") or question_before(index), msg.get("content")
+            ):
                 pdf_download(msg.get("question") or question_before(index),
                              msg["content"], f"pdf-{index}")
             if msg.get("files") and msg["role"] == "assistant":
