@@ -2737,24 +2737,22 @@ def render_chat():
     if "attachments" not in st.session_state:
         st.session_state.attachments = []
     if st.session_state.attachments:
-        with st.container(key="attach-row"):
+        # كونتينر أفقي بدل الأعمدة: الأعمدة بتتفصل على الموبايل والزر ينزل تحت الشيب
+        with st.container(horizontal=True, vertical_alignment="center", key="attach-row"):
             for index, item in enumerate(st.session_state.attachments):
-                col_name, col_drop = st.columns([6, 1], vertical_alignment="center")
-                with col_name:
-                    st.markdown(
-                        '<div class="attach-chip">'
-                        f'<span class="attach-name">📎 {escape(item["name"])}</span>'
-                        f'<span class="attach-size">{file_size(item["size"])}</span>'
-                        '</div>',
-                        unsafe_allow_html=True,
+                st.markdown(
+                    '<div class="attach-chip">'
+                    f'<span class="attach-name">📎 {escape(item["name"])}</span>'
+                    f'<span class="attach-size">{file_size(item["size"])}</span>'
+                    '</div>',
+                    unsafe_allow_html=True,
+                )
+                if st.button("✕", key=f"drop-file-{index}", help="شيل الملف من الرسالة"):
+                    st.session_state.attachments = (
+                        st.session_state.attachments[:index]
+                        + st.session_state.attachments[index + 1:]
                     )
-                with col_drop:
-                    if st.button("✕", key=f"drop-file-{index}", help="شيل الملف من الرسالة"):
-                        st.session_state.attachments = (
-                            st.session_state.attachments[:index]
-                            + st.session_state.attachments[index + 1:]
-                        )
-                        st.rerun()
+                    st.rerun()
 
     # 11. استقبال رسالة المستخدم (من الشات أو من الأزرار) ومعاها ملفات لو فيه
     prompt = st.chat_input(
