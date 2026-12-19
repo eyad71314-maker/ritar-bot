@@ -2247,6 +2247,53 @@ def test_pdf_text_converts_latex_and_drops_emoji():
         r"$\text{CH}_4 + 2\text{O}_2 \rightarrow \text{CO}_2 + 2\text{H}_2\text{O}$"
     ) == "CH₄ + 2O₂ → CO₂ + 2H₂O"
     assert pdf_export._clean_latex(r"s = \frac{1}{2} a t^2") == "s = 1/2 a t²"
+
+
+def test_pdf_fractions_never_glue_their_digits():
+    import pdf_export
+
+    assert pdf_export._clean_latex(r"\frac{1}{2}") == "1/2"
+    assert pdf_export._clean_latex(r"\frac{3}{4}") == "3/4"
+    assert pdf_export._clean_latex(r"\frac{a}{b}") == "a/b"
+    # الكسور المركبة واللي جوه أقواس
+    assert pdf_export._clean_latex(r"\frac{a+b}{c+d}") == "(a+b)/(c+d)"
+    assert pdf_export._clean_latex(r"\frac{\frac{1}{2}}{3}") == "(1/2)/3"
+    assert pdf_export._clean_latex(r"\frac12") == "1/2"
+    assert pdf_export._clean_latex(r"\frac{v_0}{a}") == "v₀/a"
+
+
+def test_pdf_roots_exponents_and_symbols():
+    import pdf_export
+
+    assert pdf_export._clean_latex(r"\sqrt{x}") == "√x"
+    assert pdf_export._clean_latex(r"\sqrt{2gh}") == "√2gh"
+    assert pdf_export._clean_latex(r"\sqrt{a+b}") == "√(a+b)"
+    assert pdf_export._clean_latex(r"\sqrt[3]{V}") == "∛V"
+    assert pdf_export._clean_latex(r"10^{-3}") == "10⁻³"
+    assert pdf_export._clean_latex(r"x_{12}") == "x₁₂"
+    assert pdf_export._clean_latex(r"30^\circ") == "30°"
+    assert pdf_export._clean_latex(r"\Delta T") == "Δ T"
+    assert pdf_export._clean_latex(r"x \leq 5") == "x ≤ 5"
+    assert pdf_export._clean_latex(r"\pi r^2") == "π r²"
+    assert pdf_export._clean_latex(r"\sin \theta") == "sin θ"
+
+
+def test_pdf_keeps_the_symbols_in_the_embedded_font():
+    import pdf_export
+
+    covered = pdf_export._coverage()
+    for char in "√∛≤≥≠≈±×÷·°ΔπθΣ∞∑∫∂∇∈⇒→←⁺⁻₀₁₂ⁿ":
+        assert ord(char) in covered, f"الخط مش فيه {char}"
+
+
+def test_pdf_formula_line_keeps_its_order():
+    import pdf_export
+
+    # العربي بيتقري من اليمين واللاتيني من الشمال، والسطر بيتقسم لوحدات اتجاه
+    segments = pdf_export.direction_segments("(a+b)/(c+d) و 1/2")
+    assert segments[0] == ("(a+b)/(c+d) ", False)
+    assert segments[1] == ("و", True)
+    assert segments[2] == (" 1/2", False)
     assert pdf_export.clean_text("خطة المذاكرة ✨ والنجاح ✅").strip() == "خطة المذاكرة والنجاح"
 
 
@@ -2266,3 +2313,67 @@ def test_pdf_table_rows_are_readable_and_separators_dropped():
     assert pdf_export.table_row("|:---|---:|") is None
     data = pdf_export.build_answer_pdf("جدول", "| أ | ب |\n|---|---|\n| 1 | 2 |\n" * 4)
     assert data.startswith(b"%PDF")
+
+
+def test_pdf_button_only_for_content_worth_keeping():
+    import app as app_module
+
+    bank = json.load(open("answer_bank.json", encoding="utf-8"))["entries"]
+    study = next(e for e in bank if "تذاكر" in (e.get("ask") or [""])[0])
+    pyramids = next(
+        e for e in bank if "لسه واقفه" in (e.get("ask") or [""])[0]
+    )
+
+    # إجابات البنك اللي فيها محتوى مذاكرة: الزرار بيظهر
+    assert app_module.answer_needs_pdf(study["ask"][0], study["answer"]) is True
+    assert app_module.answer_needs_pdf(pyramids["ask"][0], pyramids["answer"]) is True
+
+
+def test_pdf_button_stays_off_for_greetings_and_small_talk():
+    import app as app_module
+
+    greeting = (
+        "وعليكم السلام ورحمة الله وبركاته يا صاحبي 🌟 أنا رفاعي، موجود معاك. "
+        "اسألني في أي حاجة في المذاكرة أو في يومك وأنا هساعدك على قد ما أقدر."
+    )
+    assert app_module.answer_needs_pdf("السلام عليكم", greeting) is False
+    assert app_module.answer_needs_pdf("عامل ايه يا رفاعي", greeting) is False
+    assert app_module.answer_needs_pdf("ازيك", "أنا تمام، الحمد لله. إنت عامل إيه؟") is False
+    # سؤال فيه كلمة "عامل" جوه "اتعامل" مش تحية
+    assert app_module._is_greeting("ازاي اتعامل مع اهلي") is False
+
+
+def test_pdf_button_stays_off_for_live_prices_and_weather():
+    import app as app_module
+
+    long_live = (
+        "سعر الذهب بيتغير على مدار اليوم، وأفضل حاجة تشوفه من موقع البورصة أو محل "
+        "الذهب اللي جنبك قبل ما تشتري أو تبيع. الفرق بين عيار 21 وعيار 24 بيفرق في "
+        "السعر، وكمان المصنعية بتتغير من محل لمحل. "
+    ) * 4
+    for question in (
+        "سعر الذهب النهاردة كام؟",
+        "الدولار بكام النهاردة",
+        "الجو النهاردة في القاهرة",
+        "نتيجة مباراة الأهلي امبارح",
+    ):
+        assert app_module.answer_needs_pdf(question, long_live) is False
+    # لكن سؤال شرح فيه كلمة من نفس العيلة بيتعامل كمذاكرة
+    assert app_module._is_live_ask("اشرح قوانين الحرارة") is False
+
+
+def test_pdf_button_needs_real_structure_not_just_length():
+    import app as app_module
+
+    chatty = "أيوة طبعًا، الكلام ده سهل. " * 20
+    assert app_module.answer_needs_pdf("قولي حاجة حلوة", chatty) is False
+    lesson = (
+        "## قانون نيوتن التاني\n\n"
+        "القانون بيقول إن القوة = الكتلة × العجلة.\n\n"
+        "1) لو الكتلة ثابتة، القوة بتزيد العجلة.\n"
+        "2) لو القوة ثابتة، الكتلة الكبيرة عجلتها أقل.\n"
+        "3) الوحدة: نيوتن = كجم × م/ث².\n\n"
+        "مثال: عربية كتلتها 1000 كجم وعجلتها 2 م/ث²، تبقى القوة 2000 نيوتن.\n"
+        "والقانون ده أساس معظم مسائل الميكانيكا في الثانوية العامة.\n"
+    )
+    assert app_module.answer_needs_pdf("اشرحلي قانون نيوتن التاني", lesson) is True
