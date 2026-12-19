@@ -2377,3 +2377,15 @@ def test_pdf_button_needs_real_structure_not_just_length():
         "والقانون ده أساس معظم مسائل الميكانيكا في الثانوية العامة.\n"
     )
     assert app_module.answer_needs_pdf("اشرحلي قانون نيوتن التاني", lesson) is True
+
+
+def test_pdf_button_shows_for_every_variant_of_a_study_question():
+    import app as app_module
+
+    bank = json.load(open("answer_bank.json", encoding="utf-8"))["entries"]
+    study = next(e for e in bank if "تذاكر اقل" in (e.get("ask") or [""])[0])
+    variants = study.get("answers") or [study["answer"]]
+    assert len(variants) > 3
+    # الدوران بيطلع نسخ مختلفة الطول، والزرار لازم يظهر مع كلها مش مع الطويلة بس
+    for variant in variants:
+        assert app_module.answer_needs_pdf(study["ask"][0], variant) is True, len(variant)
