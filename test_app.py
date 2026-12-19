@@ -1619,7 +1619,8 @@ def test_the_chat_input_takes_files():
     proto = at.chat_input[0].proto
     assert proto.accept_file
     assert ".pdf" in list(proto.file_type)
-    assert proto.max_upload_size_mb == 10
+    # سقف ستريمليت أعلى من سقفنا: إحنا اللي بنرفض الملف الكبير برسالة عربي
+    assert proto.max_upload_size_mb > 10
 
 
 def test_a_text_file_is_read_here_and_sent_as_text():

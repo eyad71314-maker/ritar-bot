@@ -545,6 +545,15 @@ header[data-testid="stHeader"] { background: transparent; }
     -webkit-text-fill-color: transparent;
 }
 .g-sub { margin-top: 0.5rem; font-size: 0.83rem; color: #93a4bb; }
+/* سطر واحد بيربط المشروع بالتعليم الرقمي، من غير أي مبالغة */
+.g-note {
+    margin-top: 0.8rem;
+    padding-right: 0.6rem;
+    border-right: 2px solid rgba(168, 85, 247, 0.45);
+    font-size: 0.74rem;
+    line-height: 1.7;
+    color: #8497ae;
+}
 .g-list { margin-top: 0.95rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .g-item {
     display: flex;
@@ -2593,6 +2602,7 @@ GOALS_HTML = """
     <h1 class="g-title">إيه اللي هتاخده<br><span class="g-grad">من رفاعي؟</span></h1>
     <div class="g-sub">خمس حاجات بتفرق معاك في يومك الدراسي.</div>
     <div class="g-list">%s</div>
+    <div class="g-note">رفاعي مشروع طالب مصري في التعليم الرقمي: مساعد ذكي بالعربي لطلبة الثانوي، وبيشتغل على أي موبايل.</div>
   </div>
 </div>
 """ % goal_rows()
@@ -2751,7 +2761,9 @@ def render_chat():
         "اكتب رسالتك لرفاعي هنا...",
         accept_file="multiple",
         file_type=list(FILE_EXTS),
-        max_upload_size=MAX_FILE_MB,
+        # سقف ستريمليت أعلى من سقفنا، عشان الملف الكبير ياخد رسالتنا العربي
+        # بدل العلامة الحمرا الإنجليزية بتاعة ستريمليت
+        max_upload_size=MAX_FILE_MB * 3,
     )
     user_input = ""
     uploaded = []
