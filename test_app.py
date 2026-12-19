@@ -1029,8 +1029,7 @@ def test_notice_is_on_the_page():
     at = app_at().run()
     notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
     assert len(notes) == 1
-    assert "هذا الشات محفوظ بأمان" in notes[0]
-    assert "إلا في أوقات الضرورة القصوى" in notes[0]
+    assert "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة." in notes[0]
 
 
 def test_saves_question_and_answer_with_time():
@@ -1486,7 +1485,7 @@ def test_continue_button_opens_the_chat_with_the_notice():
     assert at.session_state["view"] == "chat"
     assert len(at.chat_input) == 1
     notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
-    assert len(notes) == 1 and "هذا الشات محفوظ بأمان" in notes[0]
+    assert len(notes) == 1 and "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة." in notes[0]
     assert "🗑️ مسح" in [b.label for b in at.button]
     assert "💡 جرب تسأل رفاعي عن:" in page_text(at)
 

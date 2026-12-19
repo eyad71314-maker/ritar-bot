@@ -1659,7 +1659,7 @@ def answer_from_web(client, contents, question, found):
 
 
 # ===== حفظ المحادثات في جدول Supabase المجاني =====
-CHAT_NOTE = "هذا الشات محفوظ بأمان ولا يستطيع أحد من المستخدمين الوصول إليه إلا في أوقات الضرورة القصوى"
+CHAT_NOTE = "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة."
 
 
 def save_chat(question, answer):
