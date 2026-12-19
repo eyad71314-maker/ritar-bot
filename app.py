@@ -750,6 +750,22 @@ header[data-testid="stHeader"] { background: transparent; }
     border-radius: 1px;
     transform: rotate(45deg) translate(2px, -1px);
 }
+/* المعادلات اللي الموديل بيكتبها بصيغة رياضية بتترسم بمكتبة معاها: عناصرها
+   inline-block، ولما ترث اتجاه الصفحة العربي بترتيب من اليمين لليسار بتتقلب
+   (CH₄ تطلع ₄CH والمعادلة كلها معكوسة). فبنثبتها LTR ومعزولة بنفسها. */
+[data-testid="stMarkdownContainer"] .katex,
+[data-testid="stMarkdownContainer"] .katex-display,
+[data-testid="stMarkdownContainer"] .katex-html,
+[data-testid="stMarkdownContainer"] .katex-mathml {
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+    text-align: left !important;
+}
+[data-testid="stMarkdownContainer"] .katex-display {
+    margin: 0.35rem 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
 </style>
 """, unsafe_allow_html=True)
 
