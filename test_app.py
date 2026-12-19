@@ -1000,9 +1000,15 @@ def test_unrelated_search_results_are_thrown_away():
 
 def test_no_new_dependencies():
     # streamlit وgoogle-genai للتطبيق، وpypdf بتقرا نص PDF عندنا بدل ما نبعته
-    # كله للموديل (بياكل من حد الاستخدام المجاني). مفيش أي مكتبة تانية.
+    # كله للموديل (بياكل من حد الاستخدام المجاني).
+    # fpdf2 + uharfbuzz + fonttools لتصدير الإجابة PDF: fpdf2 بيرسم الملف،
+    # uharfbuzz بيعمل تشكيل العربي، وfonttools بيضمّن الخط جوه الملف.
+    # مفيش أي مكتبة تانية.
     lines = [line.strip() for line in open("requirements.txt", encoding="utf-8") if line.strip()]
-    assert lines == ["streamlit>=1.42", "google-genai", "pypdf"]
+    assert lines == [
+        "streamlit>=1.42", "google-genai", "pypdf",
+        "fpdf2", "uharfbuzz", "fonttools",
+    ]
 
 
 # ===== حفظ المحادثات =====
@@ -2201,3 +2207,52 @@ def test_the_page_css_forces_equations_ltr():
     source = open("app.py", encoding="utf-8").read()
     assert '[data-testid="stMarkdownContainer"] .katex,' in source
     assert "unicode-bidi: isolate !important;" in source
+
+
+# ===== تصدير الإجابة PDF =====
+def test_answer_gets_a_pdf_download_button():
+    long_answer = " ".join(["المذاكرة بالاستدعاء النشط أحسن من القراية المتكررة."] * 12)
+    api, mock = fake_api(long_answer)
+    with mock, fake_web():
+        at = start("إزاي أذاكر صح؟")
+
+    check_no_error(at)
+    assert [b for b in at.get("download_button") if "PDF" in b.label]
+
+
+def test_short_answer_has_no_pdf_button():
+    api, mock = fake_api("أهلاً! أنا رفاعي.")
+    with mock, fake_web():
+        at = start("السلام عليكم")
+
+    check_no_error(at)
+    assert not [b for b in at.get("download_button") if "PDF" in b.label]
+
+
+def test_pdf_export_makes_a_real_pdf_with_the_font_inside():
+    import pdf_export
+
+    data = pdf_export.build_answer_pdf("إزاي أذاكر أقل؟", "الفكرة إنك تستدعي من دماغك. " * 30)
+
+    assert data.startswith(b"%PDF")
+    assert len(data) > 5000
+    # الخط العربي لازم يبقى مضمّن جوه الملف نفسه مش متسند على خط الجهاز
+    assert b"FontFile2" in data
+
+
+def test_pdf_text_converts_latex_and_drops_emoji():
+    import pdf_export
+
+    assert pdf_export._clean_latex(
+        r"$\text{CH}_4 + 2\text{O}_2 \rightarrow \text{CO}_2 + 2\text{H}_2\text{O}$"
+    ) == "CH₄ + 2O₂ → CO₂ + 2H₂O"
+    assert pdf_export._clean_latex(r"s = \frac{1}{2} a t^2") == "s = 1/2 a t²"
+    assert pdf_export.clean_text("خطة المذاكرة ✨ والنجاح ✅").strip() == "خطة المذاكرة والنجاح"
+
+
+def test_pdf_filename_comes_from_the_question():
+    import pdf_export
+
+    name = pdf_export.pdf_filename("إزاي تذاكر أقل وتفتكر أكتر؟")
+    assert name.startswith("رفاعي - ") and name.endswith(".pdf")
+    assert "/" not in pdf_export.pdf_filename("سؤال/ فيه شرطة / ورموز")
