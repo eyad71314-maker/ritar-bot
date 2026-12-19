@@ -1,3 +1,6 @@
 streamlit>=1.42
 google-genai
 pypdf
+fpdf2
+uharfbuzz
+fonttools
