@@ -1,6 +1,9 @@
+import hmac
+import io
 import json
 import ipaddress
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import re
 import socket
@@ -10,13 +13,19 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
-from html import unescape
+from html import escape, unescape
 from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 from google import genai
 from google.genai import types
+
+try:
+    # pypdf بتقرا نص ملفات PDF عندنا، عشان مش نبعت كل ملف للموديل كصور
+    from pypdf import PdfReader
+except Exception:  # pragma: no cover - لو المكتبة مش موجودة بنقول للطالب بدل ما التطبيق يقع
+    PdfReader = None
 
 # 1. إعدادات الصفحة
 st.set_page_config(
@@ -339,6 +348,67 @@ header[data-testid="stHeader"] { background: transparent; }
     background: rgba(168, 85, 247, 0.34);
     transform: scale(1.05);
 }
+/* ===== الملفات اللي الطالب بيبعتها ===== */
+/* الكارت اللي فوق صندوق الكتابة: اسم الملف وحجمه وزرار يشيله */
+.st-key-attach-row { margin: 2px 0 8px; }
+.attach-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 14px;
+    padding: 7px 12px;
+    direction: rtl;
+    font-size: 0.82rem;
+    color: #dbeafe;
+}
+.attach-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.attach-size { color: #8ea6c2; font-size: 0.72rem; }
+.st-key-attach-row .stButton button {
+    padding: 2px 0;
+    min-height: 0;
+    line-height: 1.2;
+    background: transparent;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    border-radius: 10px;
+    color: #9fb0c7;
+}
+.st-key-attach-row .stButton button:hover {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.5);
+    background: rgba(248, 113, 113, 0.12);
+    transform: none;
+    box-shadow: none;
+}
+/* اسم الملف جوه رسالة الطالب */
+.bubble-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.bubble-file {
+    background: rgba(168, 85, 247, 0.14);
+    border: 1px solid rgba(168, 85, 247, 0.32);
+    border-radius: 10px;
+    padding: 3px 9px;
+    font-size: 0.74rem;
+    color: #e9d5ff;
+}
+/* رسالة الملف اللي مش مدعوم أو كبير: واضحة ومش حمرا فاقعة */
+.file-error {
+    background: rgba(248, 113, 113, 0.1);
+    border: 1px solid rgba(248, 113, 113, 0.32);
+    border-radius: 12px;
+    padding: 8px 12px;
+    margin: 6px 0;
+    color: #fecaca;
+    font-size: 0.82rem;
+    direction: rtl;
+    text-align: right;
+}
+
 /* ===== الشاشات الأولى: الترحيب والأهداف ===== */
 /* عمود بعرض الموبايل في النص، ومساحة أقل فوق وتحت عشان الشاشة تبان كاملة */
 .st-key-welcome-col {
@@ -368,6 +438,16 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 /* نشيل علامة التشغيل اللي بتظهر فوق وقت التبديل بين الشاشات */
 [data-testid="stStatusWidget"] { display: none !important; }
+
+/* شاشة الصيانة */
+.maint {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; min-height: 80vh; padding: 0 0 5vh;
+}
+.maint .w-orb { margin-top: clamp(1.4rem, 7vh, 4rem); }
+.maint-title { margin-top: 1.1rem; font-size: 1.62rem; font-weight: 800; color: #f2f6fb; }
+.maint-sub { margin-top: 0.8rem; font-size: 0.96rem; line-height: 1.95; color: #b9c8db; }
+.maint-time { margin-top: 0.45rem; font-size: 1rem; font-weight: 700; color: #c084fc; }
 
 /* شاشة الترحيب */
 .w-intro {
@@ -565,6 +645,7 @@ SYSTEM_INSTRUCTION = f"""
 - لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكد منه، اذكر تاريخ الرد السابق لو موجود في سياق المحادثة. وضّح الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنش أي تاريخ.
 - إنت بتتصفح النت بنفسك: التطبيق بيدوّر على المواقع وبيقرا الصفحات وبيبعتلك نصها مع السؤال، فجاوب من النص اللي واصل لك. متقولش إنك بتستخدم محرك بحث معيّن، ولو حد سألك قول إنك بتدوّر على المواقع وتقراها بنفسك.
 - نظّم إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة، وخلي الرد قصير على قد الشات.
+- الطالب ممكن يبعتلك ملف (PDF أو صورة أو Word أو نص). اقراه قبل ما ترد، وجاوب من محتواه هو، واعمل اللي هو طلبه بالظبط (لخّص، حل، صحّح، رتّب، ترجم، عدّل). متقولش إنك مش قادر تفتح الملفات، ومتخترعش حاجة مش فيه، ولو ناقص أو مش واضح قول كده بصراحة.
 """
 
 # تعليمات بتتضاف لرد رفاعي لما يكون معاه نتايج بحث
@@ -610,7 +691,7 @@ BROWSER_UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 SEARCH_RESULTS = 4   # عدد النتايج اللي بنبعتهم للموديل من كل بحث
-SEARCH_TIMEOUT = 4   # ثواني لمصدر البحث الواحد قبل ما نكمّل على اللي بعده
+SEARCH_TIMEOUT = 9   # ثواني لمصدر البحث الواحد قبل ما نكمّل على اللي بعده
 # نسخ SearXNG عامة بنجربها بالترتيب: الأولى هي اللي بترجّع نتايج فعلية من سيرفر
 # الاستضافة، والباقي بدايل لو الأولى وقفت.
 SEARX_HOSTS = ("searxng.world", "searx.be", "search.inetol.net")
@@ -620,7 +701,7 @@ PAGE_CHARS = 2400    # أقصى نص بنبعته للموديل من الصفح
 NET_TIMEOUT = 7      # ثواني قبل ما نستسلم لموقع بطيء
 READ_PAGES = 3       # أقصى عدد صفحات بنقراها بالتوازي بعد كل بحث
 ENOUGH_PAGES = 2     # لو اتقرت صفحتين كويسين مش بنستنى الباقي
-READ_DEADLINE = 3    # ثواني، بعدها بنكمّل باللي وصلنا ونسيب الصفحة البطيئة
+READ_DEADLINE = 5    # ثواني، بعدها بنكمّل باللي وصلنا ونسيب الصفحة البطيئة
 GOOD_PAGE_CHARS = 300
 PER_PAGE_CHARS = 1100   # من كل صفحة بنبعت للموديل
 PAGE_CACHE_SECONDS = 10 * 60
@@ -875,6 +956,222 @@ def history_text(msg):
         date = format_reply_time(msg["generated_at"], include_year=True)
         return f'{msg["content"]}\n\n[تاريخ الرد المحفوظ: {date} بتوقيت القاهرة]'
     return msg["content"]
+
+
+# ===== 4. الملفات: بنقراها عندنا الأول، وبعدين نبعت للموديل اللي محتاجه بس =====
+# الطالب بيبعت PDF أو صورة أو Word أو نص. النص بنستخرجه عندنا (أرخص وأسرع ومش
+# بياكل من حد الموديل)، والصور والـ PDF اللي طالع من سكانر بس هي اللي بتتبعت
+# للموديل كصور. وفيه حدود واضحة عشان الذاكرة على السيرفر تفضل خفيفة.
+MAX_FILE_MB = 10
+MAX_FILES = 3
+MAX_TOTAL_MB = 15
+MAX_PAGES = 50
+MAX_FILE_CHARS = 60000     # أقصى نص بنبعته من ملف واحد
+MAX_TOTAL_CHARS = 120000   # أقصى نص من كل الملفات مع بعض
+SCANNED_PDF_CHARS = 40     # أقل من كده نص لكل صفحة يبقى الـ PDF صور مش نص
+
+FILE_EXTS = ("pdf", "png", "jpg", "jpeg", "webp", "docx", "txt")
+VISION_EXTS = ("png", "jpg", "jpeg", "webp")
+FILE_MIME = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+FILE_LABEL = {
+    "pdf": "PDF", "docx": "Word", "txt": "ملف نصي",
+    "png": "صورة", "jpg": "صورة", "jpeg": "صورة", "webp": "صورة",
+}
+
+MSG_FILE_BIG = "الملف أكبر من ١٠ ميجا. اضغط الصور أو اعمل تصدير أصغر وابعته تاني."
+MSG_FILE_MANY = "٣ ملفات في الرسالة الواحدة كفاية، ابعت الباقي في رسالة تانية."
+MSG_FILE_TYPE = "النوع ده مش مدعوم. ابعت PDF، أو صورة (JPG/PNG)، أو Word (DOCX)، أو ملف نصي (TXT)."
+MSG_FILE_OLD_WORD = "ملف Word القديم (.doc) مش مدعوم. افتحه واعمله حفظ بصيغة DOCX أو PDF وابعته تاني."
+MSG_FILE_HEIC = "صور الآيفون بصيغة HEIC مش مدعومة. حوّلها JPG من إعدادات الكاميرا (Formats ← Most Compatible) وابعتها تاني."
+MSG_FILE_PAGES = "الملف أطول من ٥٠ صفحة. ابعت الجزء اللي محتاجه (أول ٥٠ صفحة مثلًا) وأنا أقراه كله."
+MSG_FILE_LOCKED = "الملف محمي بكلمة سر. شيل الحماية أو اعمله تصدير من جديد وابعته تاني."
+MSG_FILE_BROKEN = "مش قادر أقرا الملف ده. جرّب تعمله تصدير تاني، أو ابعته صورة واضحة."
+MSG_FILE_EMPTY = "الملف فاضي أو مفيهوش كلام أقدر أقراه. ابعته تاني أو ابعته صورة واضحة."
+MSG_FILE_HEAVY = "الملف كبير على التحليل دلوقتي. ابعت جزء أصغر منه أو صورة أوضح وأنا أكمّل معاك."
+MSG_FILE_BUSY = "التحليل واخد وقت أطول من المعتاد. استنى شوية وجرّب تاني، ولو الملف كبير ابعت جزء أصغر."
+DEFAULT_FILE_QUESTION = "اقرا الملف ده وقولّي أهم اللي فيه."
+
+
+class FileProblem(Exception):
+    """مشكلة في الملف، ومعاها رسالة تتقال للطالب زي ما هي."""
+
+
+def file_ext(name):
+    name = str(name or "")
+    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+
+def file_size(size):
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} ميجا"
+    return f"{max(1, round(size / 1024))} كيلو"
+
+
+def plain_text(data):
+    """نص الملف: UTF-8 الأول، وبعدين ترميز ويندوز العربي، وبعدين اللي نقدر عليه."""
+    for codec in ("utf-8-sig", "cp1256"):
+        try:
+            return data.decode(codec)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", "replace")
+
+
+def docx_text(data):
+    """نص ملف Word: بنقراه من جوه الملف نفسه من غير أي مكتبة زيادة."""
+    with zipfile.ZipFile(io.BytesIO(data)) as book:
+        xml = book.read("word/document.xml").decode("utf-8", "replace")
+    xml = re.sub(r"</w:p>", "\n", xml)
+    xml = re.sub(r"<w:tab[^>]*/>", "\t", xml)
+    xml = re.sub(r"<w:br[^>]*/>", "\n", xml)
+    return unescape(re.sub(r"<[^>]+>", "", xml))
+
+
+def pdf_text(data):
+    """(نص الملف, عدد الصفحات). بيرفع FileProblem لو الملف محمي أو مش مقروء."""
+    if PdfReader is None:  # pragma: no cover - المكتبة موجودة في requirements
+        raise FileProblem(MSG_FILE_BROKEN)
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            try:
+                unlocked = reader.decrypt("")
+            except Exception:
+                unlocked = 0
+            if not unlocked:
+                raise FileProblem(MSG_FILE_LOCKED)
+        pages = len(reader.pages)
+        if pages > MAX_PAGES:
+            return "", pages
+        text = "\n".join((page.extract_text() or "") for page in reader.pages)
+    except FileProblem:
+        raise
+    except Exception as error:
+        log_error("pdf_failed", error)
+        raise FileProblem(MSG_FILE_BROKEN) from error
+    return text, pages
+
+
+def read_upload(uploaded):
+    """بيحوّل ملف الطالب لحاجة نقدر نبعتلها للموديل.
+
+    بيرجّع (attachment, خطأ): واحد منهم بس بيكون فيه قيمة. النص بيتقرا عندنا،
+    والصور بس هي اللي بتتحفظ بايتاتها عشان تتبعت للموديل كصور.
+    """
+    name = str(getattr(uploaded, "name", "") or "ملف").strip()
+    ext = file_ext(name)
+    data = uploaded.getvalue() if hasattr(uploaded, "getvalue") else b""
+    if not data:
+        return None, MSG_FILE_EMPTY
+    if len(data) > MAX_FILE_MB * 1024 * 1024:
+        return None, MSG_FILE_BIG
+    if ext == "doc":
+        return None, MSG_FILE_OLD_WORD
+    if ext in ("heic", "heif"):
+        return None, MSG_FILE_HEIC
+    if ext not in FILE_EXTS:
+        return None, MSG_FILE_TYPE
+
+    item = {
+        "name": name, "ext": ext, "size": len(data), "pages": 1,
+        "mime": FILE_MIME.get(ext, ""), "text": "", "data": None, "scanned": False,
+    }
+    if ext in VISION_EXTS:
+        item["data"] = data
+        return item, None
+    if ext == "pdf":
+        try:
+            text, pages = pdf_text(data)
+        except FileProblem as problem:
+            return None, str(problem)
+        item["pages"] = pages
+        if pages > MAX_PAGES:
+            return None, MSG_FILE_PAGES
+        text = text.strip()
+        if len(text) < SCANNED_PDF_CHARS * max(1, pages):
+            # PDF صور (سكانر): بنبعته للموديل كصور، مش نص
+            item["scanned"] = True
+            item["data"] = data
+            return item, None
+        item["text"] = text[:MAX_FILE_CHARS]
+        return item, None
+
+    try:
+        text = docx_text(data) if ext == "docx" else plain_text(data)
+    except Exception as error:
+        log_error("file_read_failed", error)
+        return None, MSG_FILE_BROKEN
+    text = text.strip()
+    if not text:
+        return None, MSG_FILE_EMPTY
+    item["text"] = text[:MAX_FILE_CHARS]
+    return item, None
+
+
+def collect_files(uploaded, existing=()):
+    """بيضيف ملفات الرسالة على المرفقات، وبيرجّع (المرفقات, رسايل الخطأ)."""
+    files = list(existing or ())
+    errors = []
+    total = sum(len(item.get("data") or b"") for item in files)
+    for item in uploaded or ():
+        if not hasattr(item, "getvalue"):
+            continue  # ده ملف المستخدم شاله من الصندوق قبل الإرسال
+        if len(files) >= MAX_FILES:
+            if MSG_FILE_MANY not in errors:
+                errors.append(MSG_FILE_MANY)
+            break
+        attachment, error = read_upload(item)
+        if error:
+            if error not in errors:
+                errors.append(error)
+            continue
+        if any(old["name"] == attachment["name"] and old["size"] == attachment["size"]
+               for old in files):
+            continue
+        if total + len(attachment.get("data") or b"") > MAX_TOTAL_MB * 1024 * 1024:
+            if MSG_FILE_BIG not in errors:
+                errors.append(MSG_FILE_BIG)
+            continue
+        total += len(attachment.get("data") or b"")
+        files.append(attachment)
+    return files, errors
+
+
+def attachments_header(attachments):
+    """سطر بيقول للموديل إيه الملفات اللي معاه، قبل ما يشوفها."""
+    lines = []
+    for item in attachments:
+        if item.get("scanned"):
+            label = "PDF ممسوح (صور)"
+        else:
+            label = FILE_LABEL.get(item["ext"], item["ext"].upper())
+        extra = f" — {item['pages']} صفحة" if item.get("pages", 1) > 1 else ""
+        lines.append(f"- {item['name']} ({label}{extra})")
+    return "الملفات المرفقة مع الرسالة دي:\n" + "\n".join(lines)
+
+
+def attachment_parts(attachments):
+    """أجزاء الملفات اللي بتتبعت للموديل: نص جاهز، أو صورة هو بيقراها."""
+    parts = []
+    used = 0
+    for item in attachments:
+        if item.get("data"):
+            parts.append(types.Part.from_bytes(data=item["data"], mime_type=item["mime"]))
+            continue
+        text = item.get("text") or ""
+        if not text:
+            continue
+        if used + len(text) > MAX_TOTAL_CHARS:
+            text = text[:max(0, MAX_TOTAL_CHARS - used)] + "\n[اتقص باقي الملف]"
+        used += len(text)
+        parts.append(types.Part.from_text(text=f"[محتوى الملف: {item['name']}]\n{text}"))
+    return parts
 
 
 # ===== 4. التصفح: بنجيب النتايج والصفحات بنفسنا من غير أي محرك بحث جوجل =====
@@ -1206,36 +1503,15 @@ def search_wikipedia(query, limit=3):
     return []
 
 
-AR_TASHKEEL = re.compile(r"[\u064B-\u0652\u0670\u0640]")
-
-
-def normalize_ar(text):
-    """بنوحّد شكل الكلام العربي قبل المقارنة: من غير تشكيل، و"ال" مش بتفرق،
-    و(أ إ آ) كلهم ألف، و(ة/ه) و(ى/ي) واحد. من غير كده النتيجة الصح بتتشال
-    لأن "الذهب" مش بتساوي "ذهب" في المقارنة الحرفية."""
-    text = AR_TASHKEEL.sub("", (text or "").lower())
-    for source, target in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"),
-                           ("ة", "ه"), ("ؤ", "و"), ("ئ", "ي")):
-        text = text.replace(source, target)
-    words = []
-    for word in re.split(r"\W+", text):
-        if not word:
-            continue
-        if word.startswith("ال") and len(word) > 3:
-            word = word[2:]
-        words.append(word)
-    return words
-
-
 def relevant_results(results, query):
     """بنشيل النتايج اللي ملهاش علاقة بالسؤال خالص."""
-    words = [word for word in normalize_ar(query) if len(word) >= 3]
+    words = [word for word in re.split(r"\W+", query.lower()) if len(word) >= 3]
     if not words:
         return results
     need = min(2, len(words))   # لازم كلمتين على الأقل من السؤال يظهروا في النتيجة
     good = []
     for item in results:
-        haystack = " ".join(normalize_ar(item["title"] + " " + item["snippet"]))
+        haystack = (item["title"] + " " + item["snippet"]).lower()
         if sum(word in haystack for word in words) >= need:
             good.append(item)
     return good
@@ -1264,64 +1540,6 @@ def clean_query(question):
     return query
 
 
-AR_DATE_RE = re.compile(r"(\d{1,2})\s*(" + "|".join(MONTHS) + r")\s*(20\d{2})?")
-ISO_DATE_RE = re.compile(r"(20\d{2})-(\d{1,2})-(\d{1,2})")
-SHORT_DATE_RE = re.compile(r"(\d{1,2})[-/](\d{1,2})[-/](20\d{2})")
-
-
-def item_date(item):
-    """تاريخ نشر النتيجة لو مكتوب في العنوان أو المقتطف، وإلا None.
-
-    بنستخدمه عشان نفضّل نتيجة النهارده على مقال قديم، ونقول للموديل إن
-    الرقم اللي في المقال القديم مش بتاع النهارده.
-    """
-    text = (item.get("title") or "") + " " + (item.get("snippet") or "")
-    today = datetime.now(CAIRO).date()
-    match = ISO_DATE_RE.search(text)
-    if match:
-        year, month, day = (int(part) for part in match.groups())
-    else:
-        match = SHORT_DATE_RE.search(text)
-        if match:
-            day, month, year = (int(part) for part in match.groups())
-        else:
-            match = AR_DATE_RE.search(text)
-            if not match:
-                return None
-            day, month_name, year = match.groups()
-            day, month = int(day), MONTHS.index(month_name) + 1
-            year = int(year) if year else today.year
-    try:
-        found = datetime(year, month, day).date()
-    except ValueError:
-        return None
-    if found.year < 2000 or found > today:
-        return None
-    return found
-
-
-def item_age(item, today=None):
-    """النتيجة عمرها كام يوم، أو None لو تاريخها مش معروف."""
-    date = item_date(item)
-    if not date:
-        return None
-    return ((today or datetime.now(CAIRO).date()) - date).days
-
-
-def recency_bonus(item, today):
-    """بونص للنتيجة الحديثة، وعقوبة للقديمة، عشان الترتيب يفضّل النهارده."""
-    age = item_age(item, today)
-    if age is None:
-        return 0
-    if age <= 0:
-        return 3
-    if age <= 2:
-        return 1.5
-    if age <= 7:
-        return 0
-    return -2
-
-
 def url_key(url):
     """مفتاح بيخلي نفس الصفحة بلينكات مختلفة شوية تتحسب مرة واحدة."""
     parts = urllib.parse.urlsplit(url.strip())
@@ -1348,16 +1566,7 @@ def merge_results(groups, limit=SEARCH_RESULTS, fresh=False):
             if item and url_key(item["url"]) not in seen:
                 seen.add(url_key(item["url"]))
                 merged.append((rank_in_group, item))
-    today = datetime.now(CAIRO).date()
-    if fresh:
-        # فيه نتايج من يومين لتحت؟ يبقى المقالات القديمة مش هنبعتاها للموديل
-        # عشان ميقولش رقم قديم على إنه بتاع النهارده.
-        if any(item_age(item, today) is not None and item_age(item, today) <= 2
-               for _, item in merged):
-            merged = [(rank, item) for rank, item in merged
-                      if item_age(item, today) is None or item_age(item, today) <= 7]
-    merged.sort(key=lambda pair: (pair[0] - authority(pair[1]["url"], fresh) * 1.5
-                                  - recency_bonus(pair[1], today)))
+    merged.sort(key=lambda pair: (pair[0] - authority(pair[1]["url"], fresh) * 1.5))
     per_host, final = {}, []
     for _, item in merged:
         host = (urllib.parse.urlsplit(item["url"]).hostname or "").lower()
@@ -1562,256 +1771,15 @@ def question_with_results(question, found):
 
 
 def format_results(results):
-    """بنرتّب نتايج البحث في نص مفهوم للموديل، ومعاها تاريخ النشر."""
+    """بنرتّب نتايج البحث في نص مفهوم للموديل."""
     lines = []
-    today = datetime.now(CAIRO).date()
     for number, item in enumerate(results, start=1):
         head = f'{number}. {item["title"]}'
-        # لينكات الأخبار اللي مش صفحات مش بنبعتاها، المصدر مذكور في المقتطف
+        # لينكات الأخبار اللي مش صفحات مش بنبعتها، المصدر مذكور في المقتطف
         if not item.get("snippet_only"):
             head += "\n" + item["url"]
-        date = item_date(item)
-        if date and date < today:
-            # تاريخ قديم بيظهر جنب النتيجة، فالموديل ميقولش الرقم ده على إنه النهارده
-            head += f" (منشور {date.day} {MONTHS[date.month - 1]})"
         lines.append(head + "\n" + item["snippet"])
     return "\n\n".join(lines)
-
-
-# ===== 4.5 الأرقام الحية: أسعار وعملات وطقس من مصادر بيانات مباشرة =====
-# أسئلة زي "سعر الذهب النهارده" أو "الطقس في القاهرة" كانت بتتعامل زي أي سؤال
-# بحث: بندوّر في الأخبار ونقرا الصفحات. لكن الصفحة اللي بتطلع بتكون أحيانًا
-# قديمة أو من غير الرقم نفسه، فالموديل كان بيقول إنه مش قادر يتأكد، وكمان
-# الاستنى كان ٨ ثواني. المصادر دي بترجّع الرقم بنفسه في أقل من ثانية، فالإجابة
-# بتطلع دقيقة وبسرعة ومن غير أي استهلاك لحد جوجل.
-LIVE_API_TIMEOUT = 4
-GOLD_API = "https://api.gold-api.com/price/"
-FX_API = "https://open.er-api.com/v6/latest/USD"
-CRYPTO_API = ("https://api.coingecko.com/api/v3/simple/price"
-              "?ids=bitcoin,ethereum&vs_currencies=usd")
-WEATHER_API = "https://api.open-meteo.com/v1/forecast"
-OUNCE_GRAMS = 31.1034768
-
-# المدن اللي بنعرف إحداثياتها، عشان سؤال الطقس يبقى دقيق من غير بحث
-CITY_COORDS = {
-    "القاهرة": (30.0444, 31.2357), "القاهره": (30.0444, 31.2357),
-    "الجيزة": (30.0131, 31.2089), "الجيزه": (30.0131, 31.2089),
-    "الإسكندرية": (31.2001, 29.9187), "الاسكندرية": (31.2001, 29.9187),
-    "اسكندرية": (31.2001, 29.9187), "المنصورة": (31.0409, 31.3785),
-    "طنطا": (30.7865, 31.0004), "المنيا": (28.1099, 30.7503),
-    "أسيوط": (27.1809, 31.1837), "اسيوط": (27.1809, 31.1837),
-    "أسوان": (24.0889, 32.8998), "اسوان": (24.0889, 32.8998),
-    "الأقصر": (25.6872, 32.6396), "الاقصر": (25.6872, 32.6396),
-    "بورسعيد": (31.2653, 32.3019), "السويس": (29.9668, 32.5498),
-    "الإسماعيلية": (30.5965, 32.2715), "دمياط": (31.4165, 31.8133),
-    "شرم الشيخ": (27.9158, 34.3300), "الغردقة": (27.2579, 33.8116),
-    "مرسى مطروح": (31.3543, 27.2373),
-}
-WEATHER_TEXT = {
-    0: "سما صافية", 1: "صافي غالبًا", 2: "غيوم متفرقة", 3: "غيوم", 45: "شبورة",
-    48: "شبورة متجمدة", 51: "رذاذ خفيف", 53: "رذاذ", 55: "رذاذ كثيف",
-    61: "مطر خفيف", 63: "مطر", 65: "مطر غزير", 66: "مطر متجمد", 67: "مطر متجمد غزير",
-    71: "تلج خفيف", 73: "تلج", 75: "تلج كثيف", 77: "حبيبات تلج",
-    80: "زخات مطر خفيفة", 81: "زخات مطر", 82: "زخات مطر غزيرة",
-    85: "زخات تلج", 86: "زخات تلج كثيفة", 95: "رعد وبرق",
-    96: "رعد وبرق مع تلج", 99: "رعد وبرق شديد",
-}
-
-# كلمات كل نوع: بنعرف منها إيه الأرقام اللي السؤال عايزها
-LIVE_KIND_WORDS = {
-    "gold": ("ذهب", "الدهب", "دهب", "gold", "فضة", "فضه", "silver", "أونصة", "اونصة", "ounce"),
-    "fx": ("دولار", "يورو", "ريال", "درهم", "دينار", "استرليني", "عملة", "عملات",
-           "صرف", "dollar", "euro", "usd", "eur", "ريال سعودي"),
-    "crypto": ("بيتكوين", "بتكوين", "ايثيريوم", "إيثيريوم", "bitcoin", "btc",
-               "ethereum", "eth", "crypto", "عملة رقمية", "عملات رقمية"),
-    "weather": ("طقس", "الجو", "حرارة", "درجة الحرارة", "مطر", "weather", "temperature"),
-    "time": ("الساعة كام", "الساعه كام", "كام الساعة", "كام الساعه", "الوقت دلوقتي",
-             "تاريخ النهارده", "تاريخ اليوم", "what time", "today's date"),
-}
-# سؤال شرح مش سؤال رقم: لو فيه واحدة من دي بنسيبها للبحث والموديل
-LIVE_EXPLAIN_WORDS = (
-    "ليه", "إزاي", "ازاي", "اشرح", "اشرحي", "يعني إيه", "يعني ايه", "الفرق بين",
-    "قصة", "معلومات عن", "تاريخ الذهب", "why", "how to", "explain",
-)
-LIVE_PRICE_CUES = (
-    "سعر", "أسعار", "اسعار", "بكام", "كام", "النهارده", "النهاردة", "دلوقتي",
-    "الآن", "الان", "حالا", "price", "rate", "cost",
-)
-CURRENCY_LABELS = {
-    "EGP": "الدولار", "EUR": "اليورو", "SAR": "الريال السعودي",
-    "AED": "الدرهم الإماراتي", "GBP": "الجنيه الاسترليني",
-    "KWD": "الدينار الكويتي", "QAR": "الريال القطري", "JOD": "الدينار الأردني",
-}
-
-
-def http_json(url, timeout=LIVE_API_TIMEOUT):
-    """بنجيب JSON من مصدر بيانات. أي عطل بيرجّع None بدل ما يوقف الرد."""
-    try:
-        status, raw, charset = http_get(url, timeout=timeout)
-        if status != 200 or not raw:
-            return None
-        return json.loads(raw.decode(charset or "utf-8", "replace"))
-    except Exception as error:
-        log_error("live_source_failed", error)
-        return None
-
-
-def fmt_num(value, digits=0):
-    """رقم مقروء: 3,657.75 بدل 3657.7500001."""
-    return f"{value:,.{digits}f}"
-
-
-def live_kinds(question):
-    """بيرجّع أنواع الأرقام اللي السؤال عايزها، أو مجموعة فاضية لو مش سؤال رقم."""
-    text = (question or "").lower()
-    if not text.strip():
-        return set()
-    if any(word in text for word in LIVE_EXPLAIN_WORDS):
-        return set()
-    # سؤال عن سنة قديمة مش سؤال عن النهارده
-    year = str(datetime.now(CAIRO).year)
-    for match in re.finditer(r"\b(19\d{2}|20\d{2})\b", text):
-        if match.group(1) != year:
-            return set()
-    kinds = {kind for kind, words in LIVE_KIND_WORDS.items()
-             if any(word in text for word in words)}
-    if not kinds:
-        return set()
-    if "time" in kinds:
-        return {"time"}
-    if "weather" in kinds or any(word in text for word in LIVE_PRICE_CUES):
-        return kinds
-    return set()
-
-
-def pick_city(question):
-    """بيختار المدينة من السؤال، والقاهرة لو مفيش مدينة معروفة."""
-    text = question or ""
-    for name in sorted(CITY_COORDS, key=len, reverse=True):
-        if name in text:
-            return name, CITY_COORDS[name]
-    return "القاهرة", CITY_COORDS["القاهرة"]
-
-
-def gold_quote():
-    data = http_json(GOLD_API + "XAU")
-    if not data or not data.get("price"):
-        return None
-    return {"usd_oz": float(data["price"]), "updated": str(data.get("updatedAt") or "")}
-
-
-def silver_quote():
-    data = http_json(GOLD_API + "XAG")
-    if not data or not data.get("price"):
-        return None
-    return float(data["price"])
-
-
-def fx_rates():
-    data = http_json(FX_API)
-    if not data or data.get("result") != "success":
-        return None
-    return data.get("rates") or None
-
-
-def crypto_quote():
-    return http_json(CRYPTO_API)
-
-
-def weather_quote(question):
-    city, (lat, lon) = pick_city(question)
-    url = (f"{WEATHER_API}?latitude={lat}&longitude={lon}"
-           "&current=temperature_2m,weather_code,wind_speed_10m"
-           "&daily=temperature_2m_max,temperature_2m_min"
-           "&timezone=Africa%2FCairo&forecast_days=1")
-    data = http_json(url)
-    if not data or not data.get("current"):
-        return None
-    return {"city": city, "current": data["current"], "daily": data.get("daily") or {}}
-
-
-def live_numbers_answer(question):
-    """إجابة فورية من مصادر بيانات مباشرة، أو None لو السؤال مش من النوع ده."""
-    kinds = live_kinds(question)
-    if not kinds:
-        return None
-    if kinds == {"time"}:
-        now = datetime.now(CAIRO)
-        return (f"الساعة دلوقتي {format_reply_time(now, include_year=True)} بتوقيت القاهرة.",
-                ())
-    data = {}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        jobs = {}
-        wants_silver = any(word in question.lower() for word in ("فضة", "فضه", "silver"))
-        if "gold" in kinds:
-            jobs["gold"] = pool.submit(gold_quote)
-            if wants_silver:
-                jobs["silver"] = pool.submit(silver_quote)
-        if "fx" in kinds or "gold" in kinds:
-            jobs["fx"] = pool.submit(fx_rates)
-        if "crypto" in kinds:
-            jobs["crypto"] = pool.submit(crypto_quote)
-        if "weather" in kinds:
-            jobs["weather"] = pool.submit(weather_quote, question)
-        for name, job in jobs.items():
-            try:
-                data[name] = job.result()
-            except Exception as error:
-                log_error("live_source_failed", error)
-                data[name] = None
-    lines, sources = [], []
-    gold, fx = data.get("gold"), data.get("fx") or {}
-    egp = fx.get("EGP")
-    if gold:
-        lines.append(f"• الذهب عالميًا: الأونصة {fmt_num(gold['usd_oz'], 2)} دولار.")
-        if egp:
-            gram24 = gold["usd_oz"] / OUNCE_GRAMS * egp
-            lines.append(f"• بالجنيه: الجرام عيار 24 حوالي {fmt_num(gram24)} جنيه، "
-                         f"وعيار 21 حوالي {fmt_num(gram24 * 0.875)} جنيه.")
-            lines.append(f"• الأرقام بالجنيه محسوبة من سعر الأونصة العالمي وسعر الدولار "
-                         f"({fmt_num(egp, 2)})، من غير مصنعية ولا هامش الصاغة، "
-                         "فسعر السوق المحلي بيزيد شوية.")
-        sources.append(("سعر الذهب والفضة العالمي (Gold API)", "https://gold-api.com"))
-    silver = data.get("silver")
-    if silver:
-        lines.append(f"• الفضة عالميًا: الأونصة {fmt_num(silver, 2)} دولار.")
-    if fx and "fx" in kinds:
-        if egp:
-            lines.append(f"• الدولار: {fmt_num(egp, 2)} جنيه (سعر مرجعي، البنوك بتفرق حاجات بسيطة).")
-            wanted = [code for code in ("EUR", "SAR", "AED", "GBP", "KWD", "QAR", "JOD")
-                      if code in fx and CURRENCY_LABELS[code].split()[0] in question]
-            for code in wanted:
-                lines.append(f"• {CURRENCY_LABELS[code]}: {fmt_num(egp / fx[code], 2)} جنيه.")
-            sources.append(("أسعار العملات (ExchangeRate-API)", "https://www.exchangerate-api.com"))
-    crypto = data.get("crypto") or {}
-    if crypto.get("bitcoin") or crypto.get("ethereum"):
-        text = question.lower()
-        generic = any(word in text for word in ("عملة رقمية", "عملات رقمية", "crypto", "كوين"))
-        if crypto.get("bitcoin") and (generic or "بيتكوين" in text or "بتكوين" in text
-                                      or "btc" in text or "bitcoin" in text):
-            lines.append(f"• البيتكوين: {fmt_num(crypto['bitcoin']['usd'])} دولار.")
-        if crypto.get("ethereum") and (generic or "ايثيريوم" in text or "إيثيريوم" in text
-                                       or "eth" in text or "ethereum" in text):
-            lines.append(f"• الإيثيريوم: {fmt_num(crypto['ethereum']['usd'], 2)} دولار.")
-        sources.append(("أسعار العملات الرقمية (CoinGecko)", "https://www.coingecko.com"))
-    weather = data.get("weather")
-    if weather:
-        current, daily = weather["current"], weather["daily"]
-        temp = current.get("temperature_2m")
-        desc = WEATHER_TEXT.get(int(current.get("weather_code") or 0), "")
-        line = f"• الطقس في {weather['city']} دلوقتي: {fmt_num(temp, 1)}°"
-        lines.append(line + (f"، {desc}." if desc else "."))
-        high = (daily.get("temperature_2m_max") or [None])[0]
-        low = (daily.get("temperature_2m_min") or [None])[0]
-        if high is not None and low is not None:
-            lines.append(f"• النهاردة: من {fmt_num(low)}° لـ {fmt_num(high)}°.")
-        sources.append(("حالة الجو (Open-Meteo)", "https://open-meteo.com"))
-    if not lines:
-        return None
-    stamp = format_reply_time(datetime.now(CAIRO))
-    head = f"دي الأرقام دلوقتي (آخر تحديث {stamp} بتوقيت القاهرة):\n\n"
-    tail = "\n\nلو عايز تفاصيل أكتر عن أي رقم، قولي وأنا أكمّل معاك."
-    return head + "\n".join(lines) + tail, tuple(sources)
 
 
 # ===== نداء الموديل: من غير أدوات خالص =====
@@ -1866,7 +1834,7 @@ def visible_stream(pieces):
         yield held
 
 
-def stream_round(client, contents, config):
+def stream_round(client, contents, config, fallback=True):
     """بينادي الموديل ستريمنج وبيبعت حتت الرد أول بأول.
 
     لو الحد المؤقت اتملى أو جوجل كانت مشغولة، بيستنى ويجرّب تاني قبل ما يستسلم.
@@ -1890,7 +1858,7 @@ def stream_round(client, contents, config):
             return
         except Exception as error:
             if is_daily_quota_error(error):
-                if showed:
+                if showed or not fallback:
                     raise DailyQuotaExceeded(str(error)) from error
                 # الحد اليومي خلص: بنكمّل على Groq بدل ما السؤال ينتهي بالرسالة الهادية
                 yield from groq_fallback(error, contents, config)
@@ -1899,7 +1867,7 @@ def stream_round(client, contents, config):
             if (showed or not delays
                     or not (is_quota_error(error) or is_transient_error(error))):
                 log_model_error("model_failed", error)
-                if not showed and is_quota_error(error):
+                if not showed and is_quota_error(error) and fallback:
                     # الحد فضل متملي بعد المحاولات: نفس الحل، نجاوب من Groq
                     yield from groq_fallback(error, contents, config)
                     return
@@ -2025,9 +1993,7 @@ def save_chat(question, answer):
 # عشان السؤال المتكرر يطلع على طول ومن غير أي نداء للموديل.
 # الكاش واحد لكل الزوار على نفس السيرفر (مش لكل جلسة)، فاللجنة لو سألت نفس
 # الأسئلة القليلة كل واحد ياخد الرد المحفوظ على طول من غير ما يستهلك أي طلب.
-CACHE_TTL_SECONDS = 12 * 60 * 60   # الردود العادية بتفضل ١٢ ساعة
-# سؤال عن رقم حي (سعر/طقس/نتيجة) إجابته بتقدم بسرعة، فالكاش بتاعه ١٠ دقايق بس
-LIVE_CACHE_TTL = 10 * 60
+CACHE_TTL_SECONDS = 48 * 60 * 60
 CACHE_MAX_ENTRIES = 300
 
 
@@ -2065,7 +2031,7 @@ def cache_get(question, history):
         return dict(entry)
 
 
-def cache_put(question, history, reply, ttl=CACHE_TTL_SECONDS):
+def cache_put(question, history, reply):
     cache = reply_cache()
     store = cache["entries"]
     with cache["lock"]:
@@ -2077,7 +2043,7 @@ def cache_put(question, history, reply, ttl=CACHE_TTL_SECONDS):
             "sources": reply.get("sources") or (),
             "without_search": bool(reply.get("without_search")),
             "generated_at": reply["generated_at"],
-            "expires_at": time.time() + ttl,
+            "expires_at": time.time() + CACHE_TTL_SECONDS,
         }
 
 
@@ -2099,6 +2065,14 @@ def fallback_answer(client, contents, question, error, result):
     """آخر محاولة قبل رسالة العطل: من غير تصفح، أو من نتايج بحث جاهزة."""
     if is_daily_quota_error(error):
         raise DailyQuotaExceeded(str(error)) from error
+    if result.get("files"):
+        # مع ملف مرفق مفيش فايدة رد من غير ما الموديل يشوف الملف،
+        # فبنقول للطالب حاجة مفيدة بدل ما نخمّن من غير الملف
+        if is_bad_request(error):
+            raise FileProblem(MSG_FILE_HEAVY) from error
+        if is_quota_error(error) or is_transient_error(error):
+            raise FileProblem(MSG_FILE_BUSY) from error
+        raise error
     if is_quota_error(error) or is_transient_error(error):
         # الحد المؤقت أو جوجل مشغولة: بنجاوب من غير تصفح بدل ما نقول مش قادر
         return knowledge_answer(client, contents, result)
@@ -2117,23 +2091,52 @@ def fallback_answer(client, contents, question, error, result):
     raise error
 
 
-def ask_rifai(question, history, result):
+def files_instruction():
+    """تعليمات بتتضاف لما يكون مع الرسالة ملف."""
+    return (
+        "\n- الرسالة دي معاها ملف من الطالب. اقراه كله الأول، وجاوب من محتواه: "
+        "لخّص، حل، صحّح، رتّب، ترجم، أو عدّل زي ما هو طلب بالظبط. "
+        "متخترعش حاجة مش في الملف، ولو جزء منه مش واضح قول كده. "
+        "ولو الملف صورة وفيها كلام مش مقروء، قول إنك مش شايفه بوضوح بدل ما تخمّن. "
+        "متدوّرش في النت إلا لو الطالب طلب حاجة خارجية صريحة."
+    )
+
+
+def answer_from_files(client, contents):
+    """رد من الملف اللي الطالب بعته، من غير بحث على النت."""
+    text = ""
+    for piece in visible_stream(stream_round(client, contents, browse_config(files_instruction()),
+                                             fallback=False)):
+        text += piece
+        yield piece
+    if not text.strip():
+        raise ValueError("no answer from the file")
+
+
+def ask_rifai(question, history, result, attachments=()):
     """بيبعت رد رفاعي للصفحة حتة حتة أول بأول، وبيسيب باقي التفاصيل في result.
 
     result بيوصل فيه في الآخر: الرد كامل، والمصادر، وملاحظة "من غير بحث"، ووقت الرد.
+    لو مع الرسالة ملفات، الموديل بيشوفها مع السؤال وبيجاوب منها من غير بحث على النت.
     """
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     contents = [
         types.Content(role=role, parts=[types.Part.from_text(text=text)])
         for role, text in history
     ]
-    contents.append(
-        types.Content(role="user", parts=[types.Part.from_text(text=question)])
-    )
+    parts = []
+    if attachments:
+        result["files"] = tuple(item["name"] for item in attachments)
+        parts.append(types.Part.from_text(text=attachments_header(attachments)))
+        parts.extend(attachment_parts(attachments))
+    parts.append(types.Part.from_text(text=question))
+    contents.append(types.Content(role="user", parts=parts))
 
     pieces = []
     try:
-        for piece in browse_answer(client, contents, question, result):
+        stream = (answer_from_files(client, contents) if attachments
+                  else browse_answer(client, contents, question, result))
+        for piece in stream:
             pieces.append(piece)
             yield piece
     except Exception as error:
@@ -2150,6 +2153,9 @@ def ask_rifai(question, history, result):
         # الموديل مرجّعش كلام خالص: محاولة أخيرة من معرفته قبل الرسالة الهادية
         log_error("no_answer", ValueError("empty answer" if not answer
                                           else "model asked for a live check"))
+        if attachments:
+            # مع ملف مفيش محاولة تانية من غير الملف
+            raise FileProblem(MSG_FILE_BROKEN)
         text = knowledge_answer(client, contents, result)
         pieces.append(text)
         yield text
@@ -2157,7 +2163,8 @@ def ask_rifai(question, history, result):
     result.update(
         answer=answer,
         sources=tuple((title, url) for url, title in result["sources"].items()),
-        without_search=(not result["browsed"] and result["tried"]),
+        without_search=(False if attachments
+                        else (not result["browsed"] and result["tried"])),
         generated_at=datetime.now(CAIRO),
     )
 
@@ -2300,12 +2307,25 @@ def render_chat():
 
 
     # 8. دالة عرض رسالة واحدة
-    def show_message(msg):
+    def show_message(msg, index=None):
         avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
         with st.chat_message(msg["role"], avatar=avatar):
             # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
             st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
+            if msg.get("files"):
+                chips = "".join(
+                    f'<span class="bubble-file">📎 {escape(name)}</span>' for name in msg["files"]
+                )
+                st.markdown(f'<div class="bubble-files">{chips}</div>', unsafe_allow_html=True)
             st.markdown(msg["content"])
+            if msg.get("files") and msg["role"] == "assistant":
+                st.download_button(
+                    "⬇️ نزّل الرد كملف نصي",
+                    data=msg["content"].encode("utf-8"),
+                    file_name="رد-رفاعي.txt",
+                    mime="text/plain; charset=utf-8",
+                    key=f"download-{index}",
+                )
             if msg.get("without_search"):
                 st.caption(NOTE_NO_SEARCH)
             if msg.get("sources"):
@@ -2331,6 +2351,7 @@ def render_chat():
     with col_clear:
         if st.button("🗑️ مسح", help="بدء محادثة جديدة"):
             st.session_state.messages = []
+            st.session_state.attachments = []
             st.rerun()
 
     if len(st.session_state.messages) == 0:
@@ -2346,13 +2367,63 @@ def render_chat():
                 selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
 
     # 10. عرض الرسائل السابقة
-    for msg in st.session_state.messages:
-        show_message(msg)
+    for index, msg in enumerate(st.session_state.messages):
+        show_message(msg, index)
 
     st.markdown(f'<div class="chat-note" dir="rtl">{CHAT_NOTE}</div>', unsafe_allow_html=True)
 
-    # 11. استقبال رسالة المستخدم (من الشات أو من الأزرار)
-    user_input = st.chat_input("اكتب رسالتك لرفاعي هنا...") or selected_prompt
+    # 10.5 الملفات المرفقة: بتفضل مع المحادثة لحد ما الطالب يشيلها
+    if "attachments" not in st.session_state:
+        st.session_state.attachments = []
+    if st.session_state.attachments:
+        with st.container(key="attach-row"):
+            for index, item in enumerate(st.session_state.attachments):
+                col_name, col_drop = st.columns([6, 1], vertical_alignment="center")
+                with col_name:
+                    st.markdown(
+                        '<div class="attach-chip">'
+                        f'<span class="attach-name">📎 {escape(item["name"])}</span>'
+                        f'<span class="attach-size">{file_size(item["size"])}</span>'
+                        '</div>',
+                        unsafe_allow_html=True,
+                    )
+                with col_drop:
+                    if st.button("✕", key=f"drop-file-{index}", help="شيل الملف من الرسالة"):
+                        st.session_state.attachments = (
+                            st.session_state.attachments[:index]
+                            + st.session_state.attachments[index + 1:]
+                        )
+                        st.rerun()
+
+    # 11. استقبال رسالة المستخدم (من الشات أو من الأزرار) ومعاها ملفات لو فيه
+    prompt = st.chat_input(
+        "اكتب رسالتك لرفاعي هنا...",
+        accept_file="multiple",
+        file_type=list(FILE_EXTS),
+        max_upload_size=MAX_FILE_MB,
+    )
+    user_input = ""
+    uploaded = []
+    if isinstance(prompt, str):
+        user_input = prompt.strip()
+    elif prompt is not None:
+        user_input = (getattr(prompt, "text", "") or "").strip()
+        uploaded = list(getattr(prompt, "files", None) or [])
+    user_input = user_input or selected_prompt or ""
+
+    if uploaded:
+        files, errors = collect_files(uploaded, st.session_state.attachments)
+        st.session_state.attachments = files
+        for error in errors:
+            st.markdown(
+                f'<div class="file-error">⚠️ {escape(error)}</div>',
+                unsafe_allow_html=True,
+            )
+
+    attachments = list(st.session_state.attachments)
+    # ملف من غير سؤال: بنسأله هو عن أهم اللي فيه بدل ما الرسالة تروح فاضية
+    if prompt is not None and not user_input and attachments:
+        user_input = DEFAULT_FILE_QUESTION
 
     if user_input:
         # نسجّل المحادثة القديمة الأول (من غير السؤال الجديد) عشان الكاش يشتغل صح
@@ -2362,15 +2433,16 @@ def render_chat():
         )
 
         # نضيف رسالة المستخدم ونعرضها
-        st.session_state.messages.append({"role": "user", "content": user_input})
-        show_message({"role": "user", "content": user_input})
+        message = {"role": "user", "content": user_input}
+        if attachments:
+            message["files"] = tuple(item["name"] for item in attachments)
+        st.session_state.messages.append(message)
+        show_message(message, len(st.session_state.messages) - 1)
 
         # الرد: من الكاش لو السؤال مكرر، وإلا بنجيبه وبيظهر على الشاشة حتة حتة
+        # (الكاش للنص بس: نفس السؤال مع ملف مختلف مش نفس السؤال)
         reply = {"role": "assistant", "from_cache": False}
-        saved = cache_get(user_input, history)
-        # سؤال عن رقم حي (سعر/طقس/ساعة): بنجيبه من مصدر البيانات على طول، من غير
-        # بحث ولا نداء للموديل، فالإجابة بتطلع في ثانية تقريبًا.
-        live = None if saved else live_numbers_answer(user_input)
+        saved = None if attachments else cache_get(user_input, history)
         if saved:
             reply.update(
                 content=saved["answer"],
@@ -2379,27 +2451,16 @@ def render_chat():
                 generated_at=saved["generated_at"],
                 from_cache=True,
             )
-            show_message(reply)
-        elif live:
-            reply.update(
-                content=live[0],
-                sources=live[1],
-                without_search=False,
-                generated_at=datetime.now(CAIRO),
-            )
-            show_message(reply)
-            try:
-                cache_put(user_input, history, reply, ttl=LIVE_CACHE_TTL)
-            except Exception as error:
-                # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
-                log_error("cache_failed", error)
+            show_message(reply, len(st.session_state.messages))
         else:
             result = {"sources": {}, "browsed": False, "tried": False}
             with st.chat_message("assistant", avatar="✨"):
                 st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
                 try:
-                    with st.spinner("رفاعي بيدور في المواقع ويقرا..."):
-                        st.write_stream(ask_rifai(user_input, history, result))
+                    spinner = ("رفاعي بيقرا الملف..." if attachments
+                               else "رفاعي بيدور في المواقع ويقرا...")
+                    with st.spinner(spinner):
+                        st.write_stream(ask_rifai(user_input, history, result, attachments))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
                     if result["sources"]:
@@ -2412,11 +2473,25 @@ def render_chat():
                         without_search=result["without_search"],
                         generated_at=result["generated_at"],
                     )
-                    try:
-                        cache_put(user_input, history, reply)
-                    except Exception as error:
-                        # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
-                        log_error("cache_failed", error)
+                    if result.get("files"):
+                        reply["files"] = result["files"]
+                        st.download_button(
+                            "⬇️ نزّل الرد كملف نصي",
+                            data=reply["content"].encode("utf-8"),
+                            file_name="رد-رفاعي.txt",
+                            mime="text/plain; charset=utf-8",
+                            key="download-live",
+                        )
+                    if not attachments:
+                        try:
+                            cache_put(user_input, history, reply)
+                        except Exception as error:
+                            # الكاش مش جزء من الرد: لو وقع منخليش الرد يفشل
+                            log_error("cache_failed", error)
+                except FileProblem as problem:
+                    # مشكلة في الملف نفسه: بنقولها للطالب بجملة مفهومة
+                    reply["content"] = str(problem)
+                    st.markdown(str(problem))
                 except DailyQuotaExceeded:
                     # الحد اليومي خلص: بنقول الحقيقة في جملة واحدة بدل الرسالة العامة
                     reply["content"] = MSG_DAILY_QUOTA
@@ -2430,12 +2505,62 @@ def render_chat():
         save_chat(user_input, reply["content"])
 
 
-# 12. اختيار الشاشة: الترحيب ← الأهداف ← الشات
+
+# ===== وضع الصيانة: بيقفل التطبيق للناس وهو بيظبط فيه =====
+# فلاج واحد بس: MAINTENANCE = False بيفتح التطبيق للكل تاني.
+# ولينك سري فيه PREVIEW_TOKEN بيدخّل صاحب المشروع يشوف التطبيق من غير ما يفتحه للناس.
+MAINTENANCE = True
+PREVIEW_PARAM = "preview"
+PREVIEW_TOKEN = "7852174509c7cb07"
+
+MAINT_HTML = """
+<div class="welcome">
+  <div class="maint">
+    <div class="w-chip"><span class="w-dot"></span>صيانة مؤقتة</div>
+    <div class="w-orb">%s</div>
+    <div class="w-mark">رفاعي</div>
+    <div class="maint-title">رفاعي مش متاح دلوقتي</div>
+    <div class="maint-sub">إياد بيظبط فيه شوية حاجات،</div>
+    <div class="maint-time">جرّب تاني بعد الساعة ٨ بالليل إن شاء الله.</div>
+  </div>
+</div>
+""" % SPARKLE_SVG
+
+
+def token_matches(value):
+    """مقارنة اللينك السري من غير ما نسيب مجال للتخمين."""
+    return bool(value) and hmac.compare_digest(str(value), PREVIEW_TOKEN)
+
+
+def preview_granted():
+    """هل اللي فاتح الصفحة معاه لينك المعاينة السري؟"""
+    if st.session_state.get("preview"):
+        return True
+    try:
+        token = st.query_params.get(PREVIEW_PARAM, "")
+    except Exception:
+        return False
+    if isinstance(token, (list, tuple)):
+        token = token[0] if token else ""
+    if token_matches(token):
+        st.session_state["preview"] = True
+        return True
+    return False
+
+
+def render_maintenance():
+    with st.container(key="welcome-col"):
+        st.markdown(MAINT_HTML, unsafe_allow_html=True)
+
+
+# 12. اختيار الشاشة: الصيانة، أو الترحيب ← الأهداف ← الشات
 # الشاشات بتظهر مرة واحدة في أول زيارة، وبعد كده الشات على طول في نفس الزيارة.
 if VIEW_KEY not in st.session_state:
     st.session_state[VIEW_KEY] = VIEW_INTRO
 
-if st.session_state[VIEW_KEY] == VIEW_CHAT:
+if MAINTENANCE and not preview_granted():
+    render_maintenance()
+elif st.session_state[VIEW_KEY] == VIEW_CHAT:
     render_chat()
 elif st.session_state[VIEW_KEY] == VIEW_GOALS:
     render_goals()

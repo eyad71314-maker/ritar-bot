@@ -253,6 +253,8 @@ def app_at(default_timeout=15):
     بتختبر الشات زي ما هو.
     """
     at = AppTest.from_file(APP, default_timeout=default_timeout)
+    # الاختبارات دي بتختبر التطبيق نفسه، فبنعدّي شاشة الصيانة زي لينك المعاينة
+    at.session_state["preview"] = True
     at.session_state["view"] = "chat"
     return at
 
@@ -997,8 +999,10 @@ def test_unrelated_search_results_are_thrown_away():
 
 
 def test_no_new_dependencies():
+    # streamlit وgoogle-genai للتطبيق، وpypdf بتقرا نص PDF عندنا بدل ما نبعته
+    # كله للموديل (بياكل من حد الاستخدام المجاني). مفيش أي مكتبة تانية.
     lines = [line.strip() for line in open("requirements.txt", encoding="utf-8") if line.strip()]
-    assert lines == ["streamlit", "google-genai"]
+    assert lines == ["streamlit>=1.42", "google-genai", "pypdf"]
 
 
 # ===== حفظ المحادثات =====
@@ -1438,6 +1442,7 @@ def first_visit(**secrets):
     st.cache_resource.clear()
     at = AppTest.from_file(APP, default_timeout=15)
     at.secrets["GEMINI_API_KEY"] = "test-key"
+    at.session_state["preview"] = True
     for name, value in secrets.items():
         at.secrets[name] = value
     return at.run()
@@ -1522,151 +1527,308 @@ def test_chat_still_answers_after_the_screens():
     assert at.chat_message[-1].markdown[-1].value == "أهلاً يا صاحبي، أنا رفاعي."
 
 
-# ===== الأرقام الحية: أسعار وعملات وطقس من مصادر مباشرة =====
-import datetime as dt
+# ===== الملفات اللي الطالب بيبعتها =====
+# التطبيق بيقرا الملفات عندنا (نص PDF وWord والتكست)، والصور والـ PDF الممسوح
+# بس هي اللي بتتبعت للموديل كصور. الاختبارات دي بتتأكد من الحدود والرسايل
+# اللي بتظهر للطالب، وإن الملفات مش بتتبعت للموديل كبايتات على الفاضي.
+import io
+import zipfile
 
-GOLD_JSON = json.dumps({"symbol": "XAU", "price": 3657.75, "updatedAt": "2026-12-19T07:43:10Z"})
-SILVER_JSON = json.dumps({"symbol": "XAG", "price": 42.906502})
-FX_JSON = json.dumps({"result": "success", "rates": {"EGP": 54.0, "EUR": 0.9, "SAR": 3.75}})
-WEATHER_JSON = json.dumps({
-    "current": {"temperature_2m": 14.1, "weather_code": 0},
-    "daily": {"temperature_2m_max": [21.2], "temperature_2m_min": [9.4]},
-})
-CRYPTO_JSON = json.dumps({"bitcoin": {"usd": 47075}, "ethereum": {"usd": 1569.39}})
+FILE_ANSWER = "الملف بيتكلم عن الخلية وإنها وحدة بناء الكائن الحي."
 
 
-def live_web(**extra):
-    """شبكة فيها مصادر الأرقام الحية بس، ومن غير أي بحث."""
-    pages = {
-        "api.gold-api.com/price/XAU": (200, GOLD_JSON),
-        "api.gold-api.com/price/XAG": (200, SILVER_JSON),
-        "open.er-api.com": (200, FX_JSON),
-        "api.open-meteo.com": (200, WEATHER_JSON),
-        "api.coingecko.com": (200, CRYPTO_JSON),
+class FakeUpload:
+    """ملف مرفوع وهمي، بنفس اللي st.chat_input بيرجعه."""
+
+    def __init__(self, name, data):
+        self.name = name
+        self.type = ""
+        self.size = len(data)
+        self._data = data
+
+    def getvalue(self):
+        return self._data
+
+
+def pdf_bytes(pages=1, text="Chapter one: the cell is the unit of life"):
+    """PDF حقيقي بسيط فيه نص، عشان نتأكد إننا بنقرا النص عندنا."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    font = writer._add_object(DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    }))
+    for _ in range(pages):
+        page = writer.add_blank_page(width=595, height=842)
+        page[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font}),
+        })
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 40 780 Td ({text}) Tj ET".encode("latin-1"))
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def docx_bytes(text="الفصل الأول: الخلية وحدة بناء الكائن الحي"):
+    """DOCX حقيقي بسيط: زيب فيه document.xml زي اللي Word بيعمله."""
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+    )
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as book:
+        book.writestr("word/document.xml", xml)
+    return out.getvalue()
+
+
+def attachment(name, data=None, text="", scanned=False):
+    ext = name.rsplit(".", 1)[-1].lower()
+    mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
+            "webp": "image/webp", "pdf": "application/pdf"}.get(ext, "")
+    return {
+        "name": name, "ext": ext,
+        "size": len(data if data is not None else text.encode()),
+        "pages": 1, "mime": mime, "text": text, "data": data, "scanned": scanned,
     }
-    pages.update(extra)
-    return fake_web(pages)
 
 
-def answer_of(at):
-    return at.chat_message[1].markdown[1].value
+def file_app(attachments, groq=None):
+    """تطبيق جاهز على الشات وفيه ملفات مرفقة، بمنوديل وهمي."""
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    at = app_at()
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    if groq:
+        at.secrets["GROQ_API_KEY"] = groq
+    at.session_state["attachments"] = list(attachments)
+    return at
 
 
-def test_gold_price_comes_from_the_live_price_without_search_or_the_model():
-    api, mock = fake_api()   # مفيش أي رد: أي نداء للموديل يوقّع الاختبار
-    with mock, live_web():
-        at = start("سعر الذهب النهارده")
-
-    check_no_error(at)
-    assert api.call_count == 0
-    answer = answer_of(at)
-    assert "3,657.75" in answer
-    gram = 3657.75 / 31.1034768 * 54.0
-    assert f"{gram:,.0f}" in answer
-    assert f"{gram * 0.875:,.0f}" in answer
-    assert "بتوقيت القاهرة" in answer
-    assert "gold-api.com" in at.expander[0].markdown[0].value
+def file_parts(api):
+    return api.call_args.kwargs["contents"][-1].parts
 
 
-def test_weather_question_gets_the_real_temperature_instead_of_hedging():
-    api, mock = fake_api()
-    with mock, live_web():
-        at = start("الطقس في القاهرة النهارده")
-
-    check_no_error(at)
-    assert api.call_count == 0
-    answer = answer_of(at)
-    assert "14.1" in answer and "القاهرة" in answer
-    assert "21" in answer and "9" in answer
-    assert "open-meteo.com" in at.expander[0].markdown[0].value
+def test_the_chat_input_takes_files():
+    at = app_at().run()
+    proto = at.chat_input[0].proto
+    assert proto.accept_file
+    assert ".pdf" in list(proto.file_type)
+    assert proto.max_upload_size_mb == 10
 
 
-def test_dollar_question_uses_the_live_rate():
-    api, mock = fake_api()
-    with mock, live_web():
-        at = start("سعر الدولار النهارده")
+def test_a_text_file_is_read_here_and_sent_as_text():
+    text = "الفصل الأول: الخلية هي وحدة بناء الكائن الحي."
+    at = file_app([attachment("lesson.txt", text=text)])
+    api, mock = fake_api(FILE_ANSWER)
+    with mock:
+        at.run()
+        at.chat_input[0].set_value("لخصلي الملف").run()
 
     check_no_error(at)
-    assert api.call_count == 0
-    assert "54.00" in answer_of(at)
+    parts = file_parts(api)
+    assert text in "\n".join(part.text or "" for part in parts)
+    # الملف النصي بيتقرا عندنا، فمفيش بايتات رايحة للموديل
+    assert not [part for part in parts if getattr(part, "inline_data", None)]
+    assert at.chat_message[-1].markdown[-1].value == FILE_ANSWER
+    # مفيش أي شرح تحت الرد: الرد نفسه بس
+    assert not at.caption
+    # اسم الملف بيبان في رسالة الطالب
+    bubbles = [m.value for m in at.markdown if 'class="bubble-file"' in m.value]
+    assert any("lesson.txt" in bubble for bubble in bubbles)
+    # وزرار التنزيل بيظهر مع الرد
+    assert [b for b in at.get("download_button") if "نزّل الرد" in b.label]
 
 
-def test_time_question_is_answered_without_any_network_call():
-    api, mock = fake_api()
-    with mock, fake_web():   # كل الشبكة مرفوضة، والساعة مش محتاجة نت
-        at = start("كام الساعة دلوقتي")
+def test_a_text_pdf_is_read_here_instead_of_being_uploaded(rifai):
+    data = pdf_bytes(text="Chapter one: the cell is the unit of life. "
+                          "Cells are the building blocks of every living thing.")
+    item, error = rifai.read_upload(FakeUpload("notes.pdf", data))
+    assert error is None
+    assert "Chapter one" in item["text"]
+    # مش بنحتفظ ببايتات الملف لما نقدر نقرا نصه
+    assert item["data"] is None
+    assert item["scanned"] is False
+
+
+def test_a_word_file_is_read_here(rifai):
+    item, error = rifai.read_upload(FakeUpload("lesson.docx", docx_bytes()))
+    assert error is None
+    assert "الخلية وحدة بناء الكائن الحي" in item["text"]
+    assert item["data"] is None
+
+
+def test_a_photo_is_sent_to_the_model_as_a_picture():
+    photo = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    at = file_app([attachment("homework.png", data=photo)])
+    api, mock = fake_api("السؤال الأول إجابته كذا.")
+    with mock:
+        at.run()
+        at.chat_input[0].set_value("حل الصورة").run()
 
     check_no_error(at)
-    assert api.call_count == 0
-    assert "بتوقيت القاهرة" in answer_of(at)
-    assert not at.expander
+    inline = [part for part in file_parts(api) if getattr(part, "inline_data", None)]
+    assert len(inline) == 1
+    assert inline[0].inline_data.mime_type == "image/png"
+    assert inline[0].inline_data.data == photo
 
 
-def test_live_answer_is_cached_for_minutes_not_two_days():
-    question = "سعر الذهب النهارده"
-    api, mock = fake_api()
-    with mock, live_web():
-        at = start(question)
-
-    entry = at.session_state["reply_cache"][(question, ())]
-    left = entry["expires_at"] - _time.time()
-    assert 0 < left <= 10 * 60 + 5
+def test_a_scanned_pdf_goes_as_pictures(rifai):
+    data = pdf_bytes(pages=2, text="")
+    item, error = rifai.read_upload(FakeUpload("scan.pdf", data))
+    assert error is None
+    assert item["scanned"] is True
+    assert item["data"] == data
 
 
-def test_explaining_a_price_still_goes_to_the_model():
-    api, mock = fake_api("سعر الصرف هو قيمة عملة مقابل عملة تانية.")
-    with mock, live_web():
-        at = start("اشرحلي يعني إيه سعر الصرف")
+@pytest.mark.parametrize("name, message", [
+    ("slides.pptx", "MSG_FILE_TYPE"),
+    ("sheet.xlsx", "MSG_FILE_TYPE"),
+    ("old.doc", "MSG_FILE_OLD_WORD"),
+    ("photo.heic", "MSG_FILE_HEIC"),
+])
+def test_unsupported_files_get_a_clear_message(rifai, name, message):
+    item, error = rifai.read_upload(FakeUpload(name, b"x" * 100))
+    assert item is None
+    assert error == getattr(rifai, message)
+    # والرسالة بتقول للطالب يبعت إيه بدل كده
+    if message == "MSG_FILE_TYPE":
+        assert "PDF" in error
+
+
+def test_a_file_over_ten_megabytes_is_refused(rifai):
+    item, error = rifai.read_upload(FakeUpload("big.pdf", b"x" * (11 * 1024 * 1024)))
+    assert item is None
+    assert error == rifai.MSG_FILE_BIG
+
+
+def test_a_pdf_over_fifty_pages_is_refused(rifai):
+    item, error = rifai.read_upload(FakeUpload("book.pdf", pdf_bytes(pages=51)))
+    assert item is None
+    assert error == rifai.MSG_FILE_PAGES
+
+
+def test_a_password_protected_pdf_asks_to_remove_the_password(rifai):
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.encrypt("secret")
+    out = io.BytesIO()
+    writer.write(out)
+
+    item, error = rifai.read_upload(FakeUpload("locked.pdf", out.getvalue()))
+    assert item is None
+    assert error == rifai.MSG_FILE_LOCKED
+
+
+def test_more_than_three_files_is_refused(rifai):
+    files, errors = rifai.collect_files(
+        [FakeUpload(f"note{index}.txt", b"hello") for index in range(4)], [])
+    assert len(files) == 3
+    assert errors == [rifai.MSG_FILE_MANY]
+
+
+def test_a_file_turn_does_not_search_the_web():
+    at = file_app([attachment("lesson.txt", text="الملف مش بيتكلم عن الأسعار.")])
+    api, mock = fake_api(FILE_ANSWER)
+    sent = []
+    with mock, fake_web({}, sent):
+        at.run()
+        at.chat_input[0].set_value("كام سعر الذهب النهاردة؟").run()
 
     check_no_error(at)
     assert api.call_count == 1
-    assert answer_of(at) == "سعر الصرف هو قيمة عملة مقابل عملة تانية."
+    assert sent == []      # مفيش أي طلب نت خالص
+    assert at.chat_message[-1].markdown[-1].value == FILE_ANSWER
 
 
-def test_old_price_question_is_not_answered_from_today_live_price():
-    api, mock = fake_api("سعر الذهب في 2020 كان حوالي 1800 دولار للأونصة.")
-    with mock, live_web():
-        at = start("سعر الذهب كان كام في 2020")
+def test_a_file_turn_is_never_answered_from_the_cache():
+    at = file_app([attachment("lesson.txt", text="نص الملف")])
+    api, mock = fake_api(FILE_ANSWER, FILE_ANSWER)
+    with mock:
+        at.run()
+        at.chat_input[0].set_value("لخصلي").run()
+        # نفس السؤال بنفس السياق الفاضي تاني، المفروض ميجيش من الكاش
+        at.session_state["messages"] = []
+        at.session_state["attachments"] = [attachment("lesson.txt", text="نص الملف")]
+        at.run()
+        at.chat_input[0].set_value("لخصلي").run()
 
-    assert api.call_count == 1
-
-
-def test_when_the_live_price_source_is_down_the_search_answer_still_comes():
-    api, mock = fake_api("الذهب النهاردة 5795 جنيه من الأخبار.")
-    web = fake_web({"searxng.world": (200, SEARCH_HTML), "example.com/gold-price": (200, GOLD_HTML)})
-    with mock, web:
-        at = start("سعر الذهب النهارده كام؟")
-
-    check_no_error(at)
-    assert api.call_count == 1
-    assert answer_of(at) == "الذهب النهاردة 5795 جنيه من الأخبار."
+    assert api.call_count == 2
 
 
-def test_arabic_prefix_and_hamza_do_not_hide_a_relevant_result(rifai):
-    # "الذهب" و"ذهب" نفس الكلمة، و"أسعار" و"اسعار" نفس الكلمة
-    prefixed = [{"title": "ذهب عيار 21", "url": "https://a.example/1", "snippet": "الجرام بكام"}]
-    assert rifai.relevant_results(prefixed, "الذهب")
-    hamza = [{"title": "اسعار الذهب النهاردة", "url": "https://a.example/2", "snippet": "الجرام بكام"}]
-    assert rifai.relevant_results(hamza, "أسعار الذهب")
+def test_a_file_turn_never_falls_back_to_groq():
+    at = file_app([attachment("lesson.txt", text="نص الملف")], groq="test-groq-key")
+    api, mock = fake_api(rate_limit(), rate_limit(), rate_limit())
+    sent = []
+    with mock, fast_sleep(), fake_web({"api.groq.com": (200, GROQ_SSE)}, sent):
+        at.run()
+        at.chat_input[0].set_value("لخصلي").run()
+
+    import app as app_module
+    assert not [request for request in sent if "api.groq.com" in request.full_url]
+    assert at.chat_message[-1].markdown[-1].value == app_module.MSG_FILE_BUSY
 
 
-def test_old_article_is_marked_with_its_date_for_the_model(rifai):
-    today = rifai.datetime.now(rifai.CAIRO).date()
-    past = today - dt.timedelta(days=10)
-    article = {"title": f"سعر الذهب عيار 24 {past.day} {rifai.MONTHS[past.month - 1]} {past.year} في مصر",
-               "url": "https://a.example/1", "snippet": "سعر الجرام"}
-    text = rifai.format_results([article])
-    assert f"منشور {past.day} {rifai.MONTHS[past.month - 1]}" in text
+def test_the_attached_file_shows_above_the_input_and_can_be_removed():
+    at = file_app([attachment("lesson.txt", text="نص")])
+    at.run()
+    chips = [m.value for m in at.markdown if 'class="attach-chip"' in m.value]
+    assert len(chips) == 1
+    assert "lesson.txt" in chips[0]
+
+    drop = [button for button in at.button if button.label == "✕"]
+    assert len(drop) == 1
+    drop[0].click().run()
+    assert at.session_state["attachments"] == []
 
 
-def test_today_result_comes_before_an_old_article(rifai):
-    today = rifai.datetime.now(rifai.CAIRO).date()
-    past = today - dt.timedelta(days=40)
-    old = {"title": f"سعر الذهب {past.day} {rifai.MONTHS[past.month - 1]} {past.year}",
-           "url": "https://old.example/1", "snippet": "سعر الذهب"}
-    fresh = {"title": f"سعر الذهب اليوم {today.day} {rifai.MONTHS[today.month - 1]} {today.year}",
-             "url": "https://new.example/1", "snippet": "سعر الذهب"}
-    merged = rifai.merge_results([[old, fresh]], fresh=True)
-    urls = [entry["url"] for entry in merged]
-    assert urls and urls[0].startswith("https://new.example")
-    assert "https://old.example/1" not in urls   # المقال القديم بيتشال لو فيه أحدث منه
+def test_clearing_the_chat_clears_the_files_too():
+    at = file_app([attachment("lesson.txt", text="نص")])
+    at.run()
+    clear = [button for button in at.button if "مسح" in button.label][0]
+    clear.click().run()
+    assert at.session_state["attachments"] == []
+
+
+# ===== وضع الصيانة =====
+def test_the_app_is_closed_for_visitors_by_default():
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    at = AppTest.from_file(APP, default_timeout=15)
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    at.run()
+
+    text = page_text(at)
+    assert "رفاعي مش متاح دلوقتي" in text
+    assert "إياد بيظبط فيه" in text
+    assert "٨ بالليل" in text
+    assert len(at.chat_input) == 0
+    assert "ابدأ المحادثة" not in text
+
+
+def test_the_preview_token_is_the_only_way_in(rifai):
+    assert rifai.MAINTENANCE is True
+    assert rifai.token_matches(rifai.PREVIEW_TOKEN)
+    assert not rifai.token_matches("")
+    assert not rifai.token_matches("wrong")
+    assert not rifai.token_matches(None)
+
+
+def test_the_preview_session_gets_past_the_maintenance_screen():
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    at = AppTest.from_file(APP, default_timeout=15)
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    at.session_state["preview"] = True
+    at.session_state["view"] = "chat"
+    at.run()
+
+    assert len(at.chat_input) == 1
+    assert "رفاعي مش متاح دلوقتي" not in page_text(at)
