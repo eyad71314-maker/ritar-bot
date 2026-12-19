@@ -3825,13 +3825,20 @@ def render_chat():
                 log_error("cache_failed", error)
         else:
             result = {"sources": {}, "browsed": False, "tried": False}
+            # المؤشر بيتنقل جوه فقاعة رفاعي نفسها، عشان الانتظار يبان كأنه هو بيكتب
+            clear_typing(typing)
             with st.chat_message("assistant", avatar="✨"):
                 st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
+                bubble = st.empty()
+                bubble.markdown(
+                    TYPING_HTML % ("رفاعي بيقرا الملف..." if attachments else "رفاعي بيكتب..."),
+                    unsafe_allow_html=True,
+                )
                 try:
-                    # المؤشر اللي فوق بيتشال أول ما أول حتة من الرد توصل
+                    # المؤشر بيتشال أول ما أول حتة من الرد توصل
                     st.write_stream(
                         stream_first(ask_rifai(user_input, history, result, attachments),
-                                     lambda: clear_typing(typing))
+                                     lambda: clear_typing(bubble))
                     )
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
@@ -3862,14 +3869,17 @@ def render_chat():
                             log_error("cache_failed", error)
                 except FileProblem as problem:
                     # مشكلة في الملف نفسه: بنقولها للطالب بجملة مفهومة
+                    clear_typing(bubble)
                     reply["content"] = str(problem)
                     st.markdown(str(problem))
                 except DailyQuotaExceeded:
                     # الحد اليومي خلص: بنقول الحقيقة في جملة واحدة بدل الرسالة العامة
+                    clear_typing(bubble)
                     reply["content"] = MSG_DAILY_QUOTA
                     st.markdown(MSG_DAILY_QUOTA)
                 except Exception as error:
                     # منعرضش تفاصيل الأخطاء التقنية في الشات، بس بنسجّلها في اللوج بتاج.
+                    clear_typing(bubble)
                     log_error("answer_failed", error)
                     reply["content"] = MSG_UNAVAILABLE
                     st.markdown(MSG_UNAVAILABLE)
