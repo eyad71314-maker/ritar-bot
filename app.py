@@ -149,6 +149,41 @@ header[data-testid="stHeader"] { background: transparent; }
 /* البادج بيتحاذى مع طرف الكارت اللي بيبدأ منه في RTL، على أي عرض شاشة */
 .owner-wrap { text-align: right; margin: 0; }
 
+/* ===== مؤشر "بيكتب": تلات نقط بتنور بالدور، CSS بس من غير صور ولا مكتبات ===== */
+.typing-row {
+    display: flex;
+    justify-content: center;
+    margin: 4px 0 12px;
+}
+.typing {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    direction: rtl;
+}
+.t-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #a78bfa;
+    opacity: 0.35;
+    animation: tPulse 1.15s ease-in-out infinite;
+}
+.t-dot:nth-child(2) { animation-delay: 0.16s; }
+.t-dot:nth-child(3) { animation-delay: 0.32s; }
+.t-label { font-size: 0.74rem; color: #b9c8db; }
+@keyframes tPulse {
+    0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .t-dot { animation-duration: 2.4s; }
+}
+
 /* ===== الاقتراحات: صف واحد صغير + توهج مع الضغطة المطوّلة ===== */
 /* السؤالين تحت بعض: كل واحد شيب بعرض الكلام، يمين */
 .st-key-chips-row {
@@ -2195,7 +2230,6 @@ def officials_answer(question):
 # الزيادة؛ ولو مفيش تطابق كفاية، السؤال بيروح للمسار العادي (بحث + موديل).
 BANK_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_bank.json")
 BANK_MIN_SCORE = 0.75      # أقل نسبة تشابه نقبلها، وأقل من كده بنسيب السؤال للموديل
-BANK_CACHE_TTL = 7 * 24 * 60 * 60  # البنك بيتقرا مرة واحدة، وبيتغير بكوميت
 
 
 def bank_stamp():
@@ -2223,6 +2257,11 @@ def load_answer_bank(stamp=None):
     entries = []
     for item in (data.get("entries") or []):
         answer = (item.get("answer") or "").strip()
+        # الإجابة ممكن يكون معاها بدائل: كل مرة بنعرض واحدة مختلفة (الدوران تحت)
+        variants = tuple(str(text).strip() for text in (item.get("answers") or ())
+                         if str(text).strip())
+        if not variants and answer:
+            variants = (answer,)
         keys = []
         for phrase in (item.get("ask") or []):
             words = tuple(word for word in normalize_ar(phrase) if len(word) >= 2)
@@ -2230,8 +2269,39 @@ def load_answer_bank(stamp=None):
                 keys.append(words)
         if keys and answer:
             entries.append({"topic": (item.get("topic") or "").strip(),
-                            "keys": tuple(keys), "answer": answer})
+                            "keys": tuple(keys), "answer": answer,
+                            "answers": variants,
+                            "slot": (item.get("ask") or [""])[0]})
     return entries
+
+
+# ===== الدوران بين الإجابات =====
+# العدّاد في @st.cache_resource، يعني محفوظ على مستوى السيرفر ومش بيضيع مع
+# كل إعادة تشغيل للسكريبت (ستريمليت بيعيد تنفيذ الملف مع كل تفاعل)، ولا هو
+# مربوط بجلسة زائر واحد. فكل دوسة أو زيارة تاخد الإجابة اللي بعدها.
+@st.cache_resource(show_spinner=False)
+def rotation_state():
+    return {"lock": threading.Lock(), "next": {}}
+
+
+def next_variant(slot, options):
+    """بيختار البديل اللي دوره المرة دي، ويلف على الأول تاني بعد آخر واحد."""
+    if not options:
+        return ""
+    if len(options) == 1:
+        return options[0]
+    state = rotation_state()
+    with state["lock"]:
+        index = state["next"].get(slot, 0) % len(options)
+        state["next"][slot] = index + 1
+    return options[index]
+
+
+def with_variant(entry):
+    """نسخة من الإجابة ومعاها البديل اللي دوره، من غير ما نلمس البنك المحفوظ."""
+    options = entry.get("answers") or (entry["answer"],)
+    chosen = next_variant(entry.get("slot") or entry["topic"], options)
+    return dict(entry, answer=chosen)
 
 
 def bank_match(question):
@@ -2263,8 +2333,8 @@ def bank_match(question):
         return None
     if len(best) > 1 and best[0]["topic"] == "نكتة":
         # النكت متعددة عمدًا: كل مرة نكتة مختلفة
-        return random.choice(best)
-    return best[0]
+        return with_variant(random.choice(best))
+    return with_variant(best[0])
 
 
 # ===== 4.5 الأرقام الحية: أسعار وعملات وطقس من مصادر بيانات مباشرة =====
@@ -3115,7 +3185,7 @@ def save_chat(question, answer):
 CACHE_TTL_SECONDS = 12 * 60 * 60   # الردود العادية بتفضل ١٢ ساعة
 # رقم نسخة الكاش: لما منطق الرد يتغير، بنكبّر الرقم ده فالردود القديمة اللي في
 # الذاكرة بتتساب ومحدش بياخدها، من غير ما نستنى السيرفر يعيد التشغيل.
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 # سؤال عن رقم حي (سعر/طقس/نتيجة) إجابته بتقدم بسرعة، فالكاش بتاعه ١٠ دقايق بس
 LIVE_CACHE_TTL = 10 * 60
 CACHE_MAX_ENTRIES = 300
@@ -3304,6 +3374,32 @@ SUGGESTION_QUESTIONS = [
     ("إزاي تذاكر أقل وتفتكر أكتر؟", "إزاي تذاكر أقل وتفتكر أكتر؟"),
     ("ليه الأهرامات لسه واقفة لحد دلوقتي؟", "ليه الأهرامات لسه واقفة لحد دلوقتي؟"),
 ]
+
+# مؤشر الانتظار: بيتعرض في فاضي placeholder قبل أي حاجة محتاجة وقت
+TYPING_HTML = (
+    '<div class="typing-row"><div class="typing" role="status" aria-live="polite">'
+    '<span class="t-dot"></span><span class="t-dot"></span><span class="t-dot"></span>'
+    '<span class="t-label">%s</span></div></div>'
+)
+
+
+def clear_typing(placeholder):
+    """بيشيل مؤشر الانتظار بهدوء لو لسه ظاهر."""
+    try:
+        if placeholder is not None:
+            placeholder.empty()
+    except Exception:
+        pass
+
+
+def stream_first(chunks, on_first):
+    """بيمرّر الرد حتة حتة، وبيشتغل on_first أول ما أول حتة توصل."""
+    started = False
+    for chunk in chunks:
+        if not started:
+            started = True
+            on_first()
+        yield chunk
 
 VIEW_KEY = "view"
 VIEW_INTRO = "intro"
@@ -3662,10 +3758,19 @@ def render_chat():
         # (الكاش للنص بس: نفس السؤال مع ملف مختلف مش نفس السؤال)
         reply = {"role": "assistant", "from_cache": False}
         saved = None if attachments else cache_get(user_input, history)
-        # سؤال متكرر موجود في بنك الإجابات: بنجاوب من الملف على طول، من غير موديل
+        # سؤال موجود في بنك الإجابات: بنجاوب من الملف على طول، من غير موديل
+        canned = None if (saved or attachments) else bank_match(user_input)
+        # مؤشر "بيكتب": بيظهر قبل أي حاجة محتاجة انتظار، وبيتشال أول ما الرد ييجي.
+        # الكاش والبنك بيردوا فورًا، فمش محتاجين مؤشر خالص.
+        typing = None
+        if not (saved or canned):
+            typing = st.empty()
+            typing.markdown(
+                TYPING_HTML % ("رفاعي بيقرا الملف..." if attachments else "رفاعي بيكتب..."),
+                unsafe_allow_html=True,
+            )
         # منصب حالي (وزير/رئيس): بيتقرا من موقع مجلس الوزراء وقت السؤال
-        official = None if (saved or attachments) else officials_answer(user_input)
-        canned = None if (saved or attachments or official) else bank_match(user_input)
+        official = None if (saved or attachments or canned) else officials_answer(user_input)
         # سؤال عن رقم حي (سعر/طقس/ساعة): بنجيبه من مصدر البيانات على طول، من غير
         # بحث ولا نداء للموديل، فالإجابة بتطلع في ثانية تقريبًا.
         live = None if (saved or attachments or canned or official) else live_numbers_answer(user_input)
@@ -3686,6 +3791,7 @@ def render_chat():
                 generated_at=datetime.now(CAIRO),
             )
             show_message(reply, len(st.session_state.messages))
+            clear_typing(typing)
             try:
                 cache_put(user_input, history, reply, ttl=LIVE_CACHE_TTL)
             except Exception as error:
@@ -3700,11 +3806,9 @@ def render_chat():
                 without_search=False,
                 generated_at=datetime.now(CAIRO),
             )
+            # إجابات البنك مش بتتحفظ في الكاش: بتتقري من الملف في جزء من الثانية،
+            # والكاش كان بيمنع الدوران إن كل دوسة تاخد إجابة مختلفة.
             show_message(reply, len(st.session_state.messages))
-            try:
-                cache_put(user_input, history, reply, ttl=BANK_CACHE_TTL)
-            except Exception as error:
-                log_error("cache_failed", error)
         elif live:
             reply.update(
                 content=live[0],
@@ -3712,6 +3816,7 @@ def render_chat():
                 without_search=False,
                 generated_at=datetime.now(CAIRO),
             )
+            clear_typing(typing)
             show_message(reply, len(st.session_state.messages))
             try:
                 cache_put(user_input, history, reply, ttl=LIVE_CACHE_TTL)
@@ -3723,16 +3828,11 @@ def render_chat():
             with st.chat_message("assistant", avatar="✨"):
                 st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
                 try:
-                    # الحالة اللي مش محتاجة بحث: الترس بيلف لوحده من غير أي كلام
-                    # والحالة اللي بيجيب فيها معلومة من بره: جملة قصيرة واحدة
-                    if attachments:
-                        spinner = "رفاعي بيقرا الملف..."
-                    elif needs_fresh_info(user_input):
-                        spinner = "ثانية بس...."
-                    else:
-                        spinner = ""
-                    with st.spinner(spinner):
-                        st.write_stream(ask_rifai(user_input, history, result, attachments))
+                    # المؤشر اللي فوق بيتشال أول ما أول حتة من الرد توصل
+                    st.write_stream(
+                        stream_first(ask_rifai(user_input, history, result, attachments),
+                                     lambda: clear_typing(typing))
+                    )
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
                     if result["sources"]:
@@ -3773,6 +3873,7 @@ def render_chat():
                     log_error("answer_failed", error)
                     reply["content"] = MSG_UNAVAILABLE
                     st.markdown(MSG_UNAVAILABLE)
+        clear_typing(typing)
         st.session_state.messages.append(reply)
         save_chat(user_input, reply["content"])
         # ريفريش عشان شيب الملف فوق صندوق الكتابة يظهر مع الرد على طول
