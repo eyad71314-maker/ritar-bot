@@ -833,7 +833,7 @@ def test_cache_works_next_day_then_expires_after_two_days():
         at = start(question)
         first_time = at.session_state["messages"][1]["generated_at"]
         store = at.session_state["reply_cache"]
-        entry = store[(2, question, ())]
+        entry = store[(3, question, ())]
 
         # بعد يوم: الرد لسه محفوظ، فمفيش أي نداء جديد
         entry["expires_at"] = _time.time() + 24 * 60 * 60
@@ -843,7 +843,7 @@ def test_cache_works_next_day_then_expires_after_two_days():
         assert dates_below_bubbles(at)
 
         # بعد يومين: الكاش خلص، فبيسأل الموديل تاني
-        store[(2, question, ())]["expires_at"] = _time.time() - 1
+        store[(3, question, ())]["expires_at"] = _time.time() - 1
         at = repeat(at, question)
         assert api.call_count == 2
         assert at.chat_message[1].markdown[1].value == "رد جديد بعد انتهاء الكاش"
@@ -1851,15 +1851,41 @@ def test_bank_is_valid_data_with_answers_and_questions():
         assert entry["topic"]
 
 
+def test_bank_variants_are_distinct_when_present():
+    # أي إجابة ليها بدائل: البدائل كلها مختلفة عن بعضها وعن الإجابة الأصلية
+    for entry in bank_file()["entries"]:
+        if "answers" not in entry:
+            continue
+        options = entry["answers"]
+        assert len(options) >= 2, entry["topic"]
+        assert len(set(options)) == len(options), entry["topic"]
+        for option in options:
+            assert len(option.strip()) >= 40, (entry["topic"], option[:30])
+
+
+def test_front_questions_have_ten_distinct_answers():
+    wanted = {"إزاي تذاكر أقل وتفتكر أكتر؟", "ليه الأهرامات لسه واقفة لحد دلوقتي؟"}
+    found = {}
+    for entry in bank_file()["entries"]:
+        if wanted & set(entry["ask"]):
+            found[entry["topic"]] = entry.get("answers") or [entry["answer"]]
+    assert len(found) == 2
+    for topic, options in found.items():
+        assert len(options) >= 10, (topic, len(options))
+        assert len(set(options)) == len(options), topic
+
+
 def test_bank_has_no_dated_or_live_content():
     # الأسعار والتواريخ ممنوعة في السؤال والجواب. "دلوقتي" ممنوعة في الجواب بس،
     # لأن السؤال ممكن يقول "لحد دلوقتي" في سؤال تاريخي عام، وده مش محتوى بيتقادم.
     banned = ("سعر الذهب", "سعر الدولار", "النهارده", "النهاردة")
     for entry in bank_file()["entries"]:
-        joined = " ".join(entry["ask"]) + " " + entry["answer"]
+        answers = list(entry.get("answers") or [entry["answer"]])
+        joined = " ".join(entry["ask"]) + " " + " ".join(answers)
         for word in banned:
             assert word not in joined, (entry["topic"], word)
-        assert "دلوقتي" not in entry["answer"], entry["topic"]
+        for answer in answers:
+            assert "دلوقتي" not in answer, entry["topic"]
 
 
 def test_bank_question_is_answered_locally_without_the_model():
@@ -1869,6 +1895,43 @@ def test_bank_question_is_answered_locally_without_the_model():
     check_no_error(at)
     assert api.call_count == 0
     assert "الحمد لله" in at.chat_message[1].markdown[1].value
+
+
+def test_front_question_gives_a_different_answer_each_time():
+    api, mock = fake_api()   # مفيش ردود: أي نداء للموديل يفشل الاختبار
+    question = "إزاي تذاكر أقل وتفتكر أكتر؟"
+    with mock, fake_web():
+        at = start(question)
+        first = at.chat_message[1].markdown[1].value
+        at = repeat(at, question)
+        second = at.chat_message[1].markdown[1].value
+    check_no_error(at)
+    assert api.call_count == 0
+    assert first and second and first != second
+
+
+def test_bank_answer_is_not_cached_and_has_no_date_below_it():
+    api, mock = fake_api()
+    with mock, fake_web():
+        at = start("ازيك يا رفاعي")
+        at = repeat(at, "ازيك يا رفاعي")
+    check_no_error(at)
+    assert api.call_count == 0
+    assert not at.session_state["messages"][1]["from_cache"]
+    assert not dates_below_bubbles(at)
+
+
+def test_typing_indicator_is_css_only_and_cleared_in_every_path():
+    source = open(APP, encoding="utf-8").read()
+    # مؤشر بيكتب: تلات نقط بـ CSS بس، ومفيش سبينر ستريمليت اللي كان بيظهر وقت الانتظار
+    assert "t-dot" in source and "رفاعي بيكتب" in source
+    assert "st.spinner(" not in source
+    # بيتشال في كل مسار (البحث الحي، المنصب، الموديل، وفي الآخر قبل حفظ الرد)
+    assert source.count("clear_typing(typing)") >= 4
+    api, mock = fake_api("الإجابة من الموديل.")
+    with mock, fake_web():
+        at = start("اشرحلي الجاذبية")
+    assert at.chat_message[1].markdown[1].value == "الإجابة من الموديل."
 
 
 def test_bank_matches_without_hamza_or_diacritics():
