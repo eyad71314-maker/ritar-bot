@@ -731,7 +731,18 @@ header[data-testid="stHeader"] { background: transparent; }
     transform: translateY(-1px);
     box-shadow: 0 18px 38px rgba(56, 189, 248, 0.26), 0 12px 30px rgba(168, 85, 247, 0.3);
 }
-.stButton [data-testid="stBaseButton-primary"]:active { transform: translateY(0); }
+/* نفس توهج زراير المحادثة بالظبط، على زرار شاشة البداية وشاشة الأهداف:
+   بينوّر في 100ms وهو مضغوط، وبيرجع في 170ms لما الصباع يسيب. CSS بس. */
+.stButton [data-testid="stBaseButton-primary"]:active {
+    transform: translateY(0) scale(0.985) !important;
+    color: #ffffff !important;
+    filter: brightness(1.12);
+    box-shadow: 0 0 0 1px rgba(216, 180, 254, 0.75),
+                0 0 20px rgba(168, 85, 247, 0.62),
+                0 0 44px rgba(168, 85, 247, 0.34) !important;
+    transition: box-shadow 0.1s ease-out, transform 0.1s ease-out,
+                filter 0.1s ease-out !important;
+}
 .stButton [data-testid="stBaseButton-primary"] p {
     color: #ffffff !important;
     font-size: 1rem !important;
