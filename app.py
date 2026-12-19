@@ -457,6 +457,13 @@ header[data-testid="stHeader"] { background: transparent; }
     background: rgba(168, 85, 247, 0.34);
     transform: scale(1.05);
 }
+/* نفس توهج الضغط بتاع باقي الزراير: حلقة فاتحة + هالة بنفسجية */
+[data-testid="stChatInputSubmitButton"]:active {
+    box-shadow: 0 0 0 2px rgba(233, 213, 255, 0.85),
+                0 0 16px rgba(168, 85, 247, 0.60) !important;
+    transform: scale(0.94) !important;
+    transition: box-shadow 0.1s ease-out, transform 0.1s ease-out !important;
+}
 /* أيقونة الملف: مشبك ورقة زي الموكاب، بدل علامة + بتاعة ستريمليت */
 [data-testid="stChatInputFileUploadButton"] button svg { display: none; }
 [data-testid="stChatInputFileUploadButton"] button::after {
@@ -3674,8 +3681,10 @@ GHOST_FIELD_HTML = """
 # الزرار مش بيظهر لكل إجابة. بيظهر لما الإجابة تبقى حاجة تستاهل إن الطالب ينقلها
 # أو يطبعها: شرح، ملخص، قوانين، خطوات حل، جدول، خطة مذاكرة، نقاط مراجعة.
 # التحيات والكلام اللحظي (سعر الذهب، الطقس، مباراة) مبتطلعش ملف حتى لو طويلة.
-PDF_MIN_CHARS = 160
+PDF_MIN_CHARS = 160          # إجابة من غير إشارة في السؤال: لازم تكون طويلة
 PDF_MIN_WORDS = 25
+PDF_MIN_SHORT = 90           # أقل طول مقبول لأي إجابة فيها محتوى
+PDF_MIN_WORDS_SHORT = 15
 PDF_MIN_SCORE = 3
 
 # حاجات بتتغير كل شوية ومش محتاجة نقل
@@ -3763,13 +3772,24 @@ def _answer_score(question, answer):
     return score
 
 
+def _asks_for_content(question):
+    """السؤال نفسه طالب مذاكرة أو شرح: الإجابة بتستاهل ملف مهما كان طولها."""
+    text = question or ""
+    return any(word in text for word in STUDY_WORDS) or _has_word(text, EXPLAIN_WORDS)
+
+
 def answer_needs_pdf(question, answer):
     """هل الإجابة دي تستاهل ملف؟ محتوى يتنقل، مش تحية ولا سعر لحظة."""
     text = (answer or "").strip()
     question = (question or "").strip()
-    if len(text) < PDF_MIN_CHARS or len(text.split()) < PDF_MIN_WORDS:
+    # حد أدنى صغير جدًا: سطرين محتوى، مش تحية ولا جملة واحدة
+    if len(text) < PDF_MIN_SHORT or len(text.split()) < PDF_MIN_WORDS_SHORT:
         return False
     if _is_greeting(question) or _is_live_ask(question):
+        return False
+    if _asks_for_content(question):
+        return True
+    if len(text) < PDF_MIN_CHARS or len(text.split()) < PDF_MIN_WORDS:
         return False
     return _answer_score(question, text) >= PDF_MIN_SCORE
 
