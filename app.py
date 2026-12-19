@@ -20,6 +20,7 @@ from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
 import streamlit as st
+import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
 
@@ -51,9 +52,9 @@ html, body {
 }
 .stApp {
     background:
-        radial-gradient(900px 480px at 88% -8%, rgba(56, 189, 248, 0.18), transparent 62%),
-        radial-gradient(760px 440px at 8% 2%, rgba(168, 85, 247, 0.16), transparent 58%),
-        linear-gradient(180deg, #0b1120 0%, #0a0e18 58%, #070a11 100%);
+        radial-gradient(125% 62% at 50% -8%, rgba(139, 92, 246, 0.52), rgba(88, 28, 135, 0.22) 46%, transparent 76%),
+        radial-gradient(80% 34% at 86% 2%, rgba(56, 189, 248, 0.13), transparent 66%),
+        #070a11;
     color: #e6edf3;
 }
 
@@ -105,58 +106,127 @@ header[data-testid="stHeader"] { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.4); }
 
-/* ===== الهيدر ===== */
-.hero-box {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(168, 85, 247, 0.12));
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 22px;
-    padding: 22px 24px;
-    margin-bottom: 12px;
-    backdrop-filter: blur(14px);
-    box-shadow: 0 18px 40px rgba(2, 6, 23, 0.45);
+/* ===== الهيدر: مارك صغير + الاسم ===== */
+.brand-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 2px 0 0;
 }
-/* لمعة خفيفة في الكورنر */
-.hero-box::after {
-    content: "";
-    position: absolute;
-    top: -120px;
-    left: -60px;
-    width: 260px;
-    height: 260px;
-    background: radial-gradient(circle, rgba(56, 189, 248, 0.22), transparent 70%);
-    pointer-events: none;
+.brand-orb {
+    width: 26px;
+    height: 26px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    background: rgba(168, 85, 247, 0.16);
+    border: 1px solid rgba(168, 85, 247, 0.35);
+    box-shadow: 0 4px 14px rgba(88, 28, 135, 0.30);
 }
-.hero-title {
-    font-size: 1.9rem;
-    font-weight: 800;
-    margin: 0;
-    background: linear-gradient(90deg, #7dd3fc, #c084fc);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+.brand-orb svg { width: 15px; height: 15px; display: block; }
+.brand-name {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #dfe8f4;
+    letter-spacing: 0.2px;
 }
-.hero-sub {
-    font-size: 0.92rem;
-    color: #9fb0c7;
-    margin-top: 8px;
+/* سطر الملكية: بادج رفيع تحت الترحيب — واضح ومش باهت */
+.owner-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.66rem;
+    color: #cfd8e6;
     line-height: 1.7;
+    border: 1px solid rgba(168, 85, 247, 0.30);
+    background: rgba(168, 85, 247, 0.06);
+    border-radius: 999px;
+    padding: 3px 9px;
+    margin: 0 2px;
+}
+.owner-line svg { width: 9px; height: 9px; flex: none; }
+.owner-name { color: #ffffff; font-weight: 800; font-size: 0.7rem; }
+
+/* ===== الاقتراحات: صف واحد صغير + توهج مع الضغطة المطوّلة ===== */
+/* السؤالين تحت بعض: كل واحد شيب بعرض الكلام، يمين */
+.st-key-chips-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+    margin-top: 20px;
+}
+.st-key-clear-row-empty { display: none; }
+/* الحقل الشفاف: مسافة فوقه عشان الشاشة تبان فاضية وهادية */
+[data-testid="stElementContainer"]:has(iframe) { margin: 26px 0 9px; }
+.st-key-chips-row button {
+    width: auto;
+    min-height: 0 !important;
+    height: 32px !important;
+    padding: 0 14px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1 !important;
+    font-size: 0.7rem !important;
+    font-weight: 600 !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    background: rgba(255, 255, 255, 0.025) !important;
+    color: #b9c6d6 !important;
+    white-space: nowrap;
+    transform: none !important;
+    /* الرجوع بعد ما الصباع يسيب: 170ms */
+    transition: box-shadow 0.17s ease, border-color 0.17s ease,
+                background 0.17s ease, color 0.17s ease, transform 0.17s ease;
+}
+.st-key-chips-row button:hover {
+    background: rgba(168, 85, 247, 0.10) !important;
+    border-color: rgba(168, 85, 247, 0.35) !important;
+    color: #e9d5ff !important;
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.18) !important;
+}
+/* الضغط ما يسيبش إطار وراه: التوهج بيروح لما الصباع يسيب،
+   وإطار التركيز بيفضل للكيبورد بس */
+.st-key-chips-row button:focus { box-shadow: none !important; }
+.st-key-chips-row button:focus-visible {
+    box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.35) !important;
+}
+/* أي دوسة: التوهج بيبان كامل في 100ms، وبيرجع في 170ms */
+.st-key-chips-row button:active {
+    color: #f8f0ff !important;
+    border-color: rgba(192, 132, 252, 0.85) !important;
+    background: rgba(168, 85, 247, 0.20) !important;
+    box-shadow: 0 0 0 1px rgba(216, 180, 254, 0.75),
+                0 0 20px rgba(168, 85, 247, 0.62),
+                0 0 44px rgba(168, 85, 247, 0.34) !important;
+    transform: scale(0.98) !important;
+    transition: box-shadow 0.1s ease-out, border-color 0.1s ease-out,
+                background 0.1s ease-out, color 0.1s ease-out,
+                transform 0.1s ease-out;
+}
+/* زر المسح يفضل صغير ومش بياخد باله */
+.st-key-clear-row button {
+    font-size: 0.7rem !important;
+    padding: 4px 10px !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    color: #7d8ea6 !important;
 }
 
-/* ===== كارت التعريف ===== */
-.owner-box {
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-right: 3px solid #38bdf8;
-    border-radius: 16px;
-    padding: 14px 18px;
-    margin-bottom: 22px;
-    font-size: 0.9rem;
-    line-height: 1.8;
-    color: #c3d0e0;
+/* ===== زرار الإرسال: بيضيء لما يكون فيه كلام في الخانة ===== */
+[data-testid="stChatInputSubmitButton"] {
+    transition: box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+    color: #a78bfa !important;
+    background: rgba(168, 85, 247, 0.10) !important;
 }
-.owner-name { color: #7dd3fc; font-weight: 700; }
+[data-testid="stChatInput"]:has(textarea:not(:placeholder-shown))
+    [data-testid="stChatInputSubmitButton"] {
+    color: #ffffff !important;
+    background: linear-gradient(140deg, #a855f7, #7c3aed) !important;
+    box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.45),
+                0 0 14px rgba(168, 85, 247, 0.55) !important;
+}
 
 /* ===== عنوان الاقتراحات ===== */
 .suggest-title {
@@ -3226,6 +3296,13 @@ def ask_rifai(question, history, result, attachments=()):
 # والأزرار بتغيّرها في on_click: يعني الحالة بتتغيّر قبل ما الصفحة تترسم تاني،
 # فالانتقال من شاشة لشاشة بيحصل في نفس النداء من غير أي ريلود زيادة، وبدون ما
 # الشاشة القديمة تفضل معروضة في النص.
+# السؤالين اللي تحت الحقل الشفاف: تبديلهم من هنا وبس.
+# (نص الزرار اللي بيتعرض، والنص اللي بيتبعت لرفاعي — سيبهم زي ما هما لو مش محتاج تغيير)
+SUGGESTION_QUESTIONS = [
+    ("إزاي تذاكر أقل وتفتكر أكتر؟", "إزاي تذاكر أقل وتفتكر أكتر؟"),
+    ("ليه الأهرامات لسه واقفة لحد دلوقتي؟", "ليه الأهرامات لسه واقفة لحد دلوقتي؟"),
+]
+
 VIEW_KEY = "view"
 VIEW_INTRO = "intro"
 VIEW_GOALS = "goals"
@@ -3351,6 +3428,58 @@ def log_rerun():
           f"attached={len(files)} [{names}]", file=sys.stderr, flush=True)
 
 
+# الحقل الشفاف اللي في نص الشاشة: شكله مربّع ترحيب، بس دوسه بيحط المؤشر
+# في خانة الكتابة الحقيقية تحت (وبيفتح الكيبورد على الموبايل).
+GHOST_FIELD_HTML = """
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  .f {
+    font-family: 'Cairo', sans-serif;
+    display: block;
+    width: 100%;
+    text-align: right;
+    padding: 15px 18px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+    color: #c9d5e4;
+    font-size: 16px;
+    line-height: 1.6;
+    cursor: text;
+    transition: border-color 0.18s ease, background 0.18s ease;
+  }
+  .f:active {
+    border-color: rgba(192, 132, 252, 0.55);
+    background: linear-gradient(180deg, rgba(168, 85, 247, 0.10), rgba(255, 255, 255, 0.02));
+  }
+</style></head><body>
+<div class="f" id="ghost" role="textbox" aria-label="بتفكر في إيه دلوقتي؟">بتفكر في إيه دلوقتي؟</div>
+<script>
+  (function () {
+    function focusChat() {
+      try {
+        var doc = window.parent.document;
+        var box = doc.querySelector('[data-testid="stChatInput"] textarea');
+        if (!box) { return; }
+        box.focus();
+        var end = box.value.length;
+        try { box.setSelectionRange(end, end); } catch (e) {}
+      } catch (e) {}
+    }
+    var el = document.getElementById('ghost');
+    el.addEventListener('click', focusChat);
+    el.addEventListener('touchstart', function (event) {
+      event.preventDefault();
+      focusChat();
+    }, { passive: false });
+  })();
+</script></body></html>
+"""
+
+
 def render_chat():
     """شاشة الشات زي ما كانت بالظبط: الهيدر، الاقتراحات، الرسايل، والكبسولة.
 
@@ -3363,20 +3492,13 @@ def render_chat():
         st.session_state["chat_entered"] = True
         st.markdown('<div class="chat-enter"></div>', unsafe_allow_html=True)
 
-    # 6. الهيدر العلوي
-    st.markdown("""
-        <div class="hero-box">
-            <div class="hero-title">✨ رفاعي</div>
-            <div class="hero-sub">بيدوّر في النت ويجاوبك</div>
+    # 6. الهيدر: مارك صغير + الاسم، والحقل الشفاف في أول شاشة بس
+    st.markdown(f"""
+        <div class="brand-row">
+            <div class="brand-orb">{SPARKLE_SVG}</div>
+            <div class="brand-name">رفاعي</div>
         </div>
         """, unsafe_allow_html=True)
-
-    st.markdown("""
-    <div class="owner-box">
-        أهلاً بك في مساحة <span class="owner-name">رفاعي</span>، مساعدك الذكي المصمم بروح مبتكرة ولمسة ودودة.<br>
-        هذا المشروع مملوك ومطوّر بإشراف <span class="owner-name">إياد عثمان سيد</span> ليجمع بين قدرته على تصفّح المواقع بنفسه ومتعة الحوار اليومي.
-    </div>
-    """, unsafe_allow_html=True)
 
     # 7. تهيئة سجل المحادثة
     if "messages" not in st.session_state:
@@ -3417,31 +3539,33 @@ def render_chat():
             )
 
 
-    # 9. شريط الاقتراحات + زر المسح
+    # 9. أول شاشة: الحقل الشفاف + الاقتراحات التلاتة في صف واحد
     selected_prompt = None
-    col_title, col_clear = st.columns([5, 1], vertical_alignment="center")
+    empty_chat = len(st.session_state.messages) == 0
 
-    with col_title:
-        if len(st.session_state.messages) == 0:
-            st.markdown('<div class="suggest-title">💡 جرب تسأل رفاعي عن:</div>', unsafe_allow_html=True)
+    if empty_chat:
+        components.html(GHOST_FIELD_HTML, height=62, scrolling=False)
+        # سطر الملكية تحت الترحيب مباشرة: سباركل صغير + الاسم أوضح من الباقي
+        st.markdown(
+            f'<div class="owner-line">{SPARKLE_SVG}'
+            '<span>مملوك ومطوّر بإشراف '
+            '<span class="owner-name">إياد عثمان سيد</span></span></div>',
+            unsafe_allow_html=True,
+        )
 
-    with col_clear:
+    # زرار المسح بيتعمل دايمًا (عشان ترتيب الأزرار ما يتغيّرش)، ومخفي في الشاشة
+    # الفاضية لأنه مش بيعمل حاجة وقتها.
+    with st.container(key="clear-row" if not empty_chat else "clear-row-empty"):
         if st.button("🗑️ مسح", help="بدء محادثة جديدة"):
             st.session_state.messages = []
             st.session_state.attachments = []
             st.rerun()
 
-    if len(st.session_state.messages) == 0:
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            if st.button("📰 أهم أخبار التكنولوجيا النهاردة"):
-                selected_prompt = "إيه أهم أخبار التكنولوجيا والذكاء الاصطناعي النهاردة؟"
-        with c2:
-            if st.button("💱 سعر الدولار والذهب الآن"):
-                selected_prompt = "كام سعر الدولار والذهب في مصر النهاردة؟"
-        with c3:
-            if st.button("🚀 اقترح لي فكرة مشروع ذكي"):
-                selected_prompt = "اقترح لي 3 أفكار مشاريع ذكية أقدر أبدأها أونلاين"
+    if empty_chat:
+        with st.container(key="chips-row"):
+            for label, question in SUGGESTION_QUESTIONS:
+                if st.button(label):
+                    selected_prompt = question
 
     # 10. عرض الرسائل السابقة
     for index, msg in enumerate(st.session_state.messages):
@@ -3565,6 +3689,9 @@ def render_chat():
             except Exception as error:
                 log_error("cache_failed", error)
         elif canned:
+            # لوج واضح إن الرد جه من البنك المحلي، مش من الموديل
+            print(f"[rifai:bank_hit] topic={canned['topic']} q={user_input[:60]}",
+                  file=sys.stderr, flush=True)
             reply.update(
                 content=canned["answer"],
                 sources=(),
