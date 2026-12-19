@@ -2019,6 +2019,8 @@ LIVE_KIND_WORDS = {
            "صرف", "dollar", "euro", "usd", "eur", "ريال سعودي"),
     "crypto": ("بيتكوين", "بتكوين", "ايثيريوم", "إيثيريوم", "bitcoin", "btc",
                "ethereum", "eth", "crypto", "عملة رقمية", "عملات رقمية"),
+    "sports": ("نتيجة", "ماتش", "مباراة", "ماتشات", "كسب", "فاز", "خسر", "تعادل"),
+    "table": ("ترتيب الدوري", "جدول الدوري", "ترتيب الفرق", "ترتيب الدوري المصري"),
     "weather": ("طقس", "الجو", "درجة الحرارة", "درجات الحرارة", "حرارة الجو",
                 "مطر", "أمطار", "امطار", "weather", "temperature"),
     "time": ("الساعة كام", "الساعه كام", "كام الساعة", "كام الساعه", "الوقت دلوقتي",
@@ -2085,6 +2087,11 @@ def live_kinds(question):
         return set()
     if "time" in kinds:
         return {"time"}
+    # ماتش لفريق معروف، أو ترتيب الدوري
+    if "sports" in kinds and not any(name in text for name in SPORTS_TEAMS):
+        kinds.discard("sports")
+    if "table" in kinds and not any(word in text for word in ("ترتيب", "جدول")):
+        kinds.discard("table")
     # "حرارة" في سؤال كيمياء أو فيزياء مش طقس
     if any(word in text for word in LIVE_SCIENCE_WORDS):
         kinds.discard("weather")
@@ -2095,9 +2102,74 @@ def live_kinds(question):
         kinds.discard("weather")
     if not kinds:
         return set()
-    if "weather" in kinds or any(word in text for word in LIVE_PRICE_CUES):
+    if "weather" in kinds or "sports" in kinds or "table" in kinds or any(
+            word in text for word in LIVE_PRICE_CUES):
         return kinds
     return set()
+
+
+# ===== نتائج الماتشات وترتيب الدوري =====
+# البحث بيرجّع جدول مباريات مش نتايج، فالمصدر ده بيرجّع آخر ماتش بالنتيجة وترتيب
+# الفرق بالنقط. المفتاح "123" هو مفتاح التجربة المجاني بتاع الموقع.
+SPORTSDB = "https://www.thesportsdb.com/api/v1/json/123/"
+EGYPT_LEAGUE = "4829"   # الدوري المصري الممتاز
+SPORTS_TEAMS = {
+    "الأهلي": "138995", "الاهلي": "138995", "أهلي": "138995",
+    "الزمالك": "138997", "زمالك": "138997",
+    "بيراميدز": "139838",
+}
+
+
+def season_name(today=None):
+    """اسم الموسم في الدوري المصري بيتغير في يوليو."""
+    today = today or datetime.now(CAIRO).date()
+    start = today.year if today.month >= 7 else today.year - 1
+    return f"{start}-{start + 1}"
+
+
+TEAM_AR = {
+    "Al Ahly": "الأهلي", "Zamalek": "الزمالك", "Pyramids": "بيراميدز",
+    "Al Masry": "المصري", "Ceramica Cleopatra": "سيراميكا كليوباترا",
+    "Al Ittihad Alexandria": "الاتحاد السكندري", "Asyut Petroleum": "بترول أسيوط",
+    "Ismaily": "الإسماعيلي", "ENPPI": "إنبي", "El Gouna": "الجونة",
+    "Smouha": "سموحة", "National Bank of Egypt": "البنك الأهلي",
+    "Pharco": "فاركو", "Zed": "زد", "Modern Sport": "مودرن سبورت",
+}
+
+
+def team_ar(name):
+    """اسم الفريق بالعربي لو معروف، وإلا زي ما جا من المصدر."""
+    name = (name or "").strip()
+    return TEAM_AR.get(name, name)
+
+
+def date_ar(value):
+    """2026-12-14 -> 14 ديسمبر."""
+    try:
+        found = datetime.strptime((value or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return (value or "")[:10]
+    return f"{found.day} {MONTHS[found.month - 1]}"
+
+
+def sports_quote(question):
+    """آخر ماتش لفريق معروف، بالنتيجة والتاريخ."""
+    text = question or ""
+    team = next((name for name in SPORTS_TEAMS if name in text), None)
+    if not team:
+        return None
+    data = http_json(SPORTSDB + "eventslast.php?id=" + SPORTS_TEAMS[team])
+    events = (data or {}).get("results") or []
+    if not events:
+        return None
+    return {"team": team, "event": events[0]}
+
+
+def league_table(question):
+    """أول ٥ فرق في جدول الدوري المصري بالنقط."""
+    data = http_json(SPORTSDB + "lookuptable.php?l=" + EGYPT_LEAGUE + "&s=" + season_name())
+    rows = (data or {}).get("table") or []
+    return rows[:5] if rows else None
 
 
 def wants_tomorrow(question):
@@ -2209,6 +2281,10 @@ def live_numbers_answer(question):
             jobs["crypto"] = pool.submit(crypto_quote)
         if "weather" in kinds:
             jobs["weather"] = pool.submit(weather_quote, question)
+        if "sports" in kinds:
+            jobs["sports"] = pool.submit(sports_quote, question)
+        if "table" in kinds:
+            jobs["table"] = pool.submit(league_table, question)
         for name, job in jobs.items():
             try:
                 data[name] = job.result()
@@ -2266,6 +2342,29 @@ def live_numbers_answer(question):
                                        or "eth" in text or "ethereum" in text):
             lines.append(f"• الإيثيريوم: {fmt_num(crypto['ethereum']['usd'], 2)} دولار.")
         sources.append(("أسعار العملات الرقمية (CoinGecko)", "https://www.coingecko.com"))
+    sports = data.get("sports")
+    if sports:
+        event = sports["event"]
+        home = team_ar(event.get("strHomeTeam"))
+        away = team_ar(event.get("strAwayTeam"))
+        home_score = event.get("intHomeScore")
+        away_score = event.get("intAwayScore")
+        played = (event.get("dateEvent") or "")[:10]
+        league = event.get("strLeague") or ""
+        if home_score is not None and away_score is not None:
+            line = f"• آخر ماتش {sports['team']}: {home} {home_score} - {away_score} {away}"
+            if league:
+                line += " — " + ("الدوري المصري" if league == "Egyptian Premier League" else league)
+            if played:
+                line += f"، يوم {date_ar(played)}"
+            lines.append(line + ".")
+        sources.append(("نتائج الماتشات (TheSportsDB)", "https://www.thesportsdb.com"))
+    table = data.get("table")
+    if table:
+        rows = [f"{row.get('intRank')}. {team_ar(row.get('strTeam'))} — {row.get('intPoints')} نقطة"
+                for row in table]
+        lines.append("• ترتيب الدوري المصري (أول ٥):\n" + "\n".join(rows))
+        sources.append(("ترتيب الدوري المصري (TheSportsDB)", "https://www.thesportsdb.com"))
     weather = data.get("weather")
     if weather:
         current, daily = weather["current"], weather["daily"]

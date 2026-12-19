@@ -1886,3 +1886,35 @@ def test_one_generic_word_does_not_pull_a_canned_answer():
     with mock, fake_web():
         at = start("سؤال")
     assert api.call_count == 1
+
+
+SPORTS_JSON = json.dumps({"results": [{
+    "strHomeTeam": "Al Ahly", "strAwayTeam": "Asyut Petroleum",
+    "intHomeScore": "4", "intAwayScore": "1", "dateEvent": "2026-12-14",
+    "strLeague": "Egyptian Premier League"}]})
+TABLE_JSON = json.dumps({"table": [
+    {"intRank": "1", "strTeam": "Pyramids", "intPoints": "33"},
+    {"intRank": "2", "strTeam": "Al Ahly", "intPoints": "26"}]})
+
+
+def test_match_result_comes_from_the_results_source():
+    api, mock = fake_api()
+    web = fake_web({"thesportsdb.com/api/v1/json/123/eventslast": (200, SPORTS_JSON)})
+    with mock, web:
+        at = start("نتيجة مباراة الأهلي النهارده؟")
+    check_no_error(at)
+    assert api.call_count == 0
+    answer = at.chat_message[1].markdown[1].value
+    assert "الأهلي 4 - 1 بترول أسيوط" in answer
+    assert "14 ديسمبر" in answer
+
+
+def test_league_table_comes_from_the_standings_source():
+    api, mock = fake_api()
+    web = fake_web({"lookuptable": (200, TABLE_JSON)})
+    with mock, web:
+        at = start("ترتيب الدوري المصري النهارده؟")
+    check_no_error(at)
+    assert api.call_count == 0
+    answer = at.chat_message[1].markdown[1].value
+    assert "بيراميدز" in answer and "33" in answer
