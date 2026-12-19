@@ -2233,7 +2233,12 @@ LIVE_KIND_WORDS = {
                "ethereum", "eth", "crypto", "عملة رقمية", "عملات رقمية"),
     "sports": ("نتيجة", "ماتش", "مباراة", "ماتشات", "كسب", "فاز", "خسر", "تعادل"),
     "population": ("عدد سكان", "عدد السكان", "سكان"),
-    "table": ("ترتيب الدوري", "جدول الدوري", "ترتيب الفرق", "ترتيب الدوري المصري"),
+    "table": ("ترتيب الدوري", "جدول الدوري", "ترتيب الفرق", "ترتيب الدوري المصري",
+              "ترتيب البريميرليج", "ترتيب الليجا", "ترتيب الكالتشيو",
+              "ترتيب البوندسليجا", "ترتيب الليج 1"),
+    "cup": ("دوري أبطال أوروبا", "دوري ابطال اوروبا", "دوري الأبطال", "دوري الابطال",
+            "أبطال أوروبا", "ابطال اوروبا", "الشامبيونز ليج", "الشامبيونز",
+            "champions league"),
     "weather": ("طقس", "الجو", "درجة الحرارة", "درجات الحرارة", "حرارة الجو",
                 "مطر", "أمطار", "امطار", "weather", "temperature"),
     "time": ("الساعة كام", "الساعه كام", "كام الساعة", "كام الساعه", "الوقت دلوقتي",
@@ -2305,6 +2310,11 @@ def live_kinds(question):
         kinds.discard("sports")
     if "table" in kinds and not any(word in text for word in ("ترتيب", "جدول")):
         kinds.discard("table")
+    # نتايج البطولة الأوروبية بس لما السؤال يقول نتايج أو ماتشات، مش "مين كسبها"
+    if "cup" in kinds and not any(word in text for word in
+                                  ("نتيجة", "نتايج", "نتائج", "ماتش", "مباراة",
+                                   "ماتشات", "مباريات")):
+        kinds.discard("cup")
     # "حرارة" في سؤال كيمياء أو فيزياء مش طقس
     if any(word in text for word in LIVE_SCIENCE_WORDS):
         kinds.discard("weather")
@@ -2317,8 +2327,8 @@ def live_kinds(question):
         return set()
     if "population" in kinds and not any(name in text for name in POP_COUNTRIES):
         kinds.discard("population")
-    if "weather" in kinds or "sports" in kinds or "table" in kinds or "population" in kinds \
-            or any(word in text for word in LIVE_PRICE_CUES):
+    if "weather" in kinds or "sports" in kinds or "table" in kinds or "cup" in kinds \
+            or "population" in kinds or any(word in text for word in LIVE_PRICE_CUES):
         return kinds
     return set()
 
@@ -2327,7 +2337,64 @@ def live_kinds(question):
 # البحث بيرجّع جدول مباريات مش نتايج، فالمصدر ده بيرجّع آخر ماتش بالنتيجة وترتيب
 # الفرق بالنقط. المفتاح "123" هو مفتاح التجربة المجاني بتاع الموقع.
 SPORTSDB = "https://www.thesportsdb.com/api/v1/json/123/"
-EGYPT_LEAGUE = "4829"   # الدوري المصري الممتاز
+# الدوريات اللي بنعرض ترتيبها. الطالب بيسأل عن الكورة الأوروبية كتير، والمصدر
+# واحد فمفيش سبب يبقى الدوري المصري هو الوحيد.
+SPORTS_LEAGUES = (
+    {"id": "4829", "name": "الدوري المصري الممتاز", "short": "الدوري المصري",
+     "source": "Egyptian Premier League",
+     "keys": ("الدوري المصري", "الدوري الممتاز", "المصري")},
+    {"id": "4328", "name": "الدوري الإنجليزي الممتاز", "short": "الدوري الإنجليزي",
+     "source": "English Premier League",
+     "keys": ("الإنجليزي", "الانجليزي", "البريميرليج", "بريميرليج", "البريمير ليج",
+              "بريمير ليج", "إنجلترا", "انجلترا", "premier league")},
+    {"id": "4335", "name": "الدوري الإسباني", "short": "الدوري الإسباني",
+     "source": "Spanish La Liga",
+     "keys": ("الإسباني", "الاسباني", "الليجا", "لاليجا", "إسبانيا", "اسبانيا",
+              "la liga")},
+    {"id": "4332", "name": "الدوري الإيطالي", "short": "الدوري الإيطالي",
+     "source": "Italian Serie A",
+     "keys": ("الإيطالي", "الايطالي", "الكالتشيو", "كالتشيو", "سيري آ", "إيطاليا",
+              "ايطاليا", "serie a")},
+    {"id": "4331", "name": "الدوري الألماني", "short": "الدوري الألماني",
+     "source": "German Bundesliga",
+     "keys": ("الألماني", "الالماني", "البوندسليجا", "بوندسليجا", "ألمانيا", "المانيا",
+              "bundesliga")},
+    {"id": "4334", "name": "الدوري الفرنسي", "short": "الدوري الفرنسي",
+     "source": "French Ligue 1",
+     "keys": ("الفرنسي", "الفرنساوى", "الليج 1", "ليج 1", "فرنسا", "ligue 1")},
+)
+# دوري أبطال أوروبا: المصدر مفيهوش جدول للبطولة، فبنعرض آخر النتايج بس. لو
+# الطالب سأل عن الترتيب منجاوبش من عندنا.
+EUROPE_CUP = {
+    "id": "4480", "name": "دوري أبطال أوروبا", "short": "دوري أبطال أوروبا",
+    "source": "UEFA Champions League",
+    "keys": ("دوري أبطال أوروبا", "دوري ابطال اوروبا", "دوري الأبطال", "دوري الابطال",
+             "أبطال أوروبا", "ابطال اوروبا", "الشامبيونز ليج", "الشامبيونز",
+             "champions league"),
+}
+
+
+def is_europe_cup(question):
+    text = (question or "").lower()
+    return any(key in text for key in EUROPE_CUP["keys"])
+
+
+def pick_league(question):
+    """الدوري اللي السؤال بيتكلم عنه، والمصري هو الافتراضي."""
+    text = (question or "").lower()
+    for league in SPORTS_LEAGUES:
+        if any(key in text for key in league["keys"]):
+            return league
+    return SPORTS_LEAGUES[0]
+
+
+def league_ar(source_name):
+    """اسم الدوري بالعربي زي ما المصدر بيسميه، وإلا زي ما جا."""
+    name = (source_name or "").strip()
+    for league in SPORTS_LEAGUES + (EUROPE_CUP,):
+        if league["source"] == name:
+            return league["short"]
+    return name
 SPORTS_TEAMS = {
     "الأهلي": "138995", "الاهلي": "138995", "أهلي": "138995",
     "الزمالك": "138997", "زمالك": "138997",
@@ -2349,6 +2416,44 @@ TEAM_AR = {
     "Ismaily": "الإسماعيلي", "ENPPI": "إنبي", "El Gouna": "الجونة",
     "Smouha": "سموحة", "National Bank of Egypt": "البنك الأهلي",
     "Pharco": "فاركو", "Zed": "زد", "Modern Sport": "مودرن سبورت",
+    # أندية الدوريات الأوروبية الكبيرة، عشان الترتيب يتقري بالعربي
+    "Arsenal": "أرسنال", "Manchester City": "مانشستر سيتي",
+    "Manchester United": "مانشستر يونايتد", "Liverpool": "ليفربول",
+    "Chelsea": "تشيلسي", "Tottenham Hotspur": "توتنهام", "Tottenham": "توتنهام",
+    "Newcastle United": "نيوكاسل", "Newcastle": "نيوكاسل",
+    "Aston Villa": "أستون فيلا", "Brighton and Hove Albion": "برايتون",
+    "Brighton": "برايتون", "West Ham United": "وست هام", "West Ham": "وست هام",
+    "Crystal Palace": "كريستال بالاس", "Nottingham Forest": "نوتنغهام فورست",
+    "Everton": "إيفرتون", "Fulham": "فولهام", "Brentford": "برينتفورد",
+    "Bournemouth": "بورنموث", "Wolverhampton Wanderers": "ولفرهامبتون",
+    "Wolves": "ولفرهامبتون", "Leeds United": "ليدز", "Sunderland": "سندرلاند",
+    "Burnley": "بيرنلي", "Real Madrid": "ريال مدريد", "Barcelona": "برشلونة",
+    "Atletico Madrid": "أتلتيكو مدريد", "Atlético Madrid": "أتلتيكو مدريد",
+    "Athletic Club": "أتلتيك بلباو", "Villarreal": "فياريال", "Real Betis": "ريال بيتيس",
+    "Real Sociedad": "ريال سوسيداد", "Sevilla": "إشبيلية", "Valencia": "فالنسيا",
+    "Girona": "خيرونا", "Celta Vigo": "سيلتا فيغو", "Mallorca": "مايوركا",
+    "Osasuna": "أوساسونا", "Getafe": "خيتافي", "Rayo Vallecano": "رايو فاييكانو",
+    "Espanyol": "إسبانيول", "Juventus": "يوفنتوس", "Inter Milan": "إنتر ميلان",
+    "Inter": "إنتر ميلان", "AC Milan": "ميلان", "Milan": "ميلان", "Napoli": "نابولي",
+    "Roma": "روما", "Lazio": "لاتسيو", "Atalanta": "أتالانتا", "Fiorentina": "فيورنتينا",
+    "Bologna": "بولونيا", "Torino": "تورينو", "Udinese": "أودينيزي", "Genoa": "جنوى",
+    "Como": "كومو", "Cagliari": "كالياري", "Sassuolo": "ساسولو", "Lecce": "ليتشي",
+    "Hellas Verona": "فيرونا", "Verona": "فيرونا", "Parma": "بارما",
+    "Cremonese": "كريمونيزي", "Pisa": "بيزا", "Bayern Munich": "بايرن ميونخ",
+    "Borussia Dortmund": "بوروسيا دورتموند", "Bayer Leverkusen": "باير ليفركوزن",
+    "RB Leipzig": "لايبزيغ", "Eintracht Frankfurt": "أينتراخت فرانكفورت",
+    "VfB Stuttgart": "شتوتغارت", "Stuttgart": "شتوتغارت", "SC Freiburg": "فرايبورغ",
+    "Freiburg": "فرايبورغ", "VfL Wolfsburg": "فولفسبورغ", "Wolfsburg": "فولفسبورغ",
+    "Union Berlin": "يونيون برلين", "Werder Bremen": "فيردر بريمن", "Mainz 05": "ماينز",
+    "Mainz": "ماينز", "Hoffenheim": "هوفنهايم", "Augsburg": "أوغسبورغ",
+    "Borussia Mönchengladbach": "مونشنغلادباخ", "Hamburger SV": "هامبورغ",
+    "Hamburg": "هامبورغ", "FC Cologne": "كولن", "Cologne": "كولن", "Koln": "كولن",
+    "St. Pauli": "سانت باولي", "Heidenheim": "هايدنهايم",
+    "Paris Saint-Germain": "باريس سان جيرمان", "Marseille": "مارسيليا",
+    "Monaco": "موناكو", "Lille": "ليل", "Lyon": "ليون", "Nice": "نيس", "Lens": "لانس",
+    "Rennes": "رين", "Strasbourg": "ستراسبورغ", "Nantes": "نانت", "Toulouse": "تولوز",
+    "Brest": "بريست", "Auxerre": "أوكسير", "Angers": "أنجيه", "Le Havre": "لوهافر",
+    "Metz": "ميتز", "Lorient": "لوريان", "Paris FC": "باريس إف سي",
 }
 
 
@@ -2431,10 +2536,29 @@ def sports_quote(question):
 
 
 def league_table(question):
-    """أول ٥ فرق في جدول الدوري المصري بالنقط."""
-    data = http_json(SPORTSDB + "lookuptable.php?l=" + EGYPT_LEAGUE + "&s=" + season_name())
+    """أول ٥ فرق في جدول الدوري اللي السؤال عنه."""
+    if is_europe_cup(question):
+        return None
+    league = pick_league(question)
+    data = http_json(SPORTSDB + "lookuptable.php?l=" + league["id"] + "&s=" + season_name())
     rows = (data or {}).get("table") or []
-    return rows[:5] if rows else None
+    if not rows:
+        return None
+    return {"league": league, "rows": rows[:5]}
+
+
+def cup_results(question):
+    """آخر نتايج دوري أبطال أوروبا، لأن مفيش جدول للبطولة في المصدر."""
+    if not is_europe_cup(question):
+        return None
+    data = http_json(SPORTSDB + "eventspastleague.php?id=" + EUROPE_CUP["id"])
+    events = (data or {}).get("events") or []
+    played = [event for event in events
+              if event.get("intHomeScore") is not None and event.get("intAwayScore") is not None]
+    if not played:
+        return None
+    played.sort(key=lambda event: event.get("dateEvent") or "", reverse=True)
+    return played[:4]
 
 
 def wants_tomorrow(question):
@@ -2550,6 +2674,8 @@ def live_numbers_answer(question):
             jobs["sports"] = pool.submit(sports_quote, question)
         if "table" in kinds:
             jobs["table"] = pool.submit(league_table, question)
+        if "cup" in kinds:
+            jobs["cup"] = pool.submit(cup_results, question)
         if "population" in kinds:
             jobs["population"] = pool.submit(population_quote, question)
         for name, job in jobs.items():
@@ -2627,7 +2753,7 @@ def live_numbers_answer(question):
         if home_score is not None and away_score is not None:
             line = f"• آخر ماتش {sports['team']}: {home} {home_score} - {away_score} {away}"
             if league:
-                line += " — " + ("الدوري المصري" if league == "Egyptian Premier League" else league)
+                line += " — " + league_ar(league)
             if played:
                 line += f"، يوم {date_ar(played)}"
             lines.append(line + ".")
@@ -2635,9 +2761,23 @@ def live_numbers_answer(question):
     table = data.get("table")
     if table:
         rows = [f"{row.get('intRank')}. {team_ar(row.get('strTeam'))} — {row.get('intPoints')} نقطة"
-                for row in table]
-        lines.append("• ترتيب الدوري المصري (أول ٥):\n" + "\n".join(rows))
-        sources.append(("ترتيب الدوري المصري (TheSportsDB)", "https://www.thesportsdb.com"))
+                for row in table["rows"]]
+        name = table["league"]["short"]
+        lines.append(f"• ترتيب {name} (أول ٥):\n" + "\n".join(rows))
+        sources.append((f"ترتيب {name} (TheSportsDB)", "https://www.thesportsdb.com"))
+    cup = data.get("cup")
+    if cup:
+        rows = []
+        for event in cup:
+            home = team_ar(event.get("strHomeTeam"))
+            away = team_ar(event.get("strAwayTeam"))
+            played = (event.get("dateEvent") or "")[:10]
+            line = f"• {home} {event.get('intHomeScore')} - {event.get('intAwayScore')} {away}"
+            if played:
+                line += f"، يوم {date_ar(played)}"
+            rows.append(line)
+        lines.append("• آخر نتايج دوري أبطال أوروبا:\n" + "\n".join(rows))
+        sources.append(("نتايج دوري أبطال أوروبا (TheSportsDB)", "https://www.thesportsdb.com"))
     weather = data.get("weather")
     if weather:
         current, daily = weather["current"], weather["daily"]
