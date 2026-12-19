@@ -833,7 +833,7 @@ def test_cache_works_next_day_then_expires_after_two_days():
         at = start(question)
         first_time = at.session_state["messages"][1]["generated_at"]
         store = at.session_state["reply_cache"]
-        entry = store[(question, ())]
+        entry = store[(2, question, ())]
 
         # بعد يوم: الرد لسه محفوظ، فمفيش أي نداء جديد
         entry["expires_at"] = _time.time() + 24 * 60 * 60
@@ -843,7 +843,7 @@ def test_cache_works_next_day_then_expires_after_two_days():
         assert dates_below_bubbles(at)
 
         # بعد يومين: الكاش خلص، فبيسأل الموديل تاني
-        store[(question, ())]["expires_at"] = _time.time() - 1
+        store[(2, question, ())]["expires_at"] = _time.time() - 1
         at = repeat(at, question)
         assert api.call_count == 2
         assert at.chat_message[1].markdown[1].value == "رد جديد بعد انتهاء الكاش"
