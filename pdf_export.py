@@ -36,23 +36,190 @@ BULLET = "•"
 SUB_DIGITS = "₀₁₂₃₄₅₆₇₈₉"
 SUP_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 
-LATEX_WORDS = {
-    "rightarrow": "→", "to": "→", "longrightarrow": "⟶", "leftarrow": "←",
-    "leftrightarrow": "↔", "times": "×", "div": "÷", "cdot": "·", "pm": "±",
-    "approx": "≈", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠",
-    "Delta": "Δ", "alpha": "α", "beta": "β", "gamma": "γ", "theta": "θ",
-    "lambda": "λ", "mu": "μ", "pi": "π", "rho": "ρ", "sigma": "σ", "omega": "ω",
-    "infty": "∞", "sum": "∑", "int": "∫", "sqrt": "√", "degree": "°",
-    "left": "", "right": "", "text": "", "mathrm": "", "mathbf": "",
-    "quad": "  ", "qquad": "   ", ",": " ", ";": " ", ":": " ", "!": "",
-    "\\": "\n",
+SUB = {
+    "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆",
+    "7": "₇", "8": "₈", "9": "₉", "+": "₊", "-": "₋", "=": "₌",
+    "(": "₍", ")": "₎", "a": "ₐ", "e": "ₑ", "h": "ₕ", "i": "ᵢ", "j": "ⱼ",
+    "k": "ₖ", "l": "ₗ", "m": "ₘ", "n": "ₙ", "o": "ₒ", "p": "ₚ", "r": "ᵣ",
+    "s": "ₛ", "t": "ₜ", "u": "ᵤ", "v": "ᵥ", "x": "ₓ",
 }
+SUP = {
+    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶",
+    "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "=": "⁼",
+    "(": "⁽", ")": "⁾", "n": "ⁿ", "i": "ⁱ",
+}
+
+GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "Delta": "Δ",
+    "epsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ", "lambda": "λ",
+    "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ",
+    "Sigma": "Σ", "tau": "τ", "phi": "φ", "chi": "χ", "psi": "ψ",
+    "omega": "ω", "Omega": "Ω",
+}
+FUNCTIONS = {
+    name: name for name in (
+        "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos",
+        "arctan", "sinh", "cosh", "tanh", "log", "ln", "exp", "lim",
+        "max", "min", "det", "gcd", "mod",
+    )
+}
+SYMBOLS = {
+    "circ": "°", "degree": "°", "angle": "∠", "perp": "⊥", "parallel": "∥",
+    "rightarrow": "→", "to": "→", "longrightarrow": "⟶", "leftarrow": "←",
+    "leftrightarrow": "↔", "Rightarrow": "⇒", "Leftrightarrow": "⇔",
+    "times": "×", "div": "÷", "cdot": "·", "pm": "±", "mp": "∓",
+    "approx": "≈", "sim": "∼", "propto": "∝", "neq": "≠", "ne": "≠",
+    "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "ll": "≪", "gg": "≫",
+    "infty": "∞", "sum": "∑", "prod": "∏", "int": "∫", "partial": "∂",
+    "nabla": "∇", "forall": "∀", "exists": "∃", "in": "∈", "notin": "∉",
+    "subset": "⊂", "cup": "∪", "cap": "∩", "emptyset": "∅", "cong": "≅",
+    "equiv": "≡", "dots": "…", "ldots": "…", "cdots": "…", "therefore": "∴",
+    "because": "∵", "frac": "", "sqrt": "",
+}
+# أوامر بتتشال من غير ما تسيب أثر (أقواس وأشكال بتتولى إحنا رسمها)
+STRUCTURAL = {
+    "text", "mathrm", "mathbf", "mathit", "operatorname", "left", "right",
+    "big", "Big", "bigg", "Bigg", "displaystyle", "overline", "bar", "vec",
+    "hat", "underline", "mathdefault",
+}
+SPACES = {
+    "quad": "  ", "qquad": "   ", ",": " ", ";": " ", ":": " ", "!": "",
+    " ": " ", "\\": "\n",
+}
+
+
+def _read_group(text, index):
+    """بيقرا اللي جوه {..} (بيدعم التداخل) أو محرف واحد بعد \frac و\sqrt."""
+    while index < len(text) and text[index] == " ":
+        index += 1
+    if index >= len(text):
+        return None, index
+    if text[index] == "{":
+        depth = 0
+        for position in range(index, len(text)):
+            if text[position] == "{":
+                depth += 1
+            elif text[position] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[index + 1:position], position + 1
+        return None, len(text)
+    return text[index], index + 1
+
+
+def _compound(part):
+    """هل الجزء محتاج أقواس؟ (a+b لأ، 12 لأ)"""
+    return bool(re.search(r"[+\-=<>≤≥×·/\s]", part))
+
+
+def _replace_fracs(text):
+    """\\frac{a}{b} → a/b، وبتدعم التداخل و\\frac12 والكسور المركبة."""
+    out = []
+    index = 0
+    while index < len(text):
+        if text.startswith("\\frac", index):
+            numerator, after_num = _read_group(text, index + 5)
+            denominator, after_den = _read_group(text, after_num)
+            if numerator is None or denominator is None:
+                out.append(text[index:index + 5])
+                index += 5
+                continue
+            top = _replace_fracs(numerator)
+            bottom = _replace_fracs(denominator)
+            if _compound(top):
+                top = f"({top})"
+            if _compound(bottom):
+                bottom = f"({bottom})"
+            out.append(f"{top}/{bottom}")
+            index = after_den
+        else:
+            out.append(text[index])
+            index += 1
+    return "".join(out)
+
+
+def _replace_sqrt(text):
+    """\\sqrt{x} → √x و\\sqrt[3]{x} → ∛x، وبتحط أقواس لو جواه عملية."""
+    out = []
+    index = 0
+    while index < len(text):
+        if text.startswith("\\sqrt", index):
+            cursor = index + 5
+            degree = None
+            if cursor < len(text) and text[cursor] == "[":
+                closing = text.find("]", cursor)
+                if closing != -1:
+                    degree = text[cursor + 1:closing]
+                    cursor = closing + 1
+            body, after = _read_group(text, cursor)
+            if body is None:
+                out.append(text[index:index + 5])
+                index += 5
+                continue
+            inner = _replace_sqrt(_replace_fracs(body))
+            if _compound(inner):
+                inner = f"({inner})"
+            if degree and degree.strip() == "3":
+                out.append(f"∛{inner}")
+            elif degree:
+                out.append(f"√[{degree}]{inner}")
+            else:
+                out.append(f"√{inner}")
+            index = after
+        else:
+            out.append(text[index])
+            index += 1
+    return "".join(out)
+
+
+def _scripts(text):
+    """_{..} و ^{..} → أشكال منخفضة ومرتفعة حقيقية."""
+    def convert(group, table):
+        converted = []
+        for char in group:
+            if char not in table:
+                return f"({group})"
+            converted.append(table[char])
+        return "".join(converted)
+
+    text = re.sub(r"\^\{([^{}]*)\}", lambda m: convert(m.group(1), SUP), text)
+    text = re.sub(r"_\{([^{}]*)\}", lambda m: convert(m.group(1), SUB), text)
+    text = re.sub(r"\^([A-Za-z0-9+\-=])", lambda m: convert(m.group(1), SUP), text)
+    text = re.sub(r"_([A-Za-z0-9+\-=])", lambda m: convert(m.group(1), SUB), text)
+    return text.replace("^°", "°")
+
+
+def _command(match):
+    name = match.group(1)
+    if name in SPACES:
+        return SPACES[name]
+    if name in SYMBOLS:
+        return SYMBOLS[name]
+    if name in GREEK:
+        return GREEK[name]
+    if name in FUNCTIONS:
+        return name
+    if name in STRUCTURAL:
+        return ""
+    return name  # أمر مش معروف: بنسيب اسمه بدل ما نشيل الكلام
+
+
+def _clean_latex(text):
+    """بيحوّل صيغة الموديل الرياضية لنص عادي مقروء: كسور، جذور، أسس، رموز."""
+    text = _replace_fracs(text)
+    text = _replace_sqrt(text)
+    text = re.sub(r"\\([A-Za-z]+|[,;:!\\ ])", _command, text)
+    text = text.replace("$", "")
+    text = _scripts(text)
+    text = text.replace("{", "").replace("}", "")
+    return re.sub(r"[ \t]{2,}", " ", text)
+
 
 # إيموجي ورموز مش موجودة في الخط: بنشيلها بدل ما تطلع مربعات
 EMOJI_RE = re.compile(
     "[" "\U0001F000-\U0001FAFF" "\U00002600-\U000027BF" "\U0001F1E6-\U0001F1FF"
     "\u2b00-\u2bff\u2705\u2714\u2716\u2764\ufe0f\u200d\u20e3"
-    "\U0001F900-\U0001F9FF" "\U0001F1E6-\U0001F1FF" "]+"
+    "\U0001F900-\U0001F9FF" "]+"
 )
 
 _COVERAGE = None
@@ -78,29 +245,6 @@ def drop_unsupported(text):
         elif unicodedata.combining(char):
             kept.append(char)
     return "".join(kept)
-
-
-def _clean_latex(text):
-    """بيحوّل صيغة الموديل الرياضية لنص عادي مقروء: $، \\text، _4، ^2، \\times، \\frac."""
-    def _word(match):
-        return LATEX_WORDS.get(match.group(1), "")
-
-    # الكسور الأول قبل ما الأقواس تتشال: \frac{1}{2} بتطلع 1/2
-    text = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"\1/\2", text)
-    text = re.sub(r"\\([A-Za-z]+|[,;:!\\])", _word, text)
-    text = text.replace("$", "").replace("{", "").replace("}", "")
-
-    def _sub(match):
-        digits = match.group(1)
-        return "".join(SUB_DIGITS[int(d)] if d.isdigit() else d for d in digits)
-
-    def _sup(match):
-        digits = match.group(1)
-        return "".join(SUP_DIGITS[int(d)] if d.isdigit() else d for d in digits)
-
-    text = re.sub(r"_\{?([0-9A-Za-z])\}?", _sub, text)
-    text = re.sub(r"\^\{?([0-9])\}?", _sup, text)
-    return text
 
 
 def clean_text(text):
@@ -268,19 +412,43 @@ class AnswerPDF(FPDF):
         self._space(1.6)
 
     def formula(self, text):
-        """سطر معادلة: بيتعرض في سطر لوحده، أصغر شوية، وبمسافة من الجانبين."""
+        """سطر معادلة: بيتعرض في سطر لوحده، وكل وحدة فيه بتترسم باتجاهها الصح.
+
+        العربي في السطر بيتكتب من اليمين، والجزء اللاتيني/الرياضي بيتكتب من
+        الشمال لليمين جواه، فالأقواس والأرقام مبتتقلبش وسط بعضها.
+        """
         text = clean_text(text).strip()
         if not text:
             return
         self.set_font("rifai", size=11.2)
         self.set_text_color(*NAVY)
-        width = self.w - self.l_margin - self.r_margin - 8
-        for line in _wrap_words(self, text, width):
+        right = self.w - self.r_margin
+        available = right - self.l_margin - 8
+        # المسافات بتتشال من أطراف الوحدات وبعدين بنحط فراغ ثابت بينهم،
+        # عشان العربي ميلزقش في اللاتيني (1/2و بدل 1/2 و)
+        segments = [piece.strip() for piece, _ in direction_segments(text)]
+        segments = [piece for piece in segments if piece]
+        gap = 1.1
+        widths = [self.get_string_width(piece) for piece in segments]
+        if sum(widths) + gap * max(0, len(segments) - 1) <= available:
             if self.get_y() + 8 > self.h - self.b_margin:
                 self.add_page()
-            self.set_x(self.l_margin + 4)
-            self.cell(width, 8, line, align="R")
-            self.set_y(self.get_y() + 8)
+            top = self.get_y()
+            x = right - 4
+            for index, (segment, width) in enumerate(zip(segments, widths)):
+                if index:
+                    x -= gap
+                x -= width
+                self.set_xy(x, top)
+                self.cell(width, 8, segment, align="L")
+            self.set_y(top + 8)
+        else:
+            for line in _wrap_words(self, text, available):
+                if self.get_y() + 8 > self.h - self.b_margin:
+                    self.add_page()
+                self.set_x(self.l_margin + 4)
+                self.cell(available, 8, line, align="R")
+                self.set_y(self.get_y() + 8)
         self._space(2.4)
 
     def rule(self):
@@ -289,6 +457,21 @@ class AnswerPDF(FPDF):
         self.set_line_width(0.2)
         self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
         self._space(3)
+
+
+ARABIC_CHAR = re.compile(r"[\u0600-\u06FF]")
+
+
+def direction_segments(text):
+    """بيقسم السطر لوحدات متتالية بنفس الاتجاه (عربي / لاتيني) بالترتيب المنطقي."""
+    segments = []
+    for char in text:
+        arabic = bool(ARABIC_CHAR.match(char))
+        if segments and segments[-1][1] == arabic:
+            segments[-1][0].append(char)
+        else:
+            segments.append(([char], arabic))
+    return [("".join(chars), arabic) for chars, arabic in segments]
 
 
 def table_row(line):
