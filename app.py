@@ -269,15 +269,22 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 
 /* ===== حالة التسجيل: نفس بنفسج التطبيق، مفيش أي أحمر ===== */
-/* الموجة اللي بتتحرك أثناء التسجيل بتيجي حمرا من ستريمليت، فبنلفّ لونها
-   للبنفسجي بلون التطبيق نفسه، وبنخليها ناعمة مش صارخة. */
+/* ستريمليت بترسم موجة حمرا وقت التسجيل. بنشيلها ونرسم موجة بنفسجية بنفسنا،
+   متحركة بسلاسة (تحريك خلفية CSS مش إطارات)، وبنفس لون الكبسولة. */
 [data-testid="stChatInput"] div[class*="e1p9v2yr11"] > div {
-    filter: hue-rotate(268deg) saturate(1.1) brightness(1.25);
-    animation: rf-wave 1.8s ease-in-out infinite;
+    background-color: transparent !important;
+    background-image: url("data:image/svg+xml,<svg xmlns='http%3A//www.w3.org/2000/svg' width='120' height='32'><g fill='%23b06bff'><rect x='0' y='6' width='3' height='20' rx='1.5'/><rect x='6' y='7' width='3' height='18' rx='1.5'/><rect x='12' y='9' width='3' height='14' rx='1.5'/><rect x='18' y='8' width='3' height='16' rx='1.5'/><rect x='24' y='12' width='3' height='8' rx='1.5'/><rect x='30' y='10' width='3' height='12' rx='1.5'/><rect x='36' y='5' width='3' height='22' rx='1.5'/><rect x='42' y='10' width='3' height='12' rx='1.5'/><rect x='48' y='6' width='3' height='20' rx='1.5'/><rect x='54' y='3' width='3' height='26' rx='1.5'/><rect x='60' y='12' width='3' height='8' rx='1.5'/><rect x='66' y='5' width='3' height='22' rx='1.5'/><rect x='72' y='4' width='3' height='24' rx='1.5'/><rect x='78' y='12' width='3' height='8' rx='1.5'/><rect x='84' y='10' width='3' height='12' rx='1.5'/><rect x='90' y='9' width='3' height='14' rx='1.5'/><rect x='96' y='9' width='3' height='14' rx='1.5'/><rect x='102' y='10' width='3' height='12' rx='1.5'/><rect x='108' y='4' width='3' height='24' rx='1.5'/><rect x='114' y='10' width='3' height='12' rx='1.5'/></g></svg>") !important;
+    background-repeat: repeat-x !important;
+    background-size: 120px 32px !important;
+    filter: none !important;
+    animation: rf-wave 1.6s linear infinite;
+}
+[data-testid="stChatInput"] div[class*="e1p9v2yr11"] > div > * {
+    display: none !important;
 }
 @keyframes rf-wave {
-    0%, 100% { opacity: 0.75; }
-    50% { opacity: 1; }
+    from { background-position-x: 0; }
+    to { background-position-x: -120px; }
 }
 [data-testid="stChatInputCancelButton"],
 [data-testid="stChatInputApproveButton"] {
@@ -304,8 +311,8 @@ header[data-testid="stHeader"] { background: transparent; }
     width: 14px !important;
     height: 14px !important;
 }
-[data-testid="stChatInput"]:has(textarea:not(:placeholder-shown))
-    [data-testid="stChatInputSubmitButton"] {
+
+[data-testid="stChatInputSubmitButton"] {
     color: #ffffff !important;
     background: linear-gradient(140deg, #a855f7, #7c3aed) !important;
     box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.45),
@@ -906,6 +913,10 @@ VOICE_EMPTY_MARK = "فاضي"
 # لو جروك وقع وحد جوجل كمان خلص، بنقفل الريكورد شوية بدل ما كل طالب
 # يستنى المحاولات من الأول. عشر دقايق كافية والحد بيتجدد بعدها.
 VOICE_COOLDOWN_SECONDS = 600
+# آخر حل لو جروك وجوجل وقعوا: موديل صغير جوه التطبيق نفسه، من غير أي خدمة برة.
+# مقفول افتراضيًا، وبيتفتح بـRIFAI_VOICE_LOCAL=1 للتجربة بس.
+LOCAL_WHISPER_MODEL = "small"
+VOICE_FORCE_LOCAL = os.environ.get("RIFAI_VOICE_LOCAL") == "1"
 # حالة الريكورد المشتركة بين الجلسات: امتى يرجع يشتغل بعد ما الطريقين وقعوا
 VOICE_STATE = {"down_until": 0.0, "lock": threading.Lock()}
 VOICE_PROMPT = (
@@ -4250,6 +4261,33 @@ def transcribe_voice_with_gemini(data, mime):
     return reply_text(response)
 
 
+def local_whisper_model():
+    """بيحمّل الموديل المحلي مرة واحدة ويفضل في الذاكرة."""
+    with VOICE_STATE["lock"]:
+        model = VOICE_STATE.get("model")
+    if model is None:
+        from faster_whisper import WhisperModel
+        model = WhisperModel(LOCAL_WHISPER_MODEL, device="cpu", compute_type="int8")
+        with VOICE_STATE["lock"]:
+            VOICE_STATE["model"] = model
+    return model
+
+
+def transcribe_voice_local(data):
+    """آخر حل: الموديل الصغير بيحوّل التسجيل لنص جوه التطبيق نفسه."""
+    model = local_whisper_model()
+    path = "/tmp/rifai_voice.wav"
+    with open(path, "wb") as handle:
+        handle.write(data)
+    segments, _info = model.transcribe(
+        path, language="ar", beam_size=1,
+        initial_prompt="الخلية النباتية، الخلية الحيوانية، المعادلة الموزونة، "
+                       "الفيزياء، الكيمياء، الأحياء",
+        vad_filter=True,
+    )
+    return "".join(segment.text for segment in segments).strip()
+
+
 def transcribe_voice(uploaded):
     """بيحوّل تسجيل الطالب لنص، وبيرفع FileProblem برسالة عربية لو حصلت مشكلة."""
     try:
@@ -4271,8 +4309,11 @@ def transcribe_voice(uploaded):
         raise FileProblem(MSG_VOICE_OFF)
     key = groq_key()
     said = ""
+    if VOICE_FORCE_LOCAL:
+        # للتجربة بس: بنتخطى جروك وجوجل عشان نشوف الموديل المحلي شغال لوحده
+        print("[rifai:voice_local_forced]", file=sys.stderr, flush=True)
     # الأول جروك، وبعديه جوجل: الطالب مش هيخسر الريكورد لو جروك خلص
-    if key:
+    if key and not VOICE_FORCE_LOCAL:
         for attempt in range(GROQ_WHISPER_RETRIES + 1):
             try:
                 said = clean_transcript(groq_transcribe(key, data, mime))
@@ -4289,12 +4330,19 @@ def transcribe_voice(uploaded):
             except Exception as error:
                 log_error("voice_groq_failed", error)
                 break
-    if not said:
+    if not said and not VOICE_FORCE_LOCAL:
         try:
             said = clean_transcript(transcribe_voice_with_gemini(data, mime))
             print("[rifai:voice_gemini_fallback] used", file=sys.stderr, flush=True)
         except Exception as error:
             log_error("voice_fallback_failed", error)
+    if not said:
+        # آخر حل: الموديل الصغير المحلي، وبعده الرسالة الهادية
+        try:
+            said = clean_transcript(transcribe_voice_local(data))
+            print("[rifai:voice_local] used", file=sys.stderr, flush=True)
+        except Exception as error:
+            log_error("voice_local_failed", error)
             mark_voice_down()
             raise FileProblem(MSG_VOICE_OFF) from error
     # "فاضي" أو نص من حرف واحد: مفيش سؤال يتسأل، فبنقول للطالب يسجّل تاني
