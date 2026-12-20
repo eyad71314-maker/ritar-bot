@@ -3929,19 +3929,24 @@ RF_WAVE_HTML = """
 
   function head() {
     var h = document.head;
-    if (!h.querySelector('link[rel="manifest"]')) {
-      var l = document.createElement('link');
-      l.rel = 'manifest';
-      l.href = '/app/static/static/manifest.json';
-      h.appendChild(l);
+    var MINE = '/app/static/static/manifest.json';
+    var links = h.querySelectorAll('link[rel="manifest"]');
+    var link = null;
+    for (var i = 0; i < links.length; i++) {
+      if (link === null) { link = links[i]; }
+      else if (links[i].parentNode) { links[i].parentNode.removeChild(links[i]); }
     }
-    if (!h.querySelector('link[rel="apple-touch-icon"]')) {
-      var a = document.createElement('link');
-      a.rel = 'apple-touch-icon';
-      a.href = '/app/static/static/manifest.json';
-      h.appendChild(a);
+    if (link) { link.href = MINE; }
+    else {
+      link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = MINE;
+      h.appendChild(link);
     }
-    if (!h.querySelector('meta[name="theme-color"]')) {
+    var themes = h.querySelectorAll('meta[name="theme-color"]');
+    if (themes.length) {
+      for (var j = 0; j < themes.length; j++) { themes[j].setAttribute('content', '#7c3aed'); }
+    } else {
       var m = document.createElement('meta');
       m.name = 'theme-color';
       m.content = '#7c3aed';
