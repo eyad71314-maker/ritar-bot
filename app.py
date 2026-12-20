@@ -46,6 +46,15 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
 
+/* ===== إزالة إطار وضع التضمين (الخط الفاتح حوالين الشاشة) ===== */
+[class*="_streamlitAppContainer_"],
+[class*="_streamlitAppContainer_"] > div {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #0b0714 !important;
+}
+
 /* ===== الأساس: الخط، الاتجاه، والخلفية ===== */
 html, body {
     direction: rtl;
@@ -1056,7 +1065,8 @@ with st.container(key="rf-inject-css"):
   var css = '[class*="_container_1upux_"],[class*="_hostedName_1upux_"],'
           + '[data-testid="stAppEmbedMenu"]{display:none !important;}'
           + 'html,body{background:#0b0714 !important;}'
-          + '[class*="_streamlitAppContainer_"]{height:auto !important;min-height:100vh !important;}';
+          + '[class*="_streamlitAppContainer_"]{height:auto !important;min-height:100vh !important;'
+          + 'border:0 !important;border-radius:0 !important;box-shadow:none !important;}';
   var w = window;
   for (var i = 0; i < 4; i++) {
     try {
