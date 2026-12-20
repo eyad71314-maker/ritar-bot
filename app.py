@@ -610,8 +610,8 @@ header[data-testid="stHeader"] { background: transparent; }
     padding-bottom: 1.5rem;
 }
 [data-testid="stMainBlockContainer"]:has(.w-goals) {
-    padding-top: 0.6rem;
-    padding-bottom: 0.5rem;
+    padding-top: 1rem;
+    padding-bottom: 0;
 }
 /* دخول الشاشة: شفافية وحركة خفيفة بدل أي ريلود */
 @keyframes screenIn {
@@ -708,30 +708,33 @@ header[data-testid="stHeader"] { background: transparent; }
 .w-foot.fixed {
     margin: 1.1rem 0 0.5rem;
 }
-.w-foot.tight { margin-top: 1.4rem; }
+.w-foot.tight { margin-top: 0.15rem; }
+/* نوتة شاشة الأهداف أصغر شوية عشان الشاشة تبان كاملة على الموبايل الصغير */
+.w-foot.tight .w-cap { font-size: 0.68rem; line-height: 1.2; }
+.w-foot.tight .w-name { margin-top: 1px; font-size: 0.9rem; line-height: 1.2; }
 .w-foot .w-cap { font-size: 0.72rem; color: #7b8aa3; }
 .w-foot .w-name { margin-top: 2px; font-size: 0.96rem; font-weight: 700; color: #e6edf3; }
 
 /* شاشة الأهداف */
 .w-goals { text-align: right; }
-.g-title { margin: 0.7rem 0 0; font-size: 1.72rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
+.g-title { margin: 0.7rem 0 0; font-size: 1.66rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
 .g-title .g-grad {
     background: linear-gradient(90deg, #7dd3fc, #c084fc);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
 }
-.g-sub { margin-top: 0.4rem; font-size: 0.83rem; color: #93a4bb; }
+.g-sub { margin-top: 0.3rem; font-size: 0.83rem; color: #93a4bb; }
 /* سطر واحد بيربط المشروع بالتعليم الرقمي، من غير أي مبالغة */
 .g-note {
-    margin-top: 0.55rem;
+    margin-top: 0.35rem;
     padding-right: 0.6rem;
     border-right: 2px solid rgba(168, 85, 247, 0.45);
-    font-size: 0.73rem;
-    line-height: 1.55;
+    font-size: 0.7rem;
+    line-height: 1.45;
     color: #8497ae;
 }
-.g-list { margin-top: 0.7rem; display: flex; flex-direction: column; gap: 0.38rem; }
+.g-list { margin-top: 0.55rem; display: flex; flex-direction: column; gap: 0.34rem; }
 .g-item {
     display: flex;
     align-items: center;
@@ -774,7 +777,7 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 /* شوية مسافة بين آخر سطر والزر */
 .st-key-welcome-col [data-testid="stElementContainer"]:has([data-testid="stBaseButton-primary"]) {
-    margin-top: 0.85rem;
+    margin-top: 0.5rem;
 }
 .stButton [data-testid="stBaseButton-primary"] {
     display: flex;
