@@ -697,17 +697,16 @@ header[data-testid="stHeader"] { background: transparent; }
 .w-foot { text-align: center; }
 /* في شاشة الترحيب النوتة بتفضل في آخر الشاشة زي التصميم، مهما كان طولها */
 .w-foot.fixed {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 1.1rem;
-    margin: 0;
-    z-index: 5;
-    pointer-events: none;
+    margin: 1.1rem 0 0.5rem;
 }
 .w-foot.tight { margin-top: 1.4rem; }
 .w-foot .w-cap { font-size: 0.72rem; color: #7b8aa3; }
 .w-foot .w-name { margin-top: 2px; font-size: 0.96rem; font-weight: 700; color: #e6edf3; }
+/* على الشاشات القصيرة (موبايل صغير) بنقلل المسافات فوق عشان الشاشة كلها تبان */
+@media (max-height: 820px) {
+    .w-orb { margin-top: clamp(0.8rem, 6vh, 3rem); }
+    .w-mark { margin-top: clamp(0.8rem, 6vh, 3rem); }
+}
 
 /* شاشة الأهداف */
 .w-goals { text-align: right; }
@@ -1048,7 +1047,7 @@ components.html("""
   var css = '[class*="_container_1upux_"],[class*="_hostedName_1upux_"],'
           + '[data-testid="stAppEmbedMenu"]{display:none !important;}'
           + 'html,body{background:#0b0714 !important;}'
-          + '[class*="_streamlitAppContainer_"]{height:100vh !important;}';
+          + '[class*="_streamlitAppContainer_"]{height:auto !important;min-height:100vh !important;}';
   var w = window;
   for (var i = 0; i < 4; i++) {
     try {
