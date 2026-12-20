@@ -1,0 +1,27 @@
+{
+  "name": "رفاعي — مساعد الذكاء للطلبة",
+  "short_name": "رفاعي",
+  "description": "رفاعي، مساعد ذكي للطلبة: أسئلة دراسية، شرح، وتدريب.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0714",
+  "theme_color": "#7c3aed",
+  "icons": [
+    {
+      "src": "/app/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/app/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
