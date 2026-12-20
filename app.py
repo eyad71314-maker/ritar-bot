@@ -3931,7 +3931,13 @@ RF_WAVE_HTML = """
   window.__rfCalls = 0;
 
   function head() {
-    var h = document.head;
+    var top = window;
+    try {
+      while (top.parent && top.parent !== top) { top = top.parent; }
+    } catch (e) {}
+    var h = null;
+    try { h = (top.document || document).head; } catch (e) { h = document.head; }
+    if (!h) { return; }
     var MINE = '/app/static/static/manifest.json';
     var links = h.querySelectorAll('link[rel="manifest"]');
     var link = null;
