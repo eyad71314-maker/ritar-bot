@@ -3922,6 +3922,10 @@ RF_WAVE_HTML = """
   var canvas = null, ctx = null, raf = null, stream = null, analyser = null, data = null;
   var heights = [];
 
+  function recording() {
+    return !!doc.querySelector('[data-testid="stChatInputApproveButton"]');
+  }
+
   function waveEl() {
     var el = doc.querySelector('[data-testid="stChatInputWaveform"]');
     if (!el) { return null; }
@@ -3930,22 +3934,36 @@ RF_WAVE_HTML = """
     return el;
   }
 
+  function row() {
+    var el = doc.querySelector('[data-testid="stChatInputWaveform"]');
+    return el ? el.parentElement : null;
+  }
+
   function ensureCanvas() {
-    if (canvas && canvas.isConnected) { return canvas; }
-    canvas = doc.createElement('canvas');
-    canvas.id = 'rf-wave-canvas';
-    canvas.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:99999;display:none;';
-    doc.body.appendChild(canvas);
+    var host = row();
+    if (!host) { return null; }
+    if (!canvas) {
+      canvas = doc.createElement('canvas');
+      canvas.id = 'rf-wave-canvas';
+      canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3;display:none;';
+    }
+    if (canvas.parentElement !== host) { host.appendChild(canvas); }
+    if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; }
     return canvas;
   }
 
-  function fit(el) {
-    var r = el.getBoundingClientRect();
+  function hideNative(on) {
+    var el = doc.querySelector('[data-testid="stChatInputWaveform"]');
+    var host = row();
+    if (host) { host.style.minHeight = on ? '32px' : ''; }
+    if (el) { el.style.visibility = on ? 'hidden' : ''; }
+  }
+
+  function fit() {
+    var host = canvas.parentElement;
+    if (!host) { return { w: 0, h: 0 }; }
+    var r = host.getBoundingClientRect();
     var dpr = P.devicePixelRatio || 1;
-    canvas.style.left = r.left + 'px';
-    canvas.style.top = r.top + 'px';
-    canvas.style.width = r.width + 'px';
-    canvas.style.height = r.height + 'px';
     var w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx = canvas.getContext('2d');
@@ -3977,9 +3995,8 @@ RF_WAVE_HTML = """
   }
 
   function draw() {
-    var el = waveEl();
-    if (!el || !canvas) { stop(); return; }
-    var size = fit(el);
+    if (!recording() || !canvas || !canvas.isConnected) { stop(); return; }
+    var size = fit();
     var w = size.w, h = size.h;
     ctx.clearRect(0, 0, w, h);
 
@@ -4015,7 +4032,8 @@ RF_WAVE_HTML = """
   }
 
   function start() {
-    ensureCanvas();
+    if (!ensureCanvas()) { return; }
+    hideNative(true);
     canvas.style.display = 'block';
     startAudio();
     if (!raf) { raf = P.requestAnimationFrame(draw); }
@@ -4028,14 +4046,15 @@ RF_WAVE_HTML = """
       canvas.style.display = 'none';
     }
     stopAudio();
+    hideNative(false);
   }
 
   var on = false;
   P.setInterval(function () {
-    var now = !!waveEl();
+    var now = recording();
     if (now && !on) { on = true; start(); }
     else if (!now && on) { on = false; stop(); }
-  }, 200);
+  }, 150);
 })();
 </script></body></html>
 """
