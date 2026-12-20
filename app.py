@@ -847,6 +847,9 @@ header[data-testid="stHeader"] { background: transparent; }
 </style>
 """, unsafe_allow_html=True)
 
+# 2.b موجة التسجيل + مانيفست التطبيق
+components.html(RF_WAVE_HTML, height=1, scrolling=False)
+
 # 3. شخصية رفاعي وتعليمات التصفح (بحث في النت وقراءة صفحات)
 # الشخصية دي بتحدد أسلوب الكلام بس. التعليمات الوظيفية مستقلة عنها.
 PERSONA = """
@@ -4708,7 +4711,6 @@ def render_chat():
         accept_audio=True,
         audio_sample_rate=16000,
     )
-    components.html(RF_WAVE_HTML, height=1, scrolling=False)
     user_input = ""
     uploaded = []
     if isinstance(prompt, str):
