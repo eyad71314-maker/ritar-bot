@@ -3,6 +3,7 @@
 طريقة التشغيل: python -m pytest test_app.py -v
 """
 
+import io
 import json
 import re
 import socket
@@ -2521,3 +2522,216 @@ def test_pdf_button_shows_for_every_variant_of_a_study_question():
     # الدوران بيطلع نسخ مختلفة الطول، والزرار لازم يظهر مع كلها مش مع الطويلة بس
     for variant in variants:
         assert app_module.answer_needs_pdf(study["ask"][0], variant) is True, len(variant)
+
+
+# ===== الصوت والصورة =====
+class FakeVoice:
+    """تسجيل صوتي وهمي بنفس شكل الملف اللي بيوصل من صندوق الكتابة."""
+
+    def __init__(self, data=b"RIFF0000WAVEfmt 0000data0000", mime="audio/wav"):
+        self._data = data
+        self.name = "voice.wav"
+        self.type = mime
+
+    def getvalue(self):
+        return self._data
+
+
+class FakeHTTP:
+    """رد HTTP بسيط بنقرا منه البايتات زي urllib."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+@contextmanager
+def secrets_with(key="test-key"):
+    """أسرار التطبيق في اختبار بينادي الدوال مباشرة (من غير AppTest)."""
+    import app as app_module
+    with patch.object(app_module.st, "secrets", {"GEMINI_API_KEY": key}):
+        yield
+
+
+def groq_ok(text):
+    return FakeHTTP(json.dumps({"text": text}).encode("utf-8"))
+
+
+def test_voice_note_is_transcribed_by_groq_so_gemini_never_pays_for_audio():
+    import app as app_module
+
+    sent = {}
+
+    def fake_urlopen(request, timeout=None):
+        sent["url"] = request.full_url
+        sent["body"] = request.data
+        sent["auth"] = request.headers.get("Authorization")
+        return groq_ok("إزاي أفرق بين الخلية النباتية والخلية الحيوانية؟")
+
+    with patch.object(app_module.urllib.request, "urlopen", fake_urlopen), \
+            patch.object(app_module, "groq_key", return_value="groq-key"), \
+            patch("google.genai.Client") as client:
+        said = app_module.transcribe_voice(FakeVoice())
+
+    assert said == "إزاي أفرق بين الخلية النباتية والخلية الحيوانية؟"
+    assert sent["url"] == app_module.GROQ_WHISPER_URL
+    assert sent["auth"] == "Bearer groq-key"
+    assert app_module.GROQ_WHISPER_MODEL.encode() in sent["body"]
+    assert b'name="language"' in sent["body"] and b"ar" in sent["body"]
+    assert b"RIFF0000WAVE" in sent["body"]          # الصوت نفسه اتبعت
+    client.assert_not_called()                      # جوجل مدفعش حاجة في الصوت
+
+
+def test_groq_failure_never_sends_the_audio_to_gemini():
+    import app as app_module
+
+    def failing_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(request.full_url, 429, "rate limited", {}, None)
+
+    with patch.object(app_module.urllib.request, "urlopen", failing_urlopen), \
+            patch.object(app_module, "groq_key", return_value="groq-key"), \
+            secrets_with(), patch("google.genai.Client") as client:
+        with pytest.raises(app_module.FileProblem) as problem:
+            app_module.transcribe_voice(FakeVoice())
+
+    # الصوت مبيتبعتش لجوجل في أي حالة: الطالب بيتقاله يسجّل تاني
+    assert str(problem.value) == app_module.MSG_VOICE_BROKEN
+    client.assert_not_called()
+
+
+def test_voice_note_without_speech_asks_the_student_to_record_again():
+    import app as app_module
+
+    api, mock = fake_api("فاضي")
+    with patch.object(app_module.urllib.request, "urlopen",
+                      lambda request, timeout=None: groq_ok("")), \
+            patch.object(app_module, "groq_key", return_value="groq-key"), \
+            secrets_with(), mock:
+        with pytest.raises(app_module.FileProblem) as problem:
+            app_module.transcribe_voice(FakeVoice())
+
+    assert str(problem.value) == app_module.MSG_VOICE_EMPTY
+
+
+def test_without_a_groq_key_the_student_is_asked_to_record_again():
+    import app as app_module
+
+    with patch.object(app_module, "groq_key", return_value=""), \
+            secrets_with(), patch("google.genai.Client") as client:
+        with pytest.raises(app_module.FileProblem) as problem:
+            app_module.transcribe_voice(FakeVoice())
+
+    assert str(problem.value) == app_module.MSG_VOICE_BROKEN
+    client.assert_not_called()
+
+
+def test_transcript_is_cleaned_from_the_model_prefix():
+    import app as app_module
+
+    assert app_module.clean_transcript("النص: سؤال الطالب") == "سؤال الطالب"
+    assert app_module.clean_transcript('  "سؤال الطالب"  ') == "سؤال الطالب"
+    assert app_module.clean_transcript("سؤال\n الطالب") == "سؤال الطالب"
+
+
+def test_phone_photo_is_shrunk_before_it_reaches_the_model():
+    import app as app_module
+    from PIL import Image
+
+    source = io.BytesIO()
+    Image.new("RGB", (2400, 1800), (250, 250, 250)).save(source, format="PNG")
+    big = source.getvalue()
+
+    shrunk, mime = app_module.shrink_image(big, "png")
+
+    assert mime == "image/jpeg"
+    assert len(shrunk) < len(big)
+    with Image.open(io.BytesIO(shrunk)) as image:
+        assert max(image.size) == app_module.MAX_IMAGE_SIDE
+        assert image.format == "JPEG"
+
+
+def test_image_inside_the_limit_is_not_blown_up():
+    import app as app_module
+    from PIL import Image
+
+    source = io.BytesIO()
+    Image.new("RGB", (400, 300), (255, 255, 255)).save(source, format="JPEG", quality=95)
+    small = source.getvalue()
+
+    kept, mime = app_module.shrink_image(small, "jpg")
+
+    with Image.open(io.BytesIO(kept)) as image:
+        assert max(image.size) == 400
+
+
+def test_voice_question_shows_a_voice_mark_and_never_the_transcript():
+    at = app_at()
+    at.session_state["messages"] = [
+        {"role": "user", "content": "إزاي أفرق بين الخلية النباتية والخلية الحيوانية؟",
+         "voice": True},
+        {"role": "assistant", "content": "الخلية النباتية فيها جدار خلوي وبلاستيدات."},
+    ]
+    at.run()
+    check_no_error(at)
+    shown = " ".join(item.value for item in at.markdown)
+    assert "🎙️ رسالة صوتية" in shown
+    # نص اللي اتقال مبيتعرضش على الشاشة خالص
+    assert "إزاي أفرق بين الخلية النباتية والخلية الحيوانية؟" not in shown
+
+
+def test_voice_mark_does_not_change_the_question_the_cache_sees():
+    import app as app_module
+
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    plain = {"role": "user", "content": "إزاي أفرق بين الخلية والخلية؟"}
+    voice = dict(plain, voice=True)
+    assert app_module.history_text(plain) == app_module.history_text(voice)
+    app_module.cache_put("إزاي أفرق بين الخلية والخلية؟", (), {
+        "content": "رد محفوظ", "sources": (), "without_search": False,
+        "generated_at": datetime.now(),
+    })
+    hit = app_module.cache_get("إزاي أفرق بين الخلية والخلية؟", ())
+    assert hit and hit["answer"] == "رد محفوظ"
+
+
+def test_conversational_question_is_answered_from_the_bank_without_the_model():
+    # fake_api بمن غير أي رد: لو الموديل اتنادى، الاختبار بيقع
+    api, mock = fake_api()
+    with mock:
+        at = start("عامل إيه")
+    check_no_error(at)
+    assert api.call_count == 0
+    shown = " ".join(item.value for item in at.markdown)
+    assert "أنا تمام، وإنت عامل إيه؟" in shown
+
+
+def test_the_owner_question_is_answered_from_the_bank_without_the_model():
+    api, mock = fake_api()
+    with mock:
+        at = start("مين عاملك")
+    check_no_error(at)
+    assert api.call_count == 0
+    shown = " ".join(item.value for item in at.markdown)
+    assert "إياد عثمان سيد" in shown
+
+
+def test_the_file_chip_is_drawn_once_in_his_bubble():
+    at = app_at()
+    at.session_state["messages"] = [
+        {"role": "user", "content": "حل المسألة اللي في الصورة", "files": ("textbook.png",)},
+        {"role": "assistant", "content": "حل السؤال التاني كذا.", "files": ("textbook.png",),
+         "question": "حل المسألة اللي في الصورة"},
+    ]
+    at.run()
+    check_no_error(at)
+    chips = [m.value for m in at.markdown if "bubble-file" in m.value and "📎" in m.value]
+    assert len(chips) == 1

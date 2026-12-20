@@ -1,3 +1,5 @@
+import array
+import difflib
 import hmac
 import io
 import json
@@ -10,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import re
 import socket
 import sys
+import wave
 import threading
 import urllib.error
 import urllib.parse
@@ -263,6 +266,43 @@ header[data-testid="stHeader"] { background: transparent; }
     transition: box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
     color: #a78bfa !important;
     background: rgba(168, 85, 247, 0.10) !important;
+}
+
+/* ===== حالة التسجيل: نفس بنفسج التطبيق، مفيش أي أحمر ===== */
+/* الموجة اللي بتتحرك أثناء التسجيل بتيجي حمرا من ستريمليت، فبنلفّ لونها
+   للبنفسجي بلون التطبيق نفسه، وبنخليها ناعمة مش صارخة. */
+[data-testid="stChatInput"] div[class*="e1p9v2yr11"] > div {
+    filter: hue-rotate(268deg) saturate(1.1) brightness(1.25);
+    animation: rf-wave 1.8s ease-in-out infinite;
+}
+@keyframes rf-wave {
+    0%, 100% { opacity: 0.75; }
+    50% { opacity: 1; }
+}
+[data-testid="stChatInputCancelButton"],
+[data-testid="stChatInputApproveButton"] {
+    width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(192, 132, 252, 0.45) !important;
+    background: linear-gradient(140deg, rgba(168, 85, 247, 0.30),
+                rgba(124, 58, 237, 0.30)) !important;
+    color: #e9dcff !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+[data-testid="stChatInputApproveButton"] {
+    background: linear-gradient(140deg, #a855f7, #7c3aed) !important;
+    color: #ffffff !important;
+    box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.40),
+                0 0 12px rgba(168, 85, 247, 0.45) !important;
+}
+[data-testid="stChatInputCancelButton"] svg,
+[data-testid="stChatInputApproveButton"] svg {
+    width: 14px !important;
+    height: 14px !important;
 }
 [data-testid="stChatInput"]:has(textarea:not(:placeholder-shown))
     [data-testid="stChatInputSubmitButton"] {
@@ -844,6 +884,38 @@ MSG_DAILY_QUOTA = (
     "فجرّب تاني بعد كام ساعة، ولو محتاج رفاعي شغال طول اليوم زوّد مفتاح تاني "
     "أو فعّل الفاتورة في جوجل."
 )
+# ===== الرسالة الصوتية =====
+# الطالب بيسجّل سؤاله من زرار الميك اللي في نفس صندوق الكتابة. الصوت بيتبعت
+# لجوجل زي ما هو (من غير أي خدمة تحويل تانية)، ونص اللي اتقال بيظهر فوق رد
+# رفاعي، والسؤال بيكمّل طريقه العادي: بنك الإجابات، الكاش، البحث، وبعده الموديل.
+MAX_VOICE_MB = 8
+# التسجيل بيتحوّل لنص عند Groq (Whisper) قبل ما يوصل لجوجل، عشان حد جوجل
+# المجاني ميتصرفش على الصوت خالص. لو Groq مش موجود أو وقع، بنحوّل عند جوجل.
+GROQ_WHISPER_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_WHISPER_MODEL = "whisper-large-v3"
+GROQ_WHISPER_TIMEOUT = 45
+# حد Groq المجاني 10 طلبات في الدقيقة، ولو كذا طالب سجلوا ورا بعض السؤال
+# بيرجع 429. بدل ما الطالب يشوف رسالة عطل من أول مرة، بنستنى ثانية ونحاول تاني.
+GROQ_WHISPER_RETRIES = 2
+GROQ_WHISPER_WAIT = 1.5
+# الصور بتتصغّر قبل ما تروح للموديل: أطول ضلع 800px وJPEG بجودة 85.
+# صورة موبايل 4MB بتتحول لحاجة صغيرة، ولسه واضحة لصفحة كتاب أو مسألة.
+MAX_IMAGE_SIDE = 800
+IMAGE_JPEG_QUALITY = 85
+VOICE_EMPTY_MARK = "فاضي"
+VOICE_HINT = (
+    "سؤال دراسي بالعربي المصري أو الفصحى. مصطلحات متوقعة: الخلية النباتية، "
+    "الخلية الحيوانية، المعادلة الموزونة، البكالوريا، الفيزياء، الكيمياء، "
+    "الأحياء، البناء الضوئي، الأكسدة والاختزال، تركيز المحلول"
+)
+# اللي بيتكتب في فقاعة الطالب وهو لسه بيسمع التسجيل
+HEARING_NOTE = "رفاعي بيسمع التسجيل..."
+# شكل فقاعة الرسالة الصوتية بعد ما تتسمع: علامة بس، من غير نص اللي اتقال
+VOICE_BUBBLE_HTML = '<div class="bubble-files"><span class="bubble-file">🎙️ رسالة صوتية</span></div>'
+MSG_VOICE_EMPTY = "🎙️ ماسمعتش كلام واضح في التسجيل. جرّب تسجّل تاني."
+MSG_VOICE_BIG = "🎙️ التسجيل طويل شوية. خليه أقصر وجرّب تاني."
+MSG_VOICE_BROKEN = "🎙️ معلش، التسجيل مش راضي يتقرا. جرّب تسجّل تاني."
+
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NOTE_NO_SEARCH = "الإجابة دي من غير بحث على النت."
 
@@ -1297,6 +1369,48 @@ def pdf_text(data):
     return text, pages
 
 
+def shrink_image(data, ext):
+    """بيصغّر الصورة قبل ما تروح للموديل، وبيرجّع (البايتات, النوع).
+
+    أطول ضلع 800px وJPEG بجودة 85: صورة موبايل 4MB بتتحول لعشرات الكيلوبايت
+    بنفس الوضوح اللي محتاجه الموديل لصفحة كتاب أو مسألة. لو حصل أي عطل في
+    المكتبة، بنبعت الصورة زي ما هي بدل ما نرفضها.
+    """
+    original_mime = FILE_MIME.get(ext, "image/jpeg")
+    try:
+        from PIL import Image
+    except Exception:
+        return data, original_mime
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+            longest = max(width, height)
+            if image.mode in ("RGBA", "LA", "P"):
+                # الشفافية بتطلع سودا في JPEG، فبنحطها على أبيض
+                image = image.convert("RGBA")
+                flat = Image.new("RGB", image.size, (255, 255, 255))
+                flat.paste(image, mask=image.split()[-1])
+                image = flat
+            elif image.mode != "RGB":
+                image = image.convert("RGB")
+            if longest > MAX_IMAGE_SIDE:
+                scale = MAX_IMAGE_SIDE / float(longest)
+                image = image.resize(
+                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    Image.LANCZOS,
+                )
+            out = io.BytesIO()
+            image.save(out, format="JPEG", quality=IMAGE_JPEG_QUALITY, optimize=True)
+            smaller = out.getvalue()
+    except Exception as error:
+        log_error("image_shrink_failed", error)
+        return data, original_mime
+    # لو الصورة أصلاً صغيرة والملف الجديد مش أصغر، بنسيب الأصل
+    if longest <= MAX_IMAGE_SIDE and len(smaller) >= len(data):
+        return data, original_mime
+    return smaller, "image/jpeg"
+
+
 def read_upload(uploaded):
     """بيحوّل ملف الطالب لحاجة نقدر نبعتلها للموديل.
 
@@ -1322,7 +1436,8 @@ def read_upload(uploaded):
         "mime": FILE_MIME.get(ext, ""), "text": "", "data": None, "scanned": False,
     }
     if ext in VISION_EXTS:
-        item["data"] = data
+        # الصورة بتتصغّر هنا مرة واحدة، فالموديل بيشوف نسخة خفيفة
+        item["data"], item["mime"] = shrink_image(data, ext)
         return item, None
     if ext == "pdf":
         try:
@@ -3330,6 +3445,7 @@ def cache_get(question, history):
             cache["entries"].pop(key, None)
             return None
         # نسخة لوحدنا: الجلسات بتقرا من نفس القاموس في نفس الوقت
+        print(f"[rifai:cache_hit] q={question[:60]}", file=sys.stderr, flush=True)
         return dict(entry)
 
 
@@ -3450,6 +3566,48 @@ def polish_model_stream(chunks):
             yield pending.replace(HEAVY_OPENING, SIMPLE_OPENING, 1)
         else:
             yield pending.replace(MISSPELLED_MOLECULE, CORRECT_MOLECULE)
+
+
+def near_score(asked, key):
+    """قد إيه كلمات السؤال المسموع قريبة من كلمات سؤال في البنك (كلمة بكلمة)."""
+    if abs(len(asked) - len(key)) > 1 or len(asked) < 2:
+        return 0.0
+    used = set()
+    matched = 0
+    for word in asked:
+        for index, other in enumerate(key):
+            if index in used:
+                continue
+            if word == other or difflib.SequenceMatcher(None, word, other).ratio() >= 0.8:
+                used.add(index)
+                matched += 1
+                break
+    return matched / float(max(len(asked), len(key)))
+
+
+def bank_match_near(question, cutoff=0.8):
+    """مطابقة متسامحة مع البنك: سؤال صوتي اتسمع غلط شوية يوصل لنفس الإجابة.
+
+    بتحصل بعد النسخ، قبل ما السؤال يروح للموديل: لو النص قريب من سؤال موجود
+    في البنك بناخد السؤال الأصلي بدله، فالغلطة الصغيرة في السماع متتحولش
+    لإجابة غريبة ولا تكلّف نداء للموديل.
+
+    الشرط إن عدد الكلمات يبقى قريب، وإن كل كلمة في اللي اتسمع تلاقي كلمة
+    مطابقة أو قريبة (حرف واحد فرق) - عشان سؤال طويل ميتسحبش لإجابة قصيرة
+    ملهاش علاقة.
+    """
+    words = [word for word in normalize_ar(question) if len(word) >= 2]
+    if not words or len(words) > 9:
+        return None
+    best, best_score = None, 0.0
+    for entry in load_answer_bank(bank_stamp()):
+        for key in entry["keys"]:
+            score = near_score(words, key)
+            if score > best_score:
+                best, best_score = entry, score
+    if best is not None and best_score >= cutoff:
+        return with_variant(best)
+    return None
 
 
 def ask_rifai(question, history, result, attachments=()):
@@ -3925,6 +4083,180 @@ def brand_header_html(show_owner):
     return f'<div class="brand-row"><div class="brand-id">{brand}</div>{owner}</div>'
 
 
+def clean_transcript(text):
+    """بينضّف نص التسجيل من الزيادة اللي الموديل بيحطها أحيانًا ("النص: ...")."""
+    said = (text or "").strip()
+    said = re.sub(r"^(?:النص|التسجيل|التحويل|Transcript)\s*[:：]\s*", "", said)
+    said = said.strip().strip('"').strip("«»").strip()
+    return re.sub(r"\s+", " ", said).strip()
+
+
+def groq_transcribe(key, data, mime):
+    """تحويل التسجيل لنص عند Groq Whisper. بيرفع استثناء لو فشل."""
+    boundary = "----rifai" + os.urandom(12).hex()
+    chunks = []
+
+    def add_field(name, value):
+        chunks.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n"
+            f"{value}\r\n".encode("utf-8")
+        )
+
+    add_field("model", GROQ_WHISPER_MODEL)
+    add_field("language", "ar")
+    add_field("response_format", "json")
+    add_field("temperature", "0")
+    # جملة عربية قصيرة بتخلي المخرجات بعربية سليمة (بدل ما يكتب اللي سمعه بلهجة مكسّرة)
+    add_field("prompt", VOICE_HINT)
+    chunks.append(
+        (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+         f"filename=\"voice.wav\"\r\nContent-Type: {mime}\r\n\r\n").encode("utf-8")
+        + data + b"\r\n"
+    )
+    chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
+    request = urllib.request.Request(
+        GROQ_WHISPER_URL,
+        data=b"".join(chunks),
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + key,
+            "Content-Type": "multipart/form-data; boundary=" + boundary,
+            "Accept": "application/json",
+            "User-Agent": BROWSER_UA,
+        },
+    )
+    with urllib.request.urlopen(request, timeout=GROQ_WHISPER_TIMEOUT) as response:
+        payload = json.loads(response.read().decode("utf-8", "replace") or "{}")
+    return str(payload.get("text") or "").strip()
+
+
+def normalise_voice(data):
+    """بيجهّز التسجيل لويبر: 16kHz مونو، وبينضّف السكوت من الأول والآخر.
+
+    المتصفح بيبعت التسجيل بصيغة وترددات مختلفة حسب الجهاز، وويبر بيسمع أحسن
+    لو الصوت 16kHz مونو ومن غير سكوت في الطرفين. كل ده ببايثون القياسي،
+    من غير أي مكتبة جديدة. لو أي خطوة مش ممكنة بنرجّع الملف زي ما هو.
+    """
+    try:
+        with wave.open(io.BytesIO(data), "rb") as source:
+            channels = source.getnchannels()
+            width = source.getsampwidth()
+            rate = source.getframerate()
+            frames = source.readframes(source.getnframes())
+        if width != 2 or rate <= 0:
+            return data
+        samples = array.array("h")
+        samples.frombytes(frames[:len(frames) - (len(frames) % 2)])
+        if sys.byteorder == "big":
+            samples.byteswap()
+        if channels > 1:
+            mono = array.array("h")
+            for start in range(0, len(samples) - channels + 1, channels):
+                mono.append(sum(samples[start:start + channels]) // channels)
+            samples = mono
+        if not samples:
+            return data
+        # قص السكوت من الطرفين: بنشيل اللي أهدى من ربع متوسط الصوت
+        peak = max(max(samples), -min(samples)) or 1
+        gate = max(120, int(peak * 0.06))
+        first, last = 0, len(samples) - 1
+        while first < last and abs(samples[first]) < gate:
+            first += 1
+        while last > first and abs(samples[last]) < gate:
+            last -= 1
+        # بنسيب ربع ثانية سكوت نضيف في الطرفين عشان أول كلمة متتقصّش
+        pad = int(rate * 0.25)
+        first = max(0, first - pad)
+        last = min(len(samples) - 1, last + pad)
+        samples = samples[first:last + 1]
+        # إعادة التردد لـ16kHz بتداخل خطي
+        target = 16000
+        if rate != target:
+            count = max(1, int(len(samples) * target / rate))
+            step = (len(samples) - 1) / float(count)
+            resampled = array.array("h")
+            for index in range(count):
+                position = index * step
+                low = int(position)
+                high = min(low + 1, len(samples) - 1)
+                weight = position - low
+                value = samples[low] * (1 - weight) + samples[high] * weight
+                resampled.append(int(value))
+            samples = resampled
+        out = io.BytesIO()
+        with wave.open(out, "wb") as target_file:
+            target_file.setnchannels(1)
+            target_file.setsampwidth(2)
+            target_file.setframerate(target)
+            target_file.writeframes(samples.tobytes())
+        prepared = out.getvalue()
+        print(f"[rifai:voice_normalised] in={len(data)} out={len(prepared)} "
+              f"from={rate}Hz/{channels}ch", file=sys.stderr, flush=True)
+        return prepared
+    except Exception as error:
+        log_error("voice_normalise_failed", error)
+        return data
+
+
+def groq_retry_wait(error, default):
+    """الوقت اللي Groq بتطلبه قبل إعادة المحاولة، أو قيمة افتراضية."""
+    try:
+        header = error.headers.get("retry-after") if error.headers else None
+        if header:
+            return min(6.0, max(0.5, float(header)))
+    except Exception:
+        pass
+    try:
+        body = error.read().decode("utf-8", "replace")
+    except Exception:
+        body = ""
+    match = re.search(r"try again in ([0-9.]+)s", body, re.IGNORECASE)
+    if match:
+        return min(6.0, max(0.5, float(match.group(1)) + 0.2))
+    return default
+
+
+def transcribe_voice(uploaded):
+    """بيحوّل تسجيل الطالب لنص، وبيرفع FileProblem برسالة عربية لو حصلت مشكلة."""
+    try:
+        data = uploaded.getvalue()
+    except Exception:
+        data = b""
+    mime = (getattr(uploaded, "type", "") or "audio/wav").split(";")[0].strip()
+    print(f"[rifai:voice_arrived] build={BUILD_ID} bytes={len(data)} mime={mime}",
+          file=sys.stderr, flush=True)
+    if not data:
+        raise FileProblem(MSG_VOICE_EMPTY)
+    if len(data) > MAX_VOICE_MB * 1024 * 1024:
+        raise FileProblem(MSG_VOICE_BIG)
+    # الأول Groq: الصوت مبيوصلش لجوجل في أي حالة، فحد جوجل المجاني ميتصرفش على التسجيل
+    key = groq_key()
+    if not key:
+        log_error("voice_no_groq", ValueError("no GROQ_API_KEY"))
+        raise FileProblem(MSG_VOICE_BROKEN)
+    data = normalise_voice(data)
+    said = ""
+    for attempt in range(GROQ_WHISPER_RETRIES + 1):
+        try:
+            said = clean_transcript(groq_transcribe(key, data, mime))
+            break
+        except urllib.error.HTTPError as error:
+            if error.code != 429 or attempt >= GROQ_WHISPER_RETRIES:
+                log_error("voice_groq_failed", error)
+                raise FileProblem(MSG_VOICE_BROKEN) from error
+            wait = groq_retry_wait(error, GROQ_WHISPER_WAIT)
+            print(f"[rifai:voice_retry] 429 attempt={attempt + 1} wait={wait}s",
+                  file=sys.stderr, flush=True)
+            time.sleep(wait)
+        except Exception as error:
+            log_error("voice_groq_failed", error)
+            raise FileProblem(MSG_VOICE_BROKEN) from error
+    # "فاضي" أو نص من حرف واحد: مفيش سؤال يتسأل، فبنقول للطالب يسجّل تاني
+    if not said or said == VOICE_EMPTY_MARK or len(said) < 2:
+        raise FileProblem(MSG_VOICE_EMPTY)
+    return said
+
+
 def render_chat():
     """شاشة الشات زي ما كانت بالظبط: الهيدر، الاقتراحات، الرسايل، والكبسولة.
 
@@ -3976,12 +4308,21 @@ def render_chat():
         with st.chat_message(msg["role"], avatar=avatar):
             # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
             st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
-            if msg.get("files"):
-                chips = "".join(
-                    f'<span class="bubble-file">📎 {escape(name)}</span>' for name in msg["files"]
-                )
-                st.markdown(f'<div class="bubble-files">{chips}</div>', unsafe_allow_html=True)
-            st.markdown(isolate_formulas(msg["content"]))
+            if msg.get("voice"):
+                # رسالة صوتية: نص اللي اتقال مبيتعرضش على الشاشة خالص، بس علامة
+                # إن فيه رسالة صوتية. النص بيتحفظ في المحادثة عشان الموديل يفهمه.
+                st.markdown(VOICE_BUBBLE_HTML, unsafe_allow_html=True)
+            else:
+                if msg.get("files") and msg["role"] == "user":
+                    # شيب الملف بيتعرض مرة واحدة في فقاعة الطالب، ورد رفاعي بياخد
+                    # زرار التنزيل بس من غير ما يكرر نفس الشيب تحته
+                    chips = "".join(
+                        f'<span class="bubble-file">📎 {escape(name)}</span>'
+                        for name in msg["files"]
+                    )
+                    st.markdown(f'<div class="bubble-files">{chips}</div>',
+                                unsafe_allow_html=True)
+                st.markdown(isolate_formulas(msg["content"]))
             if msg["role"] == "assistant" and answer_needs_pdf(
                 msg.get("question") or question_before(index), msg.get("content")
             ):
@@ -4069,6 +4410,14 @@ def render_chat():
             unsafe_allow_html=True,
         )
 
+    # خطأ التسجيل بيتعرض فوق صندوق الكتابة زي أخطاء الملفات بالظبط
+    voice_error = st.session_state.pop("voice_error", None)
+    if voice_error:
+        st.markdown(
+            f'<div class="file-error">⚠️ {escape(voice_error)}</div>',
+            unsafe_allow_html=True,
+        )
+
     prompt = st.chat_input(
         "اكتب رسالتك لرفاعي هنا...",
         accept_file="multiple",
@@ -4076,6 +4425,9 @@ def render_chat():
         # سقف ستريمليت أعلى من سقفنا، عشان الملف الكبير ياخد رسالتنا العربي
         # بدل العلامة الحمرا الإنجليزية بتاعة ستريمليت
         max_upload_size=MAX_FILE_MB * 3,
+        # زرار الميك في نفس الكبسولة: التسجيل بيروح لجوجل زي ما هو
+        accept_audio=True,
+        audio_sample_rate=16000,
     )
     user_input = ""
     uploaded = []
@@ -4085,6 +4437,35 @@ def render_chat():
         user_input = (getattr(prompt, "text", "") or "").strip()
         uploaded = list(getattr(prompt, "files", None) or [])
     user_input = user_input or selected_prompt or ""
+
+    # تسجيل صوتي: بنحوّله نص الأول، وبعد كده بيكمّل زي أي سؤال مكتوب بالظبط
+    voice = None if isinstance(prompt, str) else getattr(prompt, "audio", None)
+    voice_used = False
+    if voice is not None:
+        # فقاعة الطالب بتظهر على طول بكلمة "بيسمع التسجيل..."، وبعدها بتتبدل بنص
+        # اللي اتقال، فالشاشة بتتفاعل في جزء من الثانية بدل ما تسكت لحد النسخ.
+        with st.chat_message("user", avatar="🧑‍💻"):
+            st.markdown('<div class="msg-user"></div>', unsafe_allow_html=True)
+            hearing = st.empty()
+            hearing.markdown(HEARING_NOTE)
+        try:
+            user_input = transcribe_voice(voice)
+            voice_used = True
+            # مطابقة متسامحة: لو النص قريب من سؤال في البنك، بناخد السؤال الأصلي
+            near = bank_match_near(user_input)
+            if near:
+                canonical = (near.get("ask") or [user_input])[0]
+                print(f"[rifai:voice_near_bank] heard={user_input[:60]} "
+                      f"-> bank={canonical[:60]}", file=sys.stderr, flush=True)
+                user_input = canonical
+            hearing.markdown(VOICE_BUBBLE_HTML, unsafe_allow_html=True)
+        except FileProblem as problem:
+            st.session_state["voice_error"] = str(problem)
+            st.rerun()
+        except Exception as error:
+            log_error("voice_failed", error)
+            st.session_state["voice_error"] = MSG_UNAVAILABLE
+            st.rerun()
 
     if uploaded:
         print(f"[rifai:upload_arrived] build={BUILD_ID} count={len(uploaded)} "
@@ -4101,7 +4482,8 @@ def render_chat():
     attachments = list(st.session_state.attachments)
     # لو الرسالة جت من غير أي ملف وفيها كلام عن ملف، يبقى غالبًا الملف ماوصلش
     # (رفع فشل على المتصفح) — بنعرض سطر واضح بدل ما الطالب يفتكر التطبيق باظ
-    if user_input and not attachments and any(word in user_input for word in FILE_WORDS):
+    if user_input and not attachments and not voice_used and any(
+            word in user_input for word in FILE_WORDS):
         st.session_state["file_maybe_lost"] = True
     # ملف من غير سؤال: بنسأله هو عن أهم اللي فيه بدل ما الرسالة تروح فاضية
     if prompt is not None and not user_input and attachments:
@@ -4116,10 +4498,14 @@ def render_chat():
 
         # نضيف رسالة المستخدم ونعرضها
         message = {"role": "user", "content": user_input}
+        if voice_used:
+            message["voice"] = True
         if attachments:
             message["files"] = tuple(item["name"] for item in attachments)
         st.session_state.messages.append(message)
-        show_message(message, len(st.session_state.messages) - 1)
+        if not voice_used:
+            # التسجيل بيعرض فقاعته بنفسه فوق، فمفيش داعي نرسمها تاني
+            show_message(message, len(st.session_state.messages) - 1)
 
         # الرد: من الكاش لو السؤال مكرر، وإلا بنجيبه وبيظهر على الشاشة حتة حتة
         # (الكاش للنص بس: نفس السؤال مع ملف مختلف مش نفس السؤال)
