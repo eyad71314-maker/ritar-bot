@@ -276,7 +276,6 @@ header[data-testid="stHeader"] { background: transparent; }
     background-color: transparent !important;
     background-image: url("data:image/svg+xml,<svg xmlns='http%3A//www.w3.org/2000/svg' width='120' height='32'><g fill='%23b06bff'><rect x='0' y='6' width='3' height='20' rx='1.5'/><rect x='6' y='7' width='3' height='18' rx='1.5'/><rect x='12' y='9' width='3' height='14' rx='1.5'/><rect x='18' y='8' width='3' height='16' rx='1.5'/><rect x='24' y='12' width='3' height='8' rx='1.5'/><rect x='30' y='10' width='3' height='12' rx='1.5'/><rect x='36' y='5' width='3' height='22' rx='1.5'/><rect x='42' y='10' width='3' height='12' rx='1.5'/><rect x='48' y='6' width='3' height='20' rx='1.5'/><rect x='54' y='3' width='3' height='26' rx='1.5'/><rect x='60' y='12' width='3' height='8' rx='1.5'/><rect x='66' y='5' width='3' height='22' rx='1.5'/><rect x='72' y='4' width='3' height='24' rx='1.5'/><rect x='78' y='12' width='3' height='8' rx='1.5'/><rect x='84' y='10' width='3' height='12' rx='1.5'/><rect x='90' y='9' width='3' height='14' rx='1.5'/><rect x='96' y='9' width='3' height='14' rx='1.5'/><rect x='102' y='10' width='3' height='12' rx='1.5'/><rect x='108' y='4' width='3' height='24' rx='1.5'/><rect x='114' y='10' width='3' height='12' rx='1.5'/></g></svg>") !important;
     background-repeat: repeat-x !important;
-    background-position: 0 center !important;
     background-size: 120px 32px !important;
     filter: none !important;
     animation: rf-wave 1.6s linear infinite !important;
