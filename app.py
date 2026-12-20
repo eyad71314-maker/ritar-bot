@@ -5053,7 +5053,7 @@ def render_chat():
 # ===== وضع الصيانة: بيقفل التطبيق للناس وهو بيظبط فيه =====
 # فلاج واحد بس: MAINTENANCE = False بيفتح التطبيق للكل تاني.
 # ولينك سري فيه PREVIEW_TOKEN بيدخّل صاحب المشروع يشوف التطبيق من غير ما يفتحه للناس.
-MAINTENANCE = True
+MAINTENANCE = False
 PREVIEW_PARAM = "preview"
 PREVIEW_TOKEN = "7852174509c7cb07"
 
