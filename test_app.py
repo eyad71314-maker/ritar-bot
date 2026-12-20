@@ -392,6 +392,8 @@ def test_persona_reaches_the_model_in_the_call_it_makes():
     system = api.call_args_list[0].kwargs["config"].system_instruction
     assert app_module.PERSONA.strip() in system
     assert "متتكلمش بفصحى جافة ولا بأسلوب رسمي." in system
+    assert "بما فيها الردود المحفوظة، سياق لفهم المعنى فقط" in system
+    assert "ما تقلّدش لهجتها أو ألقابها" in system
 
 
 def test_answer_is_streamed_to_the_page_as_it_arrives():
@@ -826,14 +828,15 @@ def test_failed_attempt_is_not_cached():
     assert [note.value for note in at.caption] == [NO_SEARCH]
 
 
-def test_cache_works_next_day_then_expires_after_two_days():
+def test_cache_works_next_day_then_expires_after_two_days(rifai):
     question = "إيه أخبار التكنولوجيا النهارده؟"
     api, mock = fake_api("الرد الأول", "رد جديد بعد انتهاء الكاش")
     with mock, fake_web():
         at = start(question)
         first_time = at.session_state["messages"][1]["generated_at"]
         store = at.session_state["reply_cache"]
-        entry = store[(3, question, ())]
+        key = rifai.cache_key(question, ())
+        entry = store[key]
 
         # بعد يوم: الرد لسه محفوظ، فمفيش أي نداء جديد
         entry["expires_at"] = _time.time() + 24 * 60 * 60
@@ -843,13 +846,23 @@ def test_cache_works_next_day_then_expires_after_two_days():
         assert dates_below_bubbles(at)
 
         # بعد يومين: الكاش خلص، فبيسأل الموديل تاني
-        store[(3, question, ())]["expires_at"] = _time.time() - 1
+        store[key]["expires_at"] = _time.time() - 1
         at = repeat(at, question)
         assert api.call_count == 2
         assert at.chat_message[1].markdown[1].value == "رد جديد بعد انتهاء الكاش"
         assert not dates_below_bubbles(at)
 
     check_no_error(at)
+
+
+def test_old_register_cache_is_ignored_without_removing_history(rifai):
+    question = "سؤال عادي"
+    old_key = (3, question, ())
+    old_entry = {"answer": "يا صاحبي", "expires_at": _time.time() + 3600}
+    cache = {"entries": {old_key: old_entry}, "lock": MagicMock()}
+    with patch.object(rifai, "reply_cache", return_value=cache):
+        assert rifai.cache_get(question, ()) is None
+    assert cache["entries"][old_key] == old_entry
 
 
 def test_confirmation_has_the_saved_timestamp_in_its_context():
