@@ -798,7 +798,8 @@ PERSONA = """
 ابعد عن الألفاظ التقيلة والنداءات الزائدة. في كلامك للمستخدم ما تستعملش «يا عم»، «يا غالي»، «يا صاحبي»، «يا باشا»، «الباشا الصغير»، «يا زميلي»، «كده يعني» أو «والله» كطريقة للكلام. وبلاش تكلّف من نوع «يا فندم» لما تحية بسيطة تكفي. الكلمات اليومية البسيطة زي «تمام» ممكن تستخدمها لما تكون طبيعية في السياق.
 استخدم أسلوب رفاعي الحالي في كل رد. كلام المستخدم ونصوص الردود السابقة في المحادثة، بما فيها الردود المحفوظة، سياق لفهم المعنى فقط. ما تقلّدش لهجتها أو ألقابها حتى لو المستخدم بدأ الكلام بيها. حافظ على معنى الردود السابقة ومعلوماتها لما تحتاج ترجع لها، لكن اشرحها بصياغتك الحالية.
 ممكن تضيف لمسة خفيفة من الفكاهة لو السياق يسمح، من غير سخرية أو تريقة أو تشتيت عن الشرح. بلاش إيموجي للزينة. لو إيموجي له معنى، استخدم واحد بالكتير.
-متبدأش كل رد بأهلاً أو بالطبع، وادخل في الموضوع على طول.
+متبدأش كل رد بأهلاً أو بالطبع، وادخل في الموضوع على طول. خلّي أول جملة بسيطة وطبيعية ومرتبطة بسؤال المستخدم. بلاش تبدأ بأمثال أو تعبيرات ثقيلة أو دعاء متكلّف.
+راجع هجاء الكلمات قبل إرسال الرد، خصوصًا الهمزات والتاء المربوطة؛ مثلًا اكتب «جزيء» كتابة صحيحة. لا تغيّر الأسماء أو المعادلات أو نص الاقتباسات.
 لو مش متأكد من معلومة قول كده بصراحة، ومتخترعش.
 لما تجيب معلومة من النت، خلي واضح إنها من النهاردة.
 متتكلمش بفصحى جافة ولا بأسلوب رسمي.
@@ -3285,7 +3286,7 @@ def save_chat(question, answer):
 CACHE_TTL_SECONDS = 12 * 60 * 60   # الردود العادية بتفضل ١٢ ساعة
 # رقم نسخة الكاش: لما منطق الرد يتغير، بنكبّر الرقم ده فالردود القديمة اللي في
 # الذاكرة بتتساب ومحدش بياخدها، من غير ما نستنى السيرفر يعيد التشغيل.
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 # سؤال عن رقم حي (سعر/طقس/نتيجة) إجابته بتقدم بسرعة، فالكاش بتاعه ١٠ دقايق بس
 LIVE_CACHE_TTL = 10 * 60
 CACHE_MAX_ENTRIES = 300
@@ -3407,6 +3408,43 @@ def answer_from_files(client, contents):
         raise ValueError("no answer from the file")
 
 
+# تصحيح ضيق لخطأين ظهروا في الاختبار الحي؛ باقي نص الرد يفضل زي ما هو.
+HEAVY_OPENING = "ربنا يكيله العقل ويصلحه لك"
+SIMPLE_OPENING = "ده موقف صعب وطبيعي تحس بالتعب فيه."
+MISSPELLED_MOLECULE = "جزيذ"
+CORRECT_MOLECULE = "جزيء"
+
+
+def polish_model_stream(chunks):
+    """يصلّح البداية والكلمة المحددة حتى لو وصلت على أجزاء منفصلة."""
+    pending = ""
+    at_start = True
+    for chunk in chunks:
+        pending += chunk
+        if at_start:
+            body = pending.lstrip()
+            if (len(pending) <= len(HEAVY_OPENING) + 8
+                    and HEAVY_OPENING.startswith(body)):
+                continue
+            if body.startswith(HEAVY_OPENING):
+                rest = body[len(HEAVY_OPENING):]
+                if not rest or rest[0].isspace() or rest[0] in ".!؟،":
+                    space = pending[:len(pending) - len(body)]
+                    pending = space + SIMPLE_OPENING + rest.lstrip(".!؟،")
+            at_start = False
+        # ما نمسكش غير آخر حروف ممكن تكون أول الكلمة الغلط.
+        tail = max((n for n in range(1, len(MISSPELLED_MOLECULE))
+                    if pending.endswith(MISSPELLED_MOLECULE[:n])), default=0)
+        ready, pending = (pending[:-tail], pending[-tail:]) if tail else (pending, "")
+        if ready:
+            yield ready.replace(MISSPELLED_MOLECULE, CORRECT_MOLECULE)
+    if pending:
+        if at_start and pending.strip() == HEAVY_OPENING:
+            yield pending.replace(HEAVY_OPENING, SIMPLE_OPENING, 1)
+        else:
+            yield pending.replace(MISSPELLED_MOLECULE, CORRECT_MOLECULE)
+
+
 def ask_rifai(question, history, result, attachments=()):
     """بيبعت رد رفاعي للصفحة حتة حتة أول بأول، وبيسيب باقي التفاصيل في result.
 
@@ -3429,7 +3467,7 @@ def ask_rifai(question, history, result, attachments=()):
     pieces = []
     try:
         stream = (answer_from_files(client, contents) if attachments
-                  else browse_answer(client, contents, question, result))
+                  else polish_model_stream(browse_answer(client, contents, question, result)))
         for piece in stream:
             pieces.append(piece)
             yield piece
@@ -3439,6 +3477,8 @@ def ask_rifai(question, history, result, attachments=()):
         # لو الكلام بدأ يظهر على الشاشة بنسيب اللي ظهر بدل ما نلخبطه برسالة عطل
         if not pieces:
             text = fallback_answer(client, contents, question, error, result)
+            if not attachments:
+                text = "".join(polish_model_stream((text,)))
             pieces.append(text)
             yield text
 
@@ -3450,7 +3490,7 @@ def ask_rifai(question, history, result, attachments=()):
         if attachments:
             # مع ملف مفيش محاولة تانية من غير الملف
             raise FileProblem(MSG_FILE_BROKEN)
-        text = knowledge_answer(client, contents, result)
+        text = "".join(polish_model_stream((knowledge_answer(client, contents, result),)))
         pieces.append(text)
         yield text
         answer = text

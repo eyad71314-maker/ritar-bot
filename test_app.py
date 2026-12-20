@@ -396,6 +396,18 @@ def test_persona_reaches_the_model_in_the_call_it_makes():
     assert "ما تقلّدش لهجتها أو ألقابها" in system
 
 
+def test_proofreads_only_the_reported_model_mistakes_across_chunk_boundaries(rifai):
+    chunks = ['ربنا يكي', 'له العقل ويصلحه ', 'لك. كل ', 'جز', 'يذ بيجذب اللي', ' حواليه. H₂O']
+    actual = ''.join(rifai.polish_model_stream(iter(chunks)))
+    assert actual == 'ده موقف صعب وطبيعي تحس بالتعب فيه. كل جزيء بيجذب اللي حواليه. H₂O'
+
+
+def test_proofreading_does_not_change_other_openings_or_leave_partial_words(rifai):
+    chunks = ['خلّينا نبدأ بالمثال. ', 'تركيب الجزي', 'ء واضح.']
+    assert ''.join(rifai.polish_model_stream(iter(chunks))) == ''.join(chunks)
+    assert ''.join(rifai.polish_model_stream([rifai.HEAVY_OPENING])) == rifai.SIMPLE_OPENING
+
+
 def test_answer_is_streamed_to_the_page_as_it_arrives():
     import app as app_module
 
@@ -857,7 +869,7 @@ def test_cache_works_next_day_then_expires_after_two_days(rifai):
 
 def test_old_register_cache_is_ignored_without_removing_history(rifai):
     question = "سؤال عادي"
-    old_key = (3, question, ())
+    old_key = (4, question, ())
     old_entry = {"answer": "يا صاحبي", "expires_at": _time.time() + 3600}
     cache = {"entries": {old_key: old_entry}, "lock": MagicMock()}
     with patch.object(rifai, "reply_cache", return_value=cache):
@@ -2334,7 +2346,7 @@ def test_pdf_button_only_for_content_worth_keeping():
     bank = json.load(open("answer_bank.json", encoding="utf-8"))["entries"]
     study = next(e for e in bank if "تذاكر" in (e.get("ask") or [""])[0])
     pyramids = next(
-        e for e in bank if "لسه واقفه" in (e.get("ask") or [""])[0]
+        e for e in bank if "لسه واقفه" in " ".join(app_module.normalize_ar(e["ask"][0]))
     )
 
     # إجابات البنك اللي فيها محتوى مذاكرة: الزرار بيظهر
@@ -2396,7 +2408,7 @@ def test_pdf_button_shows_for_every_variant_of_a_study_question():
     import app as app_module
 
     bank = json.load(open("answer_bank.json", encoding="utf-8"))["entries"]
-    study = next(e for e in bank if "تذاكر اقل" in (e.get("ask") or [""])[0])
+    study = next(e for e in bank if "تذاكر اقل" in " ".join(app_module.normalize_ar(e["ask"][0])))
     variants = study.get("answers") or [study["answer"]]
     assert len(variants) > 3
     # الدوران بيطلع نسخ مختلفة الطول، والزرار لازم يظهر مع كلها مش مع الطويلة بس
