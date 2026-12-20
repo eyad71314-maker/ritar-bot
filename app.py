@@ -3927,6 +3927,29 @@ RF_WAVE_HTML = """
                               data: null, source: null, actx: null, heights: [], on: false };
   window.__rfCalls = 0;
 
+  function head() {
+    var h = document.head;
+    if (!h.querySelector('link[rel="manifest"]')) {
+      var l = document.createElement('link');
+      l.rel = 'manifest';
+      l.href = '/app/static/manifest.json';
+      h.appendChild(l);
+    }
+    if (!h.querySelector('link[rel="apple-touch-icon"]')) {
+      var a = document.createElement('link');
+      a.rel = 'apple-touch-icon';
+      a.href = '/app/static/icon.svg';
+      h.appendChild(a);
+    }
+    if (!h.querySelector('meta[name="theme-color"]')) {
+      var m = document.createElement('meta');
+      m.name = 'theme-color';
+      m.content = '#7c3aed';
+      h.appendChild(m);
+    }
+  }
+  try { head(); } catch (e) {}
+
   function recording() { return !!document.querySelector('[data-testid="stChatInputApproveButton"]'); }
   function nativeEl() { return document.querySelector('[data-testid="stChatInputWaveform"]'); }
   function row() { var el = nativeEl(); return el ? el.parentElement : null; }
