@@ -1524,9 +1524,9 @@ def test_continue_button_opens_the_chat_with_the_notice():
     assert len(notes) == 1 and "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة." in notes[0]
     assert "🗑️ مسح" in [b.label for b in at.button]
     # عنوان "جرب تسأل رفاعي عن" اتشال في تصميم الأورورا، ومكانه بقى السؤالين
-    labels = [b.label for b in at.button]
-    assert "إزاي تذاكر أقل وتفتكر أكتر؟" in labels
-    assert "ليه الأهرامات لسه واقفة لحد دلوقتي؟" in labels
+    pool = set(chip_pool())
+    chips = [b.label for b in at.button if b.label in pool]
+    assert len(chips) == 2 and chips[0] != chips[1]
 
 
 def test_screens_show_once_per_visit():
@@ -1971,6 +1971,99 @@ def test_bank_matches_without_hamza_or_diacritics():
         at = start("ازاى احفظ الدرس بسرعه")
     assert api.call_count == 0
     assert "الحفظ" in at.chat_message[1].markdown[1].value
+
+
+# ===== أسئلة الشريط اللي بتدور =====
+def chip_pool():
+    return json.load(open("chip_questions.json", encoding="utf-8"))["questions"]
+
+
+def chip_buttons(at):
+    pool = set(chip_pool())
+    return [b for b in at.button if b.label in pool]
+
+
+def test_chip_pool_is_a_big_list_of_clean_distinct_questions():
+    pool = chip_pool()
+    assert 180 <= len(pool) <= 260
+    assert len(set(pool)) == len(pool)
+    for question in pool:
+        assert question == question.strip()
+        assert 6 <= len(question) <= 45, question
+
+
+def test_every_chip_question_is_answered_from_its_own_bank_entry():
+    # كل سؤال في الشريط عنده إجابة في البنك، وإجابة واحدة بس: مفيش سؤال
+    # بيروح للموديل، ومفيش سؤال بيتقاسمه إدخالين في البنك.
+    import app as app_module
+    entries = bank_file()["entries"]
+    app_module.load_answer_bank.clear()
+    for question in chip_pool():
+        owners = [e for e in entries if question in (e.get("ask") or [])]
+        assert len(owners) == 1, question
+        options = owners[0].get("answers") or [owners[0]["answer"]]
+        matched = app_module.bank_match(question)
+        assert matched is not None, question
+        assert matched["answer"] in options, question
+
+
+def test_chip_click_is_answered_from_the_bank_without_the_model():
+    api, mock = fake_api()   # مفيش ردود: أي نداء للموديل يفشل الاختبار
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    with mock, fake_web():
+        at = app_at()
+        at.secrets["GEMINI_API_KEY"] = "test-key"
+        at = at.run()
+        chips = chip_buttons(at)
+        assert len(chips) == 2
+        question = chips[0].label
+        chips[0].click().run()
+    check_no_error(at)
+    assert api.call_count == 0
+    assert len(at.chat_message) == 2
+    entry = next(e for e in bank_file()["entries"] if question in (e.get("ask") or []))
+    options = entry.get("answers") or [entry["answer"]]
+    # الشاشة بتحط علامات عزل حوالين الرموز الرياضية، فبنشيلها قبل المقارنة
+    shown = at.chat_message[1].markdown[1].value.replace("\u2066", "").replace("\u2069", "")
+    assert shown in [option.replace("\u2066", "").replace("\u2069", "")
+                     for option in options]
+
+
+def test_chips_stay_the_same_two_while_the_visitor_is_on_the_screen():
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    at = app_at()
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    at = at.run()
+    first = [b.label for b in chip_buttons(at)]
+    at = at.run()
+    assert [b.label for b in chip_buttons(at)] == first
+
+
+def test_chip_pairs_change_between_visits_and_never_repeat_in_a_row():
+    import app as app_module
+    pool = app_module.load_chip_pool()
+    assert len(pool) >= 180
+    app_module.chip_recent_pairs.clear()
+    draws = [app_module.new_chip_pair(pool) for _ in range(60)]
+    assert all(len(set(pair)) == 2 for pair in draws)
+    assert len({frozenset(pair) for pair in draws}) == len(draws)
+    for before, after in zip(draws, draws[1:]):
+        assert set(before) != set(after)
+
+
+def test_clearing_the_chat_brings_new_chips():
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    at = app_at()
+    at.secrets["GEMINI_API_KEY"] = "test-key"
+    at = at.run()
+    before = frozenset(b.label for b in chip_buttons(at))
+    at.button[0].click().run()   # زرار المسح
+    after = frozenset(b.label for b in chip_buttons(at))
+    assert len(after) == 2
+    assert after != before
 
 
 def test_out_of_bank_question_still_goes_to_the_model():

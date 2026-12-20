@@ -3514,13 +3514,65 @@ def ask_rifai(question, history, result, attachments=()):
 # بتظهر مرة واحدة في أول زيارة، وبعدها الشات على طول. الحالة في st.session_state،
 # والأزرار بتغيّرها في on_click: يعني الحالة بتتغيّر قبل ما الصفحة تترسم تاني،
 # فالانتقال من شاشة لشاشة بيحصل في نفس النداء من غير أي ريلود زيادة، وبدون ما
-# الشاشة القديمة تفضل معروضة في النص.
-# السؤالين اللي تحت الحقل الشفاف: تبديلهم من هنا وبس.
-# (نص الزرار اللي بيتعرض، والنص اللي بيتبعت لرفاعي — سيبهم زي ما هما لو مش محتاج تغيير)
-SUGGESTION_QUESTIONS = [
-    ("إزاي تذاكر أقل وتفتكر أكتر؟", "إزاي تذاكر أقل وتفتكر أكتر؟"),
-    ("ليه الأهرامات لسه واقفة لحد دلوقتي؟", "ليه الأهرامات لسه واقفة لحد دلوقتي؟"),
-]
+# ===== السؤالين اللي تحت الحقل الشفاف =====
+# مش سؤالين ثابتين: بنختار اتنين كل زيارة من مجموعة كبيرة في chip_questions.json.
+# كل سؤال في المجموعة موجود كمان في answer_bank.json كصيغة للسؤال، فالدوسة
+# بترد من البنك على طول — من غير موديل ومن غير حصة من جوجل.
+CHIP_POOL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chip_questions.json")
+CHIP_COUNT = 2
+
+
+@st.cache_resource(show_spinner=False)
+def load_chip_pool():
+    """بيقرا مجموعة أسئلة الشريط مرة واحدة ويحفظها كـtuple من غير تكرار."""
+    try:
+        with open(CHIP_POOL_PATH, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except Exception as error:
+        log_error("chip_pool_load_failed", error)
+        return ()
+    questions = []
+    for item in (data.get("questions") or []):
+        text = str(item).strip()
+        if text and text not in questions:
+            questions.append(text)
+    return tuple(questions)
+
+
+@st.cache_resource(show_spinner=False)
+def chip_recent_pairs():
+    """آخر الأزواج اللي اتعرّضت، عشان مفيش زوج يتكرر مرتين ورا بعض."""
+    return {"lock": threading.Lock(), "seen": []}
+
+
+def new_chip_pair(pool=None, count=CHIP_COUNT):
+    """بيختار سؤالين مختلفين، وما يرجّعش زوج اتعرض قبل كده قريب."""
+    pool = tuple(pool if pool is not None else load_chip_pool())
+    if len(pool) <= count:
+        return pool
+    recent = chip_recent_pairs()
+    with recent["lock"]:
+        seen = recent["seen"]
+        pair = ()
+        for _ in range(12):
+            pair = tuple(random.sample(pool, count))
+            if frozenset(pair) not in seen:
+                break
+        seen.append(frozenset(pair))
+        del seen[:-400]
+    return pair
+
+
+def chip_pair():
+    """سؤالين الزيارة دي: محفوظين في الجلسة عشان ما يتغيّروش تحت صباع الطالب."""
+    pool = load_chip_pool()
+    stored = st.session_state.get("chip_pair")
+    if stored and len(stored) == CHIP_COUNT and all(q in pool for q in stored):
+        return tuple(stored)
+    pair = new_chip_pair(pool)
+    if len(pair) == CHIP_COUNT:
+        st.session_state["chip_pair"] = pair
+    return pair
 
 # مؤشر الانتظار: بيتعرض في فاضي placeholder قبل أي حاجة محتاجة وقت
 TYPING_HTML = (
@@ -3968,12 +4020,14 @@ def render_chat():
         if st.button("🗑️ مسح", help="بدء محادثة جديدة"):
             st.session_state.messages = []
             st.session_state.attachments = []
+            # محادثة جديدة = سؤالين جداد على الشاشة
+            st.session_state.pop("chip_pair", None)
             st.rerun()
 
     if empty_chat:
         with st.container(key="chips-row"):
-            for label, question in SUGGESTION_QUESTIONS:
-                if st.button(label):
+            for question in chip_pair():
+                if st.button(question):
                     selected_prompt = question
 
     # 10. عرض الرسائل السابقة
