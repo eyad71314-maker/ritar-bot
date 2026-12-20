@@ -3909,6 +3909,22 @@ def answer_pdf_name(question):
     return pdf_filename(question)
 
 
+def brand_header_html(show_owner):
+    """هيدر الشات كسطر HTML واحد.
+
+    ممنوع أي سطر فاضي جوه البلوك: ماركداون ستريمليت بيقفل بلوك الـHTML عند أول
+    سطر فاضي، وأي وسم بعده بيطلع على الشاشة كنص بايت (زي </div>) — ده اللي حصل
+    لما البادج كان بيتشال بسطر فاضي.
+    """
+    brand = (f'<div class="brand-orb">{SPARKLE_SVG}</div>'
+             '<div class="brand-name">رفاعي</div>')
+    owner = (
+        f'<div class="owner-line">{SPARKLE_SVG}<span>مملوك ومطوّر بإشراف '
+        '<span class="owner-name">إياد عثمان سيد</span></span></div>'
+    ) if show_owner else ""
+    return f'<div class="brand-row"><div class="brand-id">{brand}</div>{owner}</div>'
+
+
 def render_chat():
     """شاشة الشات زي ما كانت بالظبط: الهيدر، الاقتراحات، الرسايل، والكبسولة.
 
@@ -3922,22 +3938,8 @@ def render_chat():
         st.markdown('<div class="chat-enter"></div>', unsafe_allow_html=True)
 
     # 6. الهيدر: مارك صغير + الاسم، والحقل الشفاف في أول شاشة بس
-    # سطر الملكية: على شمال الهيدر قصاد "رفاعي"، وبيرجع مكانه الأول لو الشاشة ضاقت
-    owner_badge = (
-        f'<div class="owner-line">{SPARKLE_SVG}'
-        '<span>مملوك ومطوّر بإشراف '
-        '<span class="owner-name">إياد عثمان سيد</span></span></div>'
-        if not st.session_state.get("messages") else ""
-    )
-    st.markdown(f"""
-        <div class="brand-row">
-            <div class="brand-id">
-                <div class="brand-orb">{SPARKLE_SVG}</div>
-                <div class="brand-name">رفاعي</div>
-            </div>
-            {owner_badge}
-        </div>
-        """, unsafe_allow_html=True)
+    st.markdown(brand_header_html(not st.session_state.get("messages")),
+                unsafe_allow_html=True)
 
     # 7. تهيئة سجل المحادثة
     if "messages" not in st.session_state:

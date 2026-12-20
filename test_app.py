@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 import socket
 import time as _time
 import urllib.error
@@ -1527,6 +1528,19 @@ def test_continue_button_opens_the_chat_with_the_notice():
     pool = set(chip_pool())
     chips = [b.label for b in at.button if b.label in pool]
     assert len(chips) == 2 and chips[0] != chips[1]
+
+
+def test_brand_header_has_no_stray_markup_on_the_chat_screen():
+    # ماركداون بيقفل بلوك الـHTML عند أول سطر فاضي، وأي وسم بعده بيطلع على
+    # الشاشة كنص بايت (زي </div>). الهيدر لازم يبقى سطر واحد من غير فراغات جواه.
+    import app as app_module
+    for show_owner in (True, False):
+        html = app_module.brand_header_html(show_owner)
+        # مفيش سطر فاضي جوه البلوك (ده اللي بيقطع الـHTML ويطلّع وسم بايت)
+        assert not re.search(r"\n[ \t]*\n", html)
+        assert html.count("<div") == html.count("</div>")
+        assert ("owner-line" in html) is show_owner
+        assert "رفاعي" in html
 
 
 def test_screens_show_once_per_visit():
