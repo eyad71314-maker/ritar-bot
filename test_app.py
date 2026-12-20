@@ -2590,21 +2590,23 @@ def test_voice_note_is_transcribed_by_groq_so_gemini_never_pays_for_audio():
     client.assert_not_called()                      # جوجل مدفعش حاجة في الصوت
 
 
-def test_groq_failure_never_sends_the_audio_to_gemini():
+def test_groq_quota_falls_back_to_gemini_transcription():
     import app as app_module
 
     def failing_urlopen(request, timeout=None):
         raise urllib.error.HTTPError(request.full_url, 429, "rate limited", {}, None)
 
+    api, mock = fake_api("إزاي أفرق بين الخلية النباتية والخلية الحيوانية؟")
     with patch.object(app_module.urllib.request, "urlopen", failing_urlopen), \
             patch.object(app_module, "groq_key", return_value="groq-key"), \
-            secrets_with(), patch("google.genai.Client") as client:
-        with pytest.raises(app_module.FileProblem) as problem:
-            app_module.transcribe_voice(FakeVoice())
+            patch.object(app_module, "GROQ_WHISPER_RETRIES", 0), \
+            secrets_with(), mock:
+        said = app_module.transcribe_voice(FakeVoice())
 
-    # الصوت مبيتبعتش لجوجل في أي حالة: الطالب بيتقاله يسجّل تاني
-    assert str(problem.value) == app_module.MSG_VOICE_BROKEN
-    client.assert_not_called()
+    assert said == "إزاي أفرق بين الخلية النباتية والخلية الحيوانية؟"
+    # الصوت اتبعت لجوجل كجزء صوتي، مش نص
+    parts = api.calls[0]["contents"][0].parts
+    assert any(getattr(part, "inline_data", None) for part in parts)
 
 
 def test_voice_note_without_speech_asks_the_student_to_record_again():
@@ -2621,16 +2623,20 @@ def test_voice_note_without_speech_asks_the_student_to_record_again():
     assert str(problem.value) == app_module.MSG_VOICE_EMPTY
 
 
-def test_without_a_groq_key_the_student_is_asked_to_record_again():
+def test_when_both_transcribers_fail_the_student_is_told_to_type():
     import app as app_module
 
+    app_module.VOICE_STATE["down_until"] = 0.0
+    api, mock = fake_api(daily_quota())
     with patch.object(app_module, "groq_key", return_value=""), \
-            secrets_with(), patch("google.genai.Client") as client:
+            secrets_with(), mock:
         with pytest.raises(app_module.FileProblem) as problem:
             app_module.transcribe_voice(FakeVoice())
 
-    assert str(problem.value) == app_module.MSG_VOICE_BROKEN
-    client.assert_not_called()
+    assert str(problem.value) == app_module.MSG_VOICE_OFF
+    # الريكورد بيتقفل شوية عشان الطالب اللي بعده ميعيدش نفس المحاولات
+    assert app_module.voice_down_until() > 0
+    app_module.VOICE_STATE["down_until"] = 0.0
 
 
 def test_transcript_is_cleaned_from_the_model_prefix():

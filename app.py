@@ -903,6 +903,16 @@ GROQ_WHISPER_WAIT = 1.5
 MAX_IMAGE_SIDE = 800
 IMAGE_JPEG_QUALITY = 85
 VOICE_EMPTY_MARK = "فاضي"
+# لو جروك وقع وحد جوجل كمان خلص، بنقفل الريكورد شوية بدل ما كل طالب
+# يستنى المحاولات من الأول. عشر دقايق كافية والحد بيتجدد بعدها.
+VOICE_COOLDOWN_SECONDS = 600
+# حالة الريكورد المشتركة بين الجلسات: امتى يرجع يشتغل بعد ما الطريقين وقعوا
+VOICE_STATE = {"down_until": 0.0, "lock": threading.Lock()}
+VOICE_PROMPT = (
+    "ده تسجيل صوتي لطالب بيسأل سؤال دراسي. اكتب اللي قاله بالحرف بالعربي، "
+    "من غير شرح ومن غير إجابة ومن غير تعليق. "
+    "لو التسجيل مفيهوش كلام مفهوم اكتب كلمة واحدة: فاضي"
+)
 VOICE_HINT = (
     "سؤال دراسي بالعربي المصري أو الفصحى. مصطلحات متوقعة: الخلية النباتية، "
     "الخلية الحيوانية، المعادلة الموزونة، البكالوريا، الفيزياء، الكيمياء، "
@@ -915,6 +925,7 @@ VOICE_BUBBLE_HTML = '<div class="bubble-files"><span class="bubble-file">🎙️
 MSG_VOICE_EMPTY = "🎙️ ماسمعتش كلام واضح في التسجيل. جرّب تسجّل تاني."
 MSG_VOICE_BIG = "🎙️ التسجيل طويل شوية. خليه أقصر وجرّب تاني."
 MSG_VOICE_BROKEN = "🎙️ معلش، التسجيل مش راضي يتقرا. جرّب تسجّل تاني."
+MSG_VOICE_OFF = "🎙️ معلش، الريكوردات مش متاحة دلوقتي. اكتب سؤالك وأنا أرد عليك."
 
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NOTE_NO_SEARCH = "الإجابة دي من غير بحث على النت."
@@ -4216,6 +4227,29 @@ def groq_retry_wait(error, default):
     return default
 
 
+def voice_down_until():
+    """وقت ما الريكورد يفتح تاني بعد ما الطريقين وقعوا."""
+    with VOICE_STATE["lock"]:
+        return VOICE_STATE["down_until"]
+
+
+def mark_voice_down():
+    with VOICE_STATE["lock"]:
+        VOICE_STATE["down_until"] = time.time() + VOICE_COOLDOWN_SECONDS
+
+
+def transcribe_voice_with_gemini(data, mime):
+    """الطريق التاني: الصوت بيتبعت لجوجل زي ما هو لو جروك خلص أو رفض."""
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    contents = [types.Content(role="user", parts=[
+        types.Part.from_bytes(data=data, mime_type=mime),
+        types.Part.from_text(text=VOICE_PROMPT),
+    ])]
+    config = types.GenerateContentConfig(temperature=0, max_output_tokens=400)
+    response = generate(client, contents, config)
+    return reply_text(response)
+
+
 def transcribe_voice(uploaded):
     """بيحوّل تسجيل الطالب لنص، وبيرفع FileProblem برسالة عربية لو حصلت مشكلة."""
     try:
@@ -4229,28 +4263,40 @@ def transcribe_voice(uploaded):
         raise FileProblem(MSG_VOICE_EMPTY)
     if len(data) > MAX_VOICE_MB * 1024 * 1024:
         raise FileProblem(MSG_VOICE_BIG)
-    # الأول Groq: الصوت مبيوصلش لجوجل في أي حالة، فحد جوجل المجاني ميتصرفش على التسجيل
-    key = groq_key()
-    if not key:
-        log_error("voice_no_groq", ValueError("no GROQ_API_KEY"))
-        raise FileProblem(MSG_VOICE_BROKEN)
+    # الأول Groq، ولو حد جروك خلص بنروح لجوجل بدل ما الطالب يخسر الريكورد
     data = normalise_voice(data)
+    # لو الطريقين وقعوا قريب، بنقول للطالب على طول بدل ما نعيد المحاولات
+    if time.time() < voice_down_until():
+        print("[rifai:voice_off] cooldown active", file=sys.stderr, flush=True)
+        raise FileProblem(MSG_VOICE_OFF)
+    key = groq_key()
     said = ""
-    for attempt in range(GROQ_WHISPER_RETRIES + 1):
-        try:
-            said = clean_transcript(groq_transcribe(key, data, mime))
-            break
-        except urllib.error.HTTPError as error:
-            if error.code != 429 or attempt >= GROQ_WHISPER_RETRIES:
+    # الأول جروك، وبعديه جوجل: الطالب مش هيخسر الريكورد لو جروك خلص
+    if key:
+        for attempt in range(GROQ_WHISPER_RETRIES + 1):
+            try:
+                said = clean_transcript(groq_transcribe(key, data, mime))
+                break
+            except urllib.error.HTTPError as error:
+                if error.code == 429 and attempt < GROQ_WHISPER_RETRIES:
+                    wait = groq_retry_wait(error, GROQ_WHISPER_WAIT)
+                    print(f"[rifai:voice_retry] 429 attempt={attempt + 1} wait={wait}s",
+                          file=sys.stderr, flush=True)
+                    time.sleep(wait)
+                    continue
                 log_error("voice_groq_failed", error)
-                raise FileProblem(MSG_VOICE_BROKEN) from error
-            wait = groq_retry_wait(error, GROQ_WHISPER_WAIT)
-            print(f"[rifai:voice_retry] 429 attempt={attempt + 1} wait={wait}s",
-                  file=sys.stderr, flush=True)
-            time.sleep(wait)
+                break
+            except Exception as error:
+                log_error("voice_groq_failed", error)
+                break
+    if not said:
+        try:
+            said = clean_transcript(transcribe_voice_with_gemini(data, mime))
+            print("[rifai:voice_gemini_fallback] used", file=sys.stderr, flush=True)
         except Exception as error:
-            log_error("voice_groq_failed", error)
-            raise FileProblem(MSG_VOICE_BROKEN) from error
+            log_error("voice_fallback_failed", error)
+            mark_voice_down()
+            raise FileProblem(MSG_VOICE_OFF) from error
     # "فاضي" أو نص من حرف واحد: مفيش سؤال يتسأل، فبنقول للطالب يسجّل تاني
     if not said or said == VOICE_EMPTY_MARK or len(said) < 2:
         raise FileProblem(MSG_VOICE_EMPTY)
