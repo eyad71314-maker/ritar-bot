@@ -4010,8 +4010,9 @@ RF_WAVE_HTML = """
       }
       level = Math.sqrt(sum / data.length);
     }
+    P.__rfLevel = level;
     var quiet = level < 0.012;
-    var target = quiet ? 0 : Math.min(1, Math.pow(level * 9, 0.85));
+    var target = quiet ? 0 : Math.pow(Math.min(1, level / 0.22), 0.9);
 
     var barW = 3, gap = 3, step = barW + gap;
     var count = Math.max(8, Math.floor(w / step));
