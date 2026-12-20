@@ -610,8 +610,8 @@ header[data-testid="stHeader"] { background: transparent; }
     padding-bottom: 1.5rem;
 }
 [data-testid="stMainBlockContainer"]:has(.w-goals) {
-    padding-top: 0.9rem;
-    padding-bottom: 0.9rem;
+    padding-top: 0.6rem;
+    padding-bottom: 0.5rem;
 }
 /* دخول الشاشة: شفافية وحركة خفيفة بدل أي ريلود */
 @keyframes screenIn {
@@ -714,29 +714,29 @@ header[data-testid="stHeader"] { background: transparent; }
 
 /* شاشة الأهداف */
 .w-goals { text-align: right; }
-.g-title { margin: 0.85rem 0 0; font-size: 1.88rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
+.g-title { margin: 0.7rem 0 0; font-size: 1.72rem; font-weight: 800; line-height: 1.35; color: #f2f6fb; }
 .g-title .g-grad {
     background: linear-gradient(90deg, #7dd3fc, #c084fc);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
 }
-.g-sub { margin-top: 0.5rem; font-size: 0.83rem; color: #93a4bb; }
+.g-sub { margin-top: 0.4rem; font-size: 0.83rem; color: #93a4bb; }
 /* سطر واحد بيربط المشروع بالتعليم الرقمي، من غير أي مبالغة */
 .g-note {
-    margin-top: 0.8rem;
+    margin-top: 0.55rem;
     padding-right: 0.6rem;
     border-right: 2px solid rgba(168, 85, 247, 0.45);
-    font-size: 0.74rem;
-    line-height: 1.7;
+    font-size: 0.73rem;
+    line-height: 1.55;
     color: #8497ae;
 }
-.g-list { margin-top: 0.95rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.g-list { margin-top: 0.7rem; display: flex; flex-direction: column; gap: 0.38rem; }
 .g-item {
     display: flex;
     align-items: center;
     gap: 0.7rem;
-    padding: 0.58rem 0.75rem;
+    padding: 0.42rem 0.75rem;
     border-radius: 17px;
     background: rgba(255, 255, 255, 0.035);
     border: 1px solid rgba(255, 255, 255, 0.075);
