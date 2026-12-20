@@ -1046,7 +1046,9 @@ components.html("""
 <script>
 (function () {
   var css = '[class*="_container_1upux_"],[class*="_hostedName_1upux_"],'
-          + '[data-testid="stAppEmbedMenu"]{display:none !important;}';
+          + '[data-testid="stAppEmbedMenu"]{display:none !important;}'
+          + 'html,body{background:#0b0714 !important;}'
+          + '[class*="_streamlitAppContainer_"]{height:100vh !important;}';
   var w = window;
   for (var i = 0; i < 4; i++) {
     try {
@@ -1430,26 +1432,112 @@ def groq_stream(key, system, contents):
         raise last_error
 
 
-def groq_fallback(error, contents, config):
-    """حد جوجل خلص: بنجاوب من Groq بنفس السؤال ونفس نتايج البحث.
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_TIMEOUT = 30
+OPENROUTER_MODEL_DEFAULT = "google/gemma-3-27b-it:free"
+GEMMA_MODEL_DEFAULT = "gemma-3-27b-it"
 
-    لو مفيش مفتاح، أو Groq كمان وقع، بنرمي نفس خطأ الحد عشان تظهر نفس الجملة
-    اللي كانت بتظهر قبل كده، ومفيش أي كلام جديد في الشات.
-    """
-    key = groq_key()
-    if not key:
-        raise DailyQuotaExceeded(str(error)) from error
-    showed = False
+
+def app_secret(name, default=""):
+    """قيمة من إعدادات التطبيق (Secrets). لو مش موجودة بنرجّع الافتراضي."""
     try:
-        for piece in groq_stream(key, config.system_instruction, contents):
-            showed = True
-            yield piece
-    except Exception as groq_error:
-        log_error("groq_failed", groq_error)
-        raise DailyQuotaExceeded(str(error)) from error
-    if not showed:
-        log_error("groq_failed", ValueError("groq came back empty"))
-        raise DailyQuotaExceeded(str(error)) from error
+        value = str(st.secrets[name]).strip()
+        return value or default
+    except Exception:
+        return default
+
+
+def openai_style_stream(url, key, model, system, contents, timeout, extra_headers=None):
+    """ستريمنج بأي API متوافق مع OpenAI (Groq و OpenRouter الاتنين كده)."""
+    body = json.dumps({
+        "model": model,
+        "messages": groq_messages(contents, system),
+        "temperature": 0.7,
+        "stream": True,
+    }).encode("utf-8")
+    headers = {
+        "Authorization": "Bearer " + key,
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+        "User-Agent": BROWSER_UA,
+    }
+    headers.update(extra_headers or {})
+    request = urllib.request.Request(url, data=body, method="POST", headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        for raw in response:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[len("data:"):].strip()
+            if data == "[DONE]":
+                return
+            try:
+                piece = json.loads(data)
+            except ValueError:
+                continue
+            for choice in piece.get("choices") or []:
+                text = (choice.get("delta") or {}).get("content")
+                if text:
+                    yield text
+
+
+def openrouter_stream(key, system, contents):
+    """OpenRouter بنفس صيغة OpenAI، وموديله من الإعدادات أو الافتراضي."""
+    model = app_secret("OPENROUTER_MODEL", OPENROUTER_MODEL_DEFAULT)
+    return openai_style_stream(
+        OPENROUTER_URL, key, model, system, contents, OPENROUTER_TIMEOUT,
+        {"HTTP-Referer": "https://rifai.streamlit.app", "X-Title": "Rifai"},
+    )
+
+
+def gemma_stream(system, contents):
+    """Gemma آخر خط: نفس مفتاح جوجل، موديل مختلف، ومن غير أدوات أو تفكير."""
+    client = genai.Client(api_key=app_secret("GEMINI_API_KEY"))
+    model = app_secret("GEMMA_MODEL", GEMMA_MODEL_DEFAULT)
+    config = types.GenerateContentConfig(system_instruction=system or "")
+    stream = client.models.generate_content_stream(model=model, contents=contents, config=config)
+    for chunk in stream:
+        for candidate in chunk.candidates or []:
+            parts = (candidate.content.parts if candidate.content else []) or []
+            for part in parts:
+                text = getattr(part, "text", None)
+                if text:
+                    yield text
+
+
+def fallback_stream(error, contents, config):
+    """سلسلة المزوّدين: Groq، وبعده OpenRouter، وآخر واحد Gemma.
+
+    أي مزوّد مفتاحه مش موجود أو رجّع خطأ أو حد بيتخطى بهدوء، والرسالة الهادية
+    بتظهر بس لما كلهم يخلصوا. كل خطوة بتتسجل في اللوج باسمها.
+    """
+    system = getattr(config, "system_instruction", "") or ""
+    steps = (
+        ("groq", "GROQ_API_KEY",
+         lambda key: groq_stream(key, system, contents)),
+        ("openrouter", "OPENROUTER_API_KEY",
+         lambda key: openrouter_stream(key, system, contents)),
+        ("gemma", "GEMINI_API_KEY",
+         lambda key: gemma_stream(system, contents)),
+    )
+    for name, key_name, make in steps:
+        key = app_secret(key_name)
+        if not key:
+            continue
+        showed = False
+        try:
+            for piece in make(key):
+                showed = True
+                yield piece
+            if showed:
+                try:
+                    print(f"[rifai:provider] answered={name}", file=sys.stderr, flush=True)
+                except Exception:
+                    pass
+                return
+        except Exception as provider_error:
+            log_error(name + "_failed", provider_error)
+    raise DailyQuotaExceeded(str(error)) from error
 
 
 def model_text(client, contents, config, retries=RETRY_DELAYS):
@@ -1457,7 +1545,7 @@ def model_text(client, contents, config, retries=RETRY_DELAYS):
     try:
         return (reply_text(generate(client, contents, config, retries=retries)) or "").strip()
     except DailyQuotaExceeded as error:
-        return "".join(groq_fallback(error, contents, config)).strip()
+        return "".join(fallback_stream(error, contents, config)).strip()
 
 
 def generate(client, contents, config, retries=RETRY_DELAYS):
@@ -3508,7 +3596,7 @@ def stream_round(client, contents, config, fallback=True):
                 if showed or not fallback:
                     raise DailyQuotaExceeded(str(error)) from error
                 # الحد اليومي خلص: بنكمّل على Groq بدل ما السؤال ينتهي بالرسالة الهادية
-                yield from groq_fallback(error, contents, config)
+                yield from fallback_stream(error, contents, config)
                 return
             # بنجرّب تاني بس لو مفيش كلام ظهر للمستخدم
             if (showed or not delays
@@ -3516,7 +3604,7 @@ def stream_round(client, contents, config, fallback=True):
                 log_model_error("model_failed", error)
                 if not showed and is_quota_error(error) and fallback:
                     # الحد فضل متملي بعد المحاولات: نفس الحل، نجاوب من Groq
-                    yield from groq_fallback(error, contents, config)
+                    yield from fallback_stream(error, contents, config)
                     return
                 raise
             default_wait = delays.pop(0)
