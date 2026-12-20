@@ -3938,7 +3938,7 @@ RF_WAVE_HTML = """
     var h = null;
     try { h = (top.document || document).head; } catch (e) { h = document.head; }
     if (!h) { return; }
-    var MINE = '/app/static/static/manifest.json';
+    var MINE = '/~/+/app/static/static/manifest.json';
     var links = h.querySelectorAll('link[rel="manifest"]');
     var link = null;
     for (var i = 0; i < links.length; i++) {
