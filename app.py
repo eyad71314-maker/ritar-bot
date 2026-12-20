@@ -3932,13 +3932,13 @@ RF_WAVE_HTML = """
     if (!h.querySelector('link[rel="manifest"]')) {
       var l = document.createElement('link');
       l.rel = 'manifest';
-      l.href = '/app/static/manifest.json';
+      l.href = '/app/static/static/manifest.json';
       h.appendChild(l);
     }
     if (!h.querySelector('link[rel="apple-touch-icon"]')) {
       var a = document.createElement('link');
       a.rel = 'apple-touch-icon';
-      a.href = '/app/static/icon.svg';
+      a.href = '/app/static/static/manifest.json';
       h.appendChild(a);
     }
     if (!h.querySelector('meta[name="theme-color"]')) {
