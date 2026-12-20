@@ -3922,7 +3922,13 @@ RF_WAVE_HTML = """
   var canvas = null, ctx = null, raf = null, stream = null, analyser = null, data = null;
   var heights = [];
 
-  function waveEl() { return doc.querySelector('[data-testid="stChatInputWaveform"]'); }
+  function waveEl() {
+    var el = doc.querySelector('[data-testid="stChatInputWaveform"]');
+    if (!el) { return null; }
+    var r = el.getBoundingClientRect();
+    if (r.width < 20 || r.height < 8) { return null; }
+    return el;
+  }
 
   function ensureCanvas() {
     if (canvas && canvas.isConnected) { return canvas; }
@@ -4017,7 +4023,10 @@ RF_WAVE_HTML = """
 
   function stop() {
     if (raf) { P.cancelAnimationFrame(raf); raf = null; }
-    if (canvas) { canvas.style.display = 'none'; }
+    if (canvas) {
+      try { ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, canvas.width, canvas.height); } catch (e) {}
+      canvas.style.display = 'none';
+    }
     stopAudio();
   }
 
