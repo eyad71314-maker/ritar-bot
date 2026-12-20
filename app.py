@@ -601,8 +601,8 @@ header[data-testid="stHeader"] { background: transparent; }
     margin: 0 auto;
 }
 [data-testid="stMainBlockContainer"]:has(.welcome) {
-    padding-top: 0.9rem;
-    padding-bottom: 1.2rem;
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
 }
 /* دخول الشاشة: شفافية وحركة خفيفة بدل أي ريلود */
 @keyframes screenIn {
@@ -666,7 +666,7 @@ header[data-testid="stHeader"] { background: transparent; }
 .w-orb {
     width: 112px;
     height: 112px;
-    margin: clamp(2rem, 12vh, 7rem) 0 0;
+    margin: clamp(0.9rem, 5vh, 2.6rem) 0 0;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -677,7 +677,7 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 .w-orb svg { width: 58px; height: 58px; filter: drop-shadow(0 0 10px rgba(125, 211, 252, 0.45)); }
 .w-mark {
-    margin-top: clamp(2rem, 12vh, 7rem);
+    margin-top: clamp(0.9rem, 5vh, 2.6rem);
     font-size: 3.5rem;
     font-weight: 800;
     line-height: 1.1;
@@ -695,18 +695,13 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 .w-sub { margin-top: 0.7rem; font-size: 0.84rem; line-height: 1.7; color: #93a4bb; }
 .w-foot { text-align: center; }
-/* في شاشة الترحيب النوتة بتفضل في آخر الشاشة زي التصميم، مهما كان طولها */
+/* نوتة المالك بتيجي بعد الزر في التدفق، عشان ماتركبش عليه على الموبايل */
 .w-foot.fixed {
     margin: 1.1rem 0 0.5rem;
 }
 .w-foot.tight { margin-top: 1.4rem; }
 .w-foot .w-cap { font-size: 0.72rem; color: #7b8aa3; }
 .w-foot .w-name { margin-top: 2px; font-size: 0.96rem; font-weight: 700; color: #e6edf3; }
-/* على الشاشات القصيرة (موبايل صغير) بنقلل المسافات فوق عشان الشاشة كلها تبان */
-@media (max-height: 820px) {
-    .w-orb { margin-top: clamp(0.8rem, 6vh, 3rem); }
-    .w-mark { margin-top: clamp(0.8rem, 6vh, 3rem); }
-}
 
 /* شاشة الأهداف */
 .w-goals { text-align: right; }
