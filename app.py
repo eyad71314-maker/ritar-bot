@@ -3911,6 +3911,126 @@ def log_rerun():
 
 # الحقل الشفاف اللي في نص الشاشة: شكله مربّع ترحيب، بس دوسه بيحط المؤشر
 # في خانة الكتابة الحقيقية تحت (وبيفتح الكيبورد على الموبايل).
+RF_WAVE_HTML = """
+<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;}</style>
+</head><body>
+<script>
+(function () {
+  var P = window.parent;
+  var doc = P.document;
+  var canvas = null, ctx = null, raf = null, stream = null, analyser = null, data = null;
+  var heights = [];
+
+  function waveEl() { return doc.querySelector('[data-testid="stChatInputWaveform"]'); }
+
+  function ensureCanvas() {
+    if (canvas && canvas.isConnected) { return canvas; }
+    canvas = doc.createElement('canvas');
+    canvas.id = 'rf-wave-canvas';
+    canvas.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:99999;display:none;';
+    doc.body.appendChild(canvas);
+    return canvas;
+  }
+
+  function fit(el) {
+    var r = el.getBoundingClientRect();
+    var dpr = P.devicePixelRatio || 1;
+    canvas.style.left = r.left + 'px';
+    canvas.style.top = r.top + 'px';
+    canvas.style.width = r.width + 'px';
+    canvas.style.height = r.height + 'px';
+    var w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w: r.width, h: r.height };
+  }
+
+  function startAudio() {
+    if (analyser) { return; }
+    try {
+      if (!P.navigator.mediaDevices || !P.navigator.mediaDevices.getUserMedia) { return; }
+      P.navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+        stream = s;
+        var AC = P.AudioContext || P.webkitAudioContext;
+        var actx = new AC();
+        var src = actx.createMediaStreamSource(s);
+        analyser = actx.createAnalyser();
+        analyser.fftSize = 512;
+        analyser.smoothingTimeConstant = 0.75;
+        src.connect(analyser);
+        data = new Uint8Array(analyser.frequencyBinCount);
+      }).catch(function () { analyser = null; });
+    } catch (e) { analyser = null; }
+  }
+
+  function stopAudio() {
+    try { if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); } } catch (e) {}
+    stream = null; analyser = null; data = null;
+  }
+
+  function draw() {
+    var el = waveEl();
+    if (!el || !canvas) { stop(); return; }
+    var size = fit(el);
+    var w = size.w, h = size.h;
+    ctx.clearRect(0, 0, w, h);
+
+    var level = 0;
+    if (analyser && data) {
+      analyser.getByteFrequencyData(data);
+      var sum = 0;
+      for (var i = 0; i < data.length; i++) { sum += data[i]; }
+      level = (sum / data.length) / 255;
+    }
+    var quiet = level < 0.02;
+    var target = quiet ? 0 : Math.min(1, Math.pow(level, 0.85) * 2.0);
+
+    var barW = 3, gap = 3, step = barW + gap;
+    var count = Math.max(8, Math.floor(w / step));
+    if (heights.length !== count) { heights = new Array(count).fill(0); }
+    var t = P.performance.now() / 1000;
+    for (var i = 0; i < count; i++) {
+      var center = (count - 1) / 2;
+      var env = 1 - Math.abs(i - center) / center;
+      env = 0.3 + 0.7 * env;
+      var wob = 0.8 + 0.2 * Math.sin(t * 5.5 + i * 0.6);
+      var want = target > 0 ? (target * env * wob * (h - 6) + 2) : 2;
+      heights[i] += (want - heights[i]) * 0.22;
+      var bh = Math.max(2, heights[i]);
+      var x = i * step + 1, y = (h - bh) / 2;
+      ctx.fillStyle = target > 0 ? '#b06bff' : 'rgba(176,107,255,0.42)';
+      ctx.beginPath();
+      if (ctx.roundRect) { ctx.roundRect(x, y, barW, bh, 1.5); } else { ctx.rect(x, y, barW, bh); }
+      ctx.fill();
+    }
+    raf = P.requestAnimationFrame(draw);
+  }
+
+  function start() {
+    ensureCanvas();
+    canvas.style.display = 'block';
+    startAudio();
+    if (!raf) { raf = P.requestAnimationFrame(draw); }
+  }
+
+  function stop() {
+    if (raf) { P.cancelAnimationFrame(raf); raf = null; }
+    if (canvas) { canvas.style.display = 'none'; }
+    stopAudio();
+  }
+
+  var on = false;
+  P.setInterval(function () {
+    var now = !!waveEl();
+    if (now && !on) { on = true; start(); }
+    else if (!now && on) { on = false; stop(); }
+  }, 200);
+})();
+</script></body></html>
+"""
+
 GHOST_FIELD_HTML = """
 <!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -4527,6 +4647,7 @@ def render_chat():
         accept_audio=True,
         audio_sample_rate=16000,
     )
+    components.html(RF_WAVE_HTML, height=1, scrolling=False)
     user_input = ""
     uploaded = []
     if isinstance(prompt, str):
