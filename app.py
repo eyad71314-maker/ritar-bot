@@ -600,9 +600,18 @@ header[data-testid="stHeader"] { background: transparent; }
     max-width: 392px;
     margin: 0 auto;
 }
-[data-testid="stMainBlockContainer"]:has(.welcome) {
-    padding-top: 0.2rem;
-    padding-bottom: 0.2rem;
+/* مكوّنات الموجة وإخفاء الشريط مش ليها شكل، وكانت بتحجز مساحة فاضية فوق كل شاشة */
+.st-key-rf-inject-wave,
+.st-key-rf-inject-css {
+    display: none !important;
+}
+[data-testid="stMainBlockContainer"]:has(.w-intro) {
+    padding-top: 13vh;
+    padding-bottom: 1.5rem;
+}
+[data-testid="stMainBlockContainer"]:has(.w-goals) {
+    padding-top: 0.9rem;
+    padding-bottom: 0.9rem;
 }
 /* دخول الشاشة: شفافية وحركة خفيفة بدل أي ريلود */
 @keyframes screenIn {
@@ -1030,13 +1039,15 @@ RF_WAVE_HTML = """
 """
 
 # 2.b موجة التسجيل + مانيفست التطبيق
-components.html(RF_WAVE_HTML, height=1, scrolling=False)
+with st.container(key="rf-inject-wave"):
+    components.html(RF_WAVE_HTML, height=1, scrolling=False)
 
 # 2.c إخفاء شريط Streamlit في وضع التضمين (Built with Streamlit / Fullscreen)
 # الشريط ده مش جوه صفحة التطبيق، هو في الإطار اللي فوقها بدرجة، فبنطلع في
 # سلسلة الإطارات ونحط قاعدة CSS في كل إطار من نفس الأصل. القاعدة بتستهدف
 # الشريط نفسه بالظبط؛ مفيش أي مسح للعناصر بالنص عشان مايتخفيش المحتوى.
-components.html("""
+with st.container(key="rf-inject-css"):
+    components.html("""
 <script>
 (function () {
   var css = '[class*="_container_1upux_"],[class*="_hostedName_1upux_"],'
