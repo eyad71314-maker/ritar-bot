@@ -847,6 +847,194 @@ header[data-testid="stHeader"] { background: transparent; }
 </style>
 """, unsafe_allow_html=True)
 
+# الحقل الشفاف اللي في نص الشاشة: شكله مربّع ترحيب، بس دوسه بيحط المؤشر
+# في خانة الكتابة الحقيقية تحت (وبيفتح الكيبورد على الموبايل).
+RF_WAVE_HTML = """
+<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;}</style>
+</head><body>
+<script>
+(function () {
+  var P = window.parent;
+  if (P.__rfWaveInstalled) { return; }
+  P.__rfWaveInstalled = true;
+  var SRC = `
+(function () {
+  if (window.__rfWave) { return; }
+  var S = window.__rfWave = { canvas: null, raf: null, stream: null, analyser: null,
+                              data: null, source: null, actx: null, heights: [], on: false };
+  window.__rfCalls = 0;
+
+  function head() {
+    var top = window;
+    try {
+      while (top.parent && top.parent !== top) { top = top.parent; }
+    } catch (e) {}
+    var h = null;
+    try { h = (top.document || document).head; } catch (e) { h = document.head; }
+    if (!h) { return; }
+    var MINE = '/~/+/app/static/static/manifest.json';
+    var links = h.querySelectorAll('link[rel="manifest"]');
+    var link = null;
+    for (var i = 0; i < links.length; i++) {
+      if (link === null) { link = links[i]; }
+      else if (links[i].parentNode) { links[i].parentNode.removeChild(links[i]); }
+    }
+    if (link) { link.href = MINE; }
+    else {
+      link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = MINE;
+      h.appendChild(link);
+    }
+    var themes = h.querySelectorAll('meta[name="theme-color"]');
+    if (themes.length) {
+      for (var j = 0; j < themes.length; j++) { themes[j].setAttribute('content', '#7c3aed'); }
+    } else {
+      var m = document.createElement('meta');
+      m.name = 'theme-color';
+      m.content = '#7c3aed';
+      h.appendChild(m);
+    }
+  }
+  try { head(); } catch (e) {}
+
+  function recording() { return !!document.querySelector('[data-testid="stChatInputApproveButton"]'); }
+  function nativeEl() { return document.querySelector('[data-testid="stChatInputWaveform"]'); }
+  function row() { var el = nativeEl(); return el ? el.parentElement : null; }
+
+  function ensureCanvas() {
+    var host = row();
+    if (!host) { return null; }
+    if (!S.canvas) {
+      S.canvas = document.createElement('canvas');
+      S.canvas.id = 'rf-wave-canvas';
+      S.canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3;display:none;';
+    }
+    if (S.canvas.parentElement !== host) { host.appendChild(S.canvas); }
+    if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; }
+    return S.canvas;
+  }
+
+  function hideNative(on) {
+    var el = nativeEl(), host = row();
+    if (host) { host.style.minHeight = on ? '32px' : ''; }
+    if (el) { el.style.visibility = on ? 'hidden' : ''; }
+  }
+
+  function liveTrack() {
+    if (!S.stream) { return null; }
+    var tracks = S.stream.getAudioTracks();
+    for (var i = 0; i < tracks.length; i++) {
+      if (tracks[i].readyState === 'live') { return tracks[i]; }
+    }
+    return null;
+  }
+
+  function mic() {
+    if (S.analyser && liveTrack()) { return S.analyser; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { return null; }
+    window.__rfCalls += 1;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      S.stream = stream;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!S.actx) { S.actx = new AC(); }
+      S.source = S.actx.createMediaStreamSource(stream);
+      S.analyser = S.actx.createAnalyser();
+      S.analyser.fftSize = 512;
+      S.analyser.smoothingTimeConstant = 0.75;
+      S.source.connect(S.analyser);
+      S.data = new Uint8Array(S.analyser.fftSize);
+      if (S.actx.state === 'suspended') { try { S.actx.resume(); } catch (e) {} }
+      if (S.on && !S.raf) { S.raf = requestAnimationFrame(draw); }
+    }).catch(function () { S.analyser = null; });
+    return S.analyser;
+  }
+
+  function fit() {
+    var host = S.canvas.parentElement;
+    if (!host) { return { w: 0, h: 0 }; }
+    var r = host.getBoundingClientRect();
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (S.canvas.width !== w || S.canvas.height !== h) { S.canvas.width = w; S.canvas.height = h; }
+    S.ctx = S.canvas.getContext('2d');
+    S.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { w: r.width, h: r.height };
+  }
+
+  function draw() {
+    if (!recording() || !S.canvas || !S.canvas.isConnected) { stop(); return; }
+    var size = fit();
+    var w = size.w, h = size.h;
+    S.ctx.clearRect(0, 0, w, h);
+
+    var level = 0;
+    if (S.analyser && S.data) {
+      S.analyser.getByteTimeDomainData(S.data);
+      var sum = 0;
+      for (var i = 0; i < S.data.length; i++) {
+        var v = (S.data[i] - 128) / 128;
+        sum += v * v;
+      }
+      level = Math.sqrt(sum / S.data.length);
+    }
+    window.__rfLevel = level;
+    var quiet = level < 0.012;
+    var target = quiet ? 0 : Math.min(1, level / 0.45);
+
+    var barW = 3, gap = 3, step = barW + gap;
+    var count = Math.max(8, Math.floor(w / step));
+    if (S.heights.length !== count) { S.heights = new Array(count).fill(0); }
+    var t = performance.now() / 1000;
+    for (var j = 0; j < count; j++) {
+      var center = (count - 1) / 2;
+      var env = 1 - Math.abs(j - center) / center;
+      env = 0.3 + 0.7 * env;
+      var wob = 0.8 + 0.2 * Math.sin(t * 5.5 + j * 0.6);
+      var want = target > 0 ? (target * env * wob * (h - 6) + 2) : 2;
+      S.heights[j] += (want - S.heights[j]) * 0.22;
+      var bh = Math.max(2, S.heights[j]);
+      var x = j * step + 1, y = (h - bh) / 2;
+      S.ctx.fillStyle = target > 0 ? '#b06bff' : 'rgba(176,107,255,0.42)';
+      S.ctx.beginPath();
+      if (S.ctx.roundRect) { S.ctx.roundRect(x, y, barW, bh, 1.5); } else { S.ctx.rect(x, y, barW, bh); }
+      S.ctx.fill();
+    }
+    S.raf = requestAnimationFrame(draw);
+  }
+
+  function start() {
+    if (!ensureCanvas()) { return; }
+    hideNative(true);
+    S.canvas.style.display = 'block';
+    mic();
+    if (!S.raf) { S.raf = requestAnimationFrame(draw); }
+  }
+
+  function stop() {
+    if (S.raf) { cancelAnimationFrame(S.raf); S.raf = null; }
+    if (S.canvas) {
+      try { var c = S.canvas.getContext('2d'); c.clearRect(0, 0, S.canvas.width, S.canvas.height); } catch (e) {}
+      S.canvas.style.display = 'none';
+    }
+    hideNative(false);
+  }
+
+  setInterval(function () {
+    var now = recording();
+    if (now && !S.on) { S.on = true; start(); }
+    else if (!now && S.on) { S.on = false; stop(); }
+  }, 150);
+})();
+`;
+  var s = P.document.createElement('script');
+  s.textContent = SRC;
+  P.document.head.appendChild(s);
+})();
+</script></body></html>
+"""
+
 # 2.b موجة التسجيل + مانيفست التطبيق
 components.html(RF_WAVE_HTML, height=1, scrolling=False)
 
@@ -3911,194 +4099,6 @@ def log_rerun():
     print(f"[rifai:rerun] build={BUILD_ID} page={st.query_params.get('v')} "
           f"attached={len(files)} [{names}]", file=sys.stderr, flush=True)
 
-
-# الحقل الشفاف اللي في نص الشاشة: شكله مربّع ترحيب، بس دوسه بيحط المؤشر
-# في خانة الكتابة الحقيقية تحت (وبيفتح الكيبورد على الموبايل).
-RF_WAVE_HTML = """
-<!doctype html><html><head><meta charset="utf-8">
-<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;}</style>
-</head><body>
-<script>
-(function () {
-  var P = window.parent;
-  if (P.__rfWaveInstalled) { return; }
-  P.__rfWaveInstalled = true;
-  var SRC = `
-(function () {
-  if (window.__rfWave) { return; }
-  var S = window.__rfWave = { canvas: null, raf: null, stream: null, analyser: null,
-                              data: null, source: null, actx: null, heights: [], on: false };
-  window.__rfCalls = 0;
-
-  function head() {
-    var top = window;
-    try {
-      while (top.parent && top.parent !== top) { top = top.parent; }
-    } catch (e) {}
-    var h = null;
-    try { h = (top.document || document).head; } catch (e) { h = document.head; }
-    if (!h) { return; }
-    var MINE = '/~/+/app/static/static/manifest.json';
-    var links = h.querySelectorAll('link[rel="manifest"]');
-    var link = null;
-    for (var i = 0; i < links.length; i++) {
-      if (link === null) { link = links[i]; }
-      else if (links[i].parentNode) { links[i].parentNode.removeChild(links[i]); }
-    }
-    if (link) { link.href = MINE; }
-    else {
-      link = document.createElement('link');
-      link.rel = 'manifest';
-      link.href = MINE;
-      h.appendChild(link);
-    }
-    var themes = h.querySelectorAll('meta[name="theme-color"]');
-    if (themes.length) {
-      for (var j = 0; j < themes.length; j++) { themes[j].setAttribute('content', '#7c3aed'); }
-    } else {
-      var m = document.createElement('meta');
-      m.name = 'theme-color';
-      m.content = '#7c3aed';
-      h.appendChild(m);
-    }
-  }
-  try { head(); } catch (e) {}
-
-  function recording() { return !!document.querySelector('[data-testid="stChatInputApproveButton"]'); }
-  function nativeEl() { return document.querySelector('[data-testid="stChatInputWaveform"]'); }
-  function row() { var el = nativeEl(); return el ? el.parentElement : null; }
-
-  function ensureCanvas() {
-    var host = row();
-    if (!host) { return null; }
-    if (!S.canvas) {
-      S.canvas = document.createElement('canvas');
-      S.canvas.id = 'rf-wave-canvas';
-      S.canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3;display:none;';
-    }
-    if (S.canvas.parentElement !== host) { host.appendChild(S.canvas); }
-    if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; }
-    return S.canvas;
-  }
-
-  function hideNative(on) {
-    var el = nativeEl(), host = row();
-    if (host) { host.style.minHeight = on ? '32px' : ''; }
-    if (el) { el.style.visibility = on ? 'hidden' : ''; }
-  }
-
-  function liveTrack() {
-    if (!S.stream) { return null; }
-    var tracks = S.stream.getAudioTracks();
-    for (var i = 0; i < tracks.length; i++) {
-      if (tracks[i].readyState === 'live') { return tracks[i]; }
-    }
-    return null;
-  }
-
-  function mic() {
-    if (S.analyser && liveTrack()) { return S.analyser; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { return null; }
-    window.__rfCalls += 1;
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-      S.stream = stream;
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!S.actx) { S.actx = new AC(); }
-      S.source = S.actx.createMediaStreamSource(stream);
-      S.analyser = S.actx.createAnalyser();
-      S.analyser.fftSize = 512;
-      S.analyser.smoothingTimeConstant = 0.75;
-      S.source.connect(S.analyser);
-      S.data = new Uint8Array(S.analyser.fftSize);
-      if (S.actx.state === 'suspended') { try { S.actx.resume(); } catch (e) {} }
-      if (S.on && !S.raf) { S.raf = requestAnimationFrame(draw); }
-    }).catch(function () { S.analyser = null; });
-    return S.analyser;
-  }
-
-  function fit() {
-    var host = S.canvas.parentElement;
-    if (!host) { return { w: 0, h: 0 }; }
-    var r = host.getBoundingClientRect();
-    var dpr = window.devicePixelRatio || 1;
-    var w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
-    if (S.canvas.width !== w || S.canvas.height !== h) { S.canvas.width = w; S.canvas.height = h; }
-    S.ctx = S.canvas.getContext('2d');
-    S.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { w: r.width, h: r.height };
-  }
-
-  function draw() {
-    if (!recording() || !S.canvas || !S.canvas.isConnected) { stop(); return; }
-    var size = fit();
-    var w = size.w, h = size.h;
-    S.ctx.clearRect(0, 0, w, h);
-
-    var level = 0;
-    if (S.analyser && S.data) {
-      S.analyser.getByteTimeDomainData(S.data);
-      var sum = 0;
-      for (var i = 0; i < S.data.length; i++) {
-        var v = (S.data[i] - 128) / 128;
-        sum += v * v;
-      }
-      level = Math.sqrt(sum / S.data.length);
-    }
-    window.__rfLevel = level;
-    var quiet = level < 0.012;
-    var target = quiet ? 0 : Math.min(1, level / 0.45);
-
-    var barW = 3, gap = 3, step = barW + gap;
-    var count = Math.max(8, Math.floor(w / step));
-    if (S.heights.length !== count) { S.heights = new Array(count).fill(0); }
-    var t = performance.now() / 1000;
-    for (var j = 0; j < count; j++) {
-      var center = (count - 1) / 2;
-      var env = 1 - Math.abs(j - center) / center;
-      env = 0.3 + 0.7 * env;
-      var wob = 0.8 + 0.2 * Math.sin(t * 5.5 + j * 0.6);
-      var want = target > 0 ? (target * env * wob * (h - 6) + 2) : 2;
-      S.heights[j] += (want - S.heights[j]) * 0.22;
-      var bh = Math.max(2, S.heights[j]);
-      var x = j * step + 1, y = (h - bh) / 2;
-      S.ctx.fillStyle = target > 0 ? '#b06bff' : 'rgba(176,107,255,0.42)';
-      S.ctx.beginPath();
-      if (S.ctx.roundRect) { S.ctx.roundRect(x, y, barW, bh, 1.5); } else { S.ctx.rect(x, y, barW, bh); }
-      S.ctx.fill();
-    }
-    S.raf = requestAnimationFrame(draw);
-  }
-
-  function start() {
-    if (!ensureCanvas()) { return; }
-    hideNative(true);
-    S.canvas.style.display = 'block';
-    mic();
-    if (!S.raf) { S.raf = requestAnimationFrame(draw); }
-  }
-
-  function stop() {
-    if (S.raf) { cancelAnimationFrame(S.raf); S.raf = null; }
-    if (S.canvas) {
-      try { var c = S.canvas.getContext('2d'); c.clearRect(0, 0, S.canvas.width, S.canvas.height); } catch (e) {}
-      S.canvas.style.display = 'none';
-    }
-    hideNative(false);
-  }
-
-  setInterval(function () {
-    var now = recording();
-    if (now && !S.on) { S.on = true; start(); }
-    else if (!now && S.on) { S.on = false; stop(); }
-  }, 150);
-})();
-`;
-  var s = P.document.createElement('script');
-  s.textContent = SRC;
-  P.document.head.appendChild(s);
-})();
-</script></body></html>
-"""
 
 
 GHOST_FIELD_HTML = """
