@@ -1038,6 +1038,44 @@ RF_WAVE_HTML = """
 # 2.b موجة التسجيل + مانيفست التطبيق
 components.html(RF_WAVE_HTML, height=1, scrolling=False)
 
+# 2.c إخفاء شريط Streamlit في وضع التضمين (Built with Streamlit / Fullscreen)
+# الشريط ده مش جوه صفحة التطبيق، هو في الإطار اللي فوقها، فبنحط له قاعدة CSS
+# من هنا. القاعدة عامة على أي نسخة، ولو استعلامات النسخة اتغيرت فيه احتياطي
+# بيدور على النص ويخفيه.
+components.html("""
+<script>
+(function () {
+  try {
+    var P = window.parent;
+    if (P.__rfHideBar) { return; }
+    P.__rfHideBar = true;
+    var css = '[class*="_container_1upux"],[class*="_hostedName_1upux"],'
+            + '[data-testid="stAppEmbedMenu"],[data-testid="stToolbar"],'
+            + '[data-testid="stDecoration"],[data-testid="stStatusWidget"],'
+            + 'footer{display:none !important;}';
+    var s = P.document.createElement('style');
+    s.textContent = css;
+    (P.document.head || P.document.documentElement).appendChild(s);
+    function sweep() {
+      try {
+        var all = P.document.querySelectorAll('div');
+        for (var i = 0; i < all.length; i++) {
+          var t = all[i].textContent || '';
+          if (t.indexOf('Built with Streamlit') >= 0 && all[i].children.length <= 3) {
+            all[i].style.setProperty('display', 'none', 'important');
+          }
+        }
+      } catch (e) {}
+    }
+    sweep();
+    setTimeout(sweep, 600);
+    setTimeout(sweep, 2000);
+    setTimeout(sweep, 5000);
+  } catch (e) {}
+})();
+</script>
+""", height=1, scrolling=False)
+
 # 3. شخصية رفاعي وتعليمات التصفح (بحث في النت وقراءة صفحات)
 # الشخصية دي بتحدد أسلوب الكلام بس. التعليمات الوظيفية مستقلة عنها.
 PERSONA = """
