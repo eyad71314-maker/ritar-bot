@@ -110,8 +110,14 @@ header[data-testid="stHeader"] { background: transparent; }
 .brand-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 9px;
     margin: 2px 0 0;
+}
+.brand-id {
+    display: flex;
+    align-items: center;
+    gap: 9px;
 }
 .brand-orb {
     width: 26px;
@@ -146,7 +152,8 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 .owner-line svg { width: 9px; height: 9px; flex: none; }
 .owner-name { color: #ffffff; font-weight: 800; font-size: 0.7rem; }
-/* البادج بيتحاذى مع طرف الكارت اللي بيبدأ منه في RTL، على أي عرض شاشة */
+/* البادج على شمال الهيدر، وأعلى من "رفاعي" بشوية */
+.brand-row .owner-line { align-self: flex-start; transform: translateY(-4px); }
 .owner-wrap { text-align: right; margin: 0; }
 
 /* ===== مؤشر "بيكتب": تلات نقط بتنور بالدور، CSS بس من غير صور ولا مكتبات ===== */
@@ -3863,10 +3870,20 @@ def render_chat():
         st.markdown('<div class="chat-enter"></div>', unsafe_allow_html=True)
 
     # 6. الهيدر: مارك صغير + الاسم، والحقل الشفاف في أول شاشة بس
+    # سطر الملكية: على شمال الهيدر قصاد "رفاعي"، وبيرجع مكانه الأول لو الشاشة ضاقت
+    owner_badge = (
+        f'<div class="owner-line">{SPARKLE_SVG}'
+        '<span>مملوك ومطوّر بإشراف '
+        '<span class="owner-name">إياد عثمان سيد</span></span></div>'
+        if not st.session_state.get("messages") else ""
+    )
     st.markdown(f"""
         <div class="brand-row">
-            <div class="brand-orb">{SPARKLE_SVG}</div>
-            <div class="brand-name">رفاعي</div>
+            <div class="brand-id">
+                <div class="brand-orb">{SPARKLE_SVG}</div>
+                <div class="brand-name">رفاعي</div>
+            </div>
+            {owner_badge}
         </div>
         """, unsafe_allow_html=True)
 
@@ -3944,13 +3961,6 @@ def render_chat():
 
     if empty_chat:
         components.html(GHOST_FIELD_HTML, height=62, scrolling=False)
-        # سطر الملكية تحت الترحيب مباشرة: سباركل صغير + الاسم أوضح من الباقي
-        st.markdown(
-            f'<div class="owner-wrap"><div class="owner-line">{SPARKLE_SVG}'
-            '<span>مملوك ومطوّر بإشراف '
-            '<span class="owner-name">إياد عثمان سيد</span></span></div></div>',
-            unsafe_allow_html=True,
-        )
 
     # زرار المسح بيتعمل دايمًا (عشان ترتيب الأزرار ما يتغيّرش)، ومخفي في الشاشة
     # الفاضية لأنه مش بيعمل حاجة وقتها.
