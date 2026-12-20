@@ -3984,7 +3984,7 @@ RF_WAVE_HTML = """
         analyser.fftSize = 512;
         analyser.smoothingTimeConstant = 0.75;
         src.connect(analyser);
-        data = new Uint8Array(analyser.frequencyBinCount);
+        data = new Uint8Array(analyser.fftSize);
       }).catch(function () { analyser = null; });
     } catch (e) { analyser = null; }
   }
@@ -4002,13 +4002,16 @@ RF_WAVE_HTML = """
 
     var level = 0;
     if (analyser && data) {
-      analyser.getByteFrequencyData(data);
+      analyser.getByteTimeDomainData(data);
       var sum = 0;
-      for (var i = 0; i < data.length; i++) { sum += data[i]; }
-      level = (sum / data.length) / 255;
+      for (var i = 0; i < data.length; i++) {
+        var v = (data[i] - 128) / 128;
+        sum += v * v;
+      }
+      level = Math.sqrt(sum / data.length);
     }
-    var quiet = level < 0.02;
-    var target = quiet ? 0 : Math.min(1, Math.pow(level, 0.85) * 2.0);
+    var quiet = level < 0.012;
+    var target = quiet ? 0 : Math.min(1, Math.pow(level * 9, 0.85));
 
     var barW = 3, gap = 3, step = barW + gap;
     var count = Math.max(8, Math.floor(w / step));
