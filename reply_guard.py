@@ -172,6 +172,71 @@ def fix_lists(text):
     return fixed
 
 
+_TABLE_DELIM_CELL = re.compile(r"^:?-{1,}:?$")
+_TABLE_LOOSE = re.compile(r"^[:\-\s]+$")
+
+
+def _table_cells(line):
+    """بتفصل سطر جدول ماركداون لخلايا."""
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|"):
+        body = body[:-1]
+    return [cell.strip() for cell in body.split("|")]
+
+
+def _is_table_line(line):
+    return line.strip().startswith("|") and line.count("|") >= 2
+
+
+def _is_delim_row(line, strict=True):
+    cells = [cell for cell in _table_cells(line) if cell]
+    if not cells:
+        return False
+    if strict:
+        return all(_TABLE_DELIM_CELL.match(cell) for cell in cells)
+    return all(_TABLE_LOOSE.match(cell) and "-" in cell for cell in cells)
+
+
+def flatten_tables(text):
+    """الجدول البايظ بيتحوّل سطور مقروءة، بدل ما الطالب يشوف خطوط | على الشاشة."""
+    if not text or "|" not in text:
+        return text
+    lines = text.split("\n")
+    out = []
+    index = 0
+    while index < len(lines):
+        if not _is_table_line(lines[index]):
+            out.append(lines[index])
+            index += 1
+            continue
+        block = []
+        while index < len(lines) and _is_table_line(lines[index]):
+            block.append(lines[index])
+            index += 1
+        if len(block) >= 2 and _is_delim_row(block[1], strict=True):
+            out.extend(block)
+            continue
+        header = None
+        rows = block
+        if len(block) >= 2 and _is_delim_row(block[1], strict=False):
+            header, rows = block[0], block[2:]
+        if header:
+            cells = [cell for cell in _table_cells(header) if cell]
+            if cells:
+                out.append(cells[0] + ": " + " — ".join(cells[1:]) if len(cells) > 1 else cells[0])
+        for row in rows:
+            if _is_delim_row(row, strict=False):
+                continue
+            cells = [cell for cell in _table_cells(row) if cell]
+            if not cells:
+                continue
+            head, rest = cells[0], " — ".join(cells[1:])
+            out.append(_LIST_SHIELD + "• " + (head + ": " + rest if rest else head))
+    return "\n".join(out)
+
+
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت)."""
     fired = []
@@ -183,6 +248,10 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     fixed = fix_emphasis(fixed)
     if fixed != before:
         fired.append("emphasis")
+    before = fixed
+    fixed = flatten_tables(fixed)
+    if fixed != before:
+        fired.append("tables")
     before = fixed
     fixed = fix_lists(fixed)
     if fixed != before:

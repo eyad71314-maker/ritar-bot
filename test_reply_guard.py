@@ -150,3 +150,18 @@ def test_spacing_does_not_break_bold_marker():
 
 def test_spacing_does_not_break_bullet_marker():
     assert guard.tidy_spacing("خطوات:\n• نقطة") == "خطوات:\n• نقطة"
+
+def test_broken_table_becomes_readable_lines():
+    text = "الجدول:\n| اليوم | الأولى |\n|: --- |: --- |\n| الأول | رياضة |"
+    fixed = guard.flatten_tables(text)
+    assert "|" not in fixed
+    assert "• الأول: رياضة" in fixed
+
+
+def test_healthy_table_is_left_alone():
+    text = "| اليوم | المادة |\n| --- | --- |\n| الأول | رياضة |"
+    assert guard.flatten_tables(text) == text
+
+
+def test_plain_text_without_table_is_unchanged():
+    assert guard.flatten_tables("خطوات بسيطة من غير جداول.") == "خطوات بسيطة من غير جداول."
