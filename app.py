@@ -3111,9 +3111,9 @@ def bank_match(question):
             # عبارة كاملة من البنك ظاهرة جوه السؤال = إشارة قوية
             if reply_guard.bank_key_fits(asked, key_words):
                 score = max(score, 0.9)
-            # السؤال نفسه جزء من عبارة معروفة: مقبول لو فيه كلمتين على الأقل،
+            # السؤال جزء من عبارة أطول: مقبول لو فيه كلمتين على الأقل والفرق كلمتين،
             # عشان كلمة واحدة عامة زي "سؤال" متسحبش إجابة جاهزة غلط
-            elif asked <= key_words and len(asked) >= 2:
+            elif reply_guard.bank_short_fits(asked, key_words):
                 score = max(score, 0.9)
             if score > best_score + 1e-9:
                 best_score, best = score, [entry]
