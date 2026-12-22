@@ -224,9 +224,11 @@ def test_stray_double_dollar_is_removed():
     assert guard.fix_math_text("العلاقة: $F = m$ \\times a$$") == "العلاقة: F = m × a"
 
 
-def test_balanced_display_math_is_left_alone():
-    text = "$$F = m \\times a$$"
-    assert guard.fix_math_text(text) == text
+def test_display_math_becomes_readable_text():
+    # الرسم كان بيتكسر ويطلع الفقرة خام، فبنحوّل المعادلة لنص مقروء.
+    fixed = guard.fix_math_text("$$F = m \\times a$$")
+    assert "$" not in fixed
+    assert "F = m × a" in fixed
 
 
 def test_latex_commands_become_readable_symbols():
@@ -341,3 +343,16 @@ def test_flattering_nickname_is_removed():
     fixed = guard.fix_address("إنت قدها وبكرة تكسر الدنيا، بالتوفيق يا بطل!")
     assert "يا بطل" not in fixed
     assert "بالتوفيق" in fixed
+
+def test_dollar_block_math_is_converted_not_passed_through():
+    fixed = guard.fix_math_text("$$n = \\frac{m}{M}$$")
+    assert "$" not in fixed
+    assert "\\frac" not in fixed
+    assert "(m)/(M)" in fixed
+
+
+def test_dollar_block_with_arabic_does_not_leak_raw_latex():
+    fixed, _ = guard.apply_guard("الكثافة: $$rho = \\frac{m}{V}$$ حيث الكتلة", first_reply=False)
+    assert "$" not in fixed
+    assert "\\frac" not in fixed
+    assert "(m)/(V)" in fixed
