@@ -547,6 +547,13 @@ _FORMULA_TAIL = re.compile(
 _FORMULA_HEAD = re.compile(
     r"^[ \t]*(?:[=±∓√+\-−×÷·*/^<>≤≥≠≈∞Δπ∫Σ)\]}]|\\)")
 _ARABIC_ANY = re.compile(r"[\u0621-\u064A]")
+# سطر معادلة بيخلص بعملية (· × ÷ + = -) أكيد لسه مكمّل، والسطر اللي بعده ممكن
+# يبدأ بحرف لاتيني عادي زي «y) = log» أو بـ «_» زي «_b(x)». من غير القاعدتين
+# دول، معادلة اللوغاريتم كانت بتطلع على الشاشة تلات سطور مقطوعة.
+_OPEN_TAIL = re.compile(r"[=±∓+\-−×÷·*/^<>≤≥≠≈(]\s*$")
+_LATIN_HEAD = re.compile(r"^\s*[A-Za-z0-9(]")
+_CONT_HEAD = re.compile(r"^\s*[)\]} _]".replace(" ", ""))
+_FUNC_TAIL = re.compile(r"(?:log|ln|sin|cos|tan|lim|max|min)\s*$")
 
 
 def join_split_formulas(text):
@@ -559,10 +566,14 @@ def join_split_formulas(text):
         if out and line.strip():
             prev = out[-1]
             head = prev.strip()
+            open_tail = bool(_OPEN_TAIL.search(head))
+            keeps_going = bool(_CONT_HEAD.match(line) and _FUNC_TAIL.search(head))
             if (head and not _ARABIC_ANY.search(head)
-                    and _FORMULA_TAIL.search(head)
-                    and _FORMULA_HEAD.match(line)):
-                glued = prev.rstrip()[-1:] in "√([{^/*"
+                    and (_FORMULA_TAIL.search(head) or open_tail or keeps_going)
+                    and (_FORMULA_HEAD.match(line) or _LATIN_HEAD.match(line)
+                         or keeps_going)):
+                last = prev.rstrip()[-1:]
+                glued = last in "√([{^/*" or (last.isalpha() and line.lstrip().startswith("_"))
                 out[-1] = prev.rstrip() + ("" if glued else " ") + line.strip()
                 continue
         out.append(line)
