@@ -170,6 +170,9 @@ def wants_self_info(question):
     return any(key in words for key in _ABOUT_SELF)
 
 
+_LINK_TAIL = re.compile(r"(?:https?://|www\\.)\\S+$")
+
+
 def looks_truncated(text):
     """هل الرد باين إنه اتقطع في النص؟"""
     tail = (text or "").rstrip()
@@ -181,6 +184,11 @@ def looks_truncated(text):
     # من غير السطر ده، أي رد بيخلص بإيموجي كان بيتحسب مقطوع، والتطبيق يعيد
     # توليده من الأول ويحرق طلب زيادة من حد جوجل اليومي.
     if not tail[-1].isalnum():
+        return False
+    # لينك في آخر الرد مش دليل على إن الرد اتقطع: رد كامل ممكن يكون اللينك بس.
+    # من غير السطر ده، الرد اللي فيه لينك كان بيتحسب مقطوع، التطبيق يعيد
+    # توليده ويحط للطالب «معلش، الرد اتقطع في النص» تحت رد سليم.
+    if _LINK_TAIL.search(tail):
         return False
     # الردود القصيرة من غير نقطة طبيعية، فمش بنعتبرها مقطوعة
     return len(tail) >= 25
