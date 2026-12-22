@@ -652,3 +652,24 @@ def test_a_formula_split_across_blank_lines_is_joined():
     fixed = guard.join_split_formulas(text)
     assert "log_b(x · y) = log_b(x) + log_b(y)" in fixed
     assert "\n\nحيث" in fixed
+
+
+def test_several_inline_bullets_become_separate_bullets():
+    fixed = guard.fix_lists("فيه 3 حاجات: * السرعة * المسافة * الزمن")
+    assert fixed.count("•") == 3
+    assert "*" not in fixed
+
+
+def test_multiplication_with_stars_is_untouched():
+    text = "الطول × العرض = 3 * 4 = 12"
+    assert guard.fix_lists(text) == text
+
+
+def test_arabic_digit_multiplication_is_untouched():
+    text = "٢ * ٣ * ٤"
+    assert guard.fix_lists(text) == text
+
+
+def test_a_single_star_in_prose_is_untouched():
+    text = "السرعة * الزمن = المسافة"
+    assert guard.fix_lists(text) == text
