@@ -1310,49 +1310,6 @@ NO_ISOLATE = ("`", "](", "http://", "https://", "www.", "<", "&", BIDI_LTR_START
 EDGE_PUNCT = ":،,;."
 
 
-def isolate_formulas(text):
-    """بيلف كل جزء لاتيني أو رياضي وسط النص العربي في عزل LTR عشان ميتقلبش."""
-    if not text:
-        return text
-    return "\n".join(_isolate_line(line) for line in text.split("\n"))
-
-
-def _isolate_line(line):
-    """بيحافظ على علامة النقطة أو الترقيم في أول السطر، وبيلف اللي بعدها."""
-    marker = ""
-    match = LINE_MARKER.match(line)
-    if match:
-        marker = match.group(1)
-        line = line[match.end():]
-    return marker + "".join(_isolate_part(part) for part in NON_ARABIC_RUN.split(line))
-
-
-def _isolate_part(part):
-    """جزء من غير حروف عربية: لو فيه رياضة أو لاتيني مع أرقام بيتلف، غير كده زي ما هو."""
-    if not part or any(mark in part for mark in NO_ISOLATE):
-        return part
-    core = part.strip()
-    if not core:
-        return part
-    # الترقيم اللي بيخص الكلام العربي (زي نقطتين قبل المعادلة) بيفضل برة العزل
-    while core and core[0] in EDGE_PUNCT:
-        core = core[1:].strip()
-    while core and core[-1] in EDGE_PUNCT:
-        core = core[:-1].strip()
-    if not core:
-        return part
-    has_operator = any(char in MATH_OPERATORS for char in core)
-    has_script = bool(SUPER_SUB.search(core))
-    has_latin = bool(LATIN_LETTER.search(core))
-    has_digit = bool(ANY_DIGIT.search(core))
-    if not (has_operator or has_script or (has_latin and has_digit)):
-        return part
-    # اللي اتشال من الأول والآخر (مسافات وترقيم) بيرجع مكانه برة العزل
-    start = part.index(core)
-    lead = part[:start]
-    tail = part[start + len(core):]
-    return lead + BIDI_LTR_START + core + BIDI_LTR_END + tail
-
 # المعادلات: لو الموديل كتب أكتر من معادلة في سطر واحد وسط الكلام العربي،
 # الترتيب بيتقلب حتى مع عزل كل معادلة لوحدها، لأن ترتيب السطر نفسه RTL.
 # فبنطلّع كل معادلة في سطر مستقل تحت الكلام، والكلام بيفضل زي ما هو.
@@ -1366,7 +1323,7 @@ ARABIC_LETTER_ONE = re.compile(r"[\u0600-\u06FF]")
 # بلوك لوحدها، وكل سطر عربي في بلوك لوحده، وبين كل بلوك سطر فاضي عشان ماركداون
 # يعرضهم سطور منفصلة فعلًا (السطر الواحد بيتلزق في اللي بعده).
 MATH_CHARS = set("0123456789٠١٢٣٤٥٦٧٨٩ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔ ")
+                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_· ")
 MATH_STRONG = set("=×÷√±^<>→←⇌⟶≤≥≈")
 EDGE_CHARS = " .,:،;"
 # علامات الترقيم اللي بتبدأ بيها العناصر في البنك: ١. / 1) / - / • ...
@@ -1405,6 +1362,11 @@ def expand_equations(text):
     for raw in text.split("\n"):
         line = LIST_MARKER.sub("", raw).strip()
         if not line:
+            continue
+        # سطر من غير حرف عربي هو معادلة أو كود: بيتساب بلوك واحد زي ما هو.
+        # تقطيعه عند الرموز كان بيطلّع معادلة اللوغاريتم تلات قطع على الشاشة.
+        if not ARABIC_LETTER_ONE.search(line):
+            blocks.append(line)
             continue
         spans = _equation_spans(line)
         if not spans:
