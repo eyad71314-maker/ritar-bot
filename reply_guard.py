@@ -201,6 +201,26 @@ _LIST_SHIELD = "\u200c"
 _BULLET_LINE = re.compile(r"^[ \t]*[-*+•][ \t]+(?=\S)", re.M)
 _NUMBER_LINE = re.compile(r"^([ \t]*)(\d{1,2})([.)])[ \t]+(?=\S)", re.M)
 _INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+(?:[*•]|-)[ \t]+")
+# سطر فيه أكتر من نقطة على نفس السطر: أول نقطة كانت بتتحوّل نقطة صح والباقي
+# بيفضل نجوم باينة. بنقسّم السطر عند كل علامة، بس لو اللي بعدها كلام مش رقم -
+# عشان «3 * 4 = 12» تفضل زي ما هي.
+_INLINE_RUN = re.compile(r"[ \t]+[*•][ \t]+")
+
+
+def split_inline_bullets(text):
+    out = []
+    for line in (text or "").split("\n"):
+        parts = _INLINE_RUN.split(line)
+        if len(parts) < 3 or any(part.strip()[:1].isdigit() for part in parts[1:]):
+            out.append(line)
+            continue
+        head = parts[0].strip()
+        if head:
+            out.append(head)
+        for part in parts[1:]:
+            if part.strip():
+                out.append(_LIST_SHIELD + "• " + part.strip())
+    return "\n".join(out)
 _EMPH_OPEN = re.compile(r"\*\*[ \t]+([^*\n]{1,80}?)\*\*")
 _EMPH_CLOSE = re.compile(r"\*\*([^*\n]{1,80}?)[ \t]+\*\*")
 
@@ -224,6 +244,7 @@ def fix_lists(text):
     """بتخلّي القوايم تبان قوايم: كل نقطة في سطر لوحدها وعلامتها باينة."""
     if not text:
         return text
+    text = split_inline_bullets(text)
     fixed = _INLINE_BULLET.sub("\n\n" + _LIST_SHIELD + "• ", text)
     fixed = _BULLET_LINE.sub(_LIST_SHIELD + "• ", fixed)
     fixed = _NUMBER_LINE.sub(
