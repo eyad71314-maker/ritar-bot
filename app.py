@@ -1323,7 +1323,7 @@ ARABIC_LETTER_ONE = re.compile(r"[\u0600-\u06FF]")
 # بلوك لوحدها، وكل سطر عربي في بلوك لوحده، وبين كل بلوك سطر فاضي عشان ماركداون
 # يعرضهم سطور منفصلة فعلًا (السطر الواحد بيتلزق في اللي بعده).
 MATH_CHARS = set("0123456789٠١٢٣٤٥٦٧٨٩ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_· ")
+                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_·$ ")
 MATH_STRONG = set("=×÷√±^<>→←⇌⟶≤≥≈")
 EDGE_CHARS = " .,:،;"
 # علامات الترقيم اللي بتبدأ بيها العناصر في البنك: ١. / 1) / - / • ...
@@ -1392,15 +1392,22 @@ def expand_equations(text):
         merged = []
         for piece in pieces:
             short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
+            prev_plain = bool(merged) and not any(ch in MATH_STRONG for ch in merged[-1]) and len(merged[-1]) < 30
             if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
                 merged[-1] = merged[-1] + " " + piece
-            elif (merged and len(merged[-1]) < 12
+            elif (merged and (len(merged[-1]) < 12 or prev_plain)
                     and not any(ch in MATH_STRONG for ch in merged[-1])
                     and any(ch in MATH_STRONG for ch in piece)):
                 merged[-1] = merged[-1] + " " + piece
             else:
                 merged.append(piece)
-        blocks.extend(merged)
+        final = []
+        for piece in merged:
+            if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
+                final[-1] += " " + piece
+            else:
+                final.append(piece)
+        blocks.extend(final)
     return "\n\n".join(blocks)
 
 
