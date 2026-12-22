@@ -1373,15 +1373,34 @@ def expand_equations(text):
             blocks.append(line)
             continue
         cursor = 0
+        pieces = []
         for first, last in spans:
             before = line[cursor:first].strip(EDGE_CHARS)
             if before:
-                blocks.append(before)
-            blocks.append(line[first:last])
+                # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
+                k = first - 1
+                while k >= 0 and line[k] == " ":
+                    k -= 1
+                pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
+            pieces.append(line[first:last])
             cursor = last
         after = line[cursor:].strip(EDGE_CHARS)
         if after:
-            blocks.append(after)
+            pieces.append(after)
+        # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
+        # سطر لوحدها: بتتلزق بالمعادلة اللي جنبها.
+        merged = []
+        for piece in pieces:
+            short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
+            if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
+                merged[-1] = merged[-1] + " " + piece
+            elif (merged and len(merged[-1]) < 12
+                    and not any(ch in MATH_STRONG for ch in merged[-1])
+                    and any(ch in MATH_STRONG for ch in piece)):
+                merged[-1] = merged[-1] + " " + piece
+            else:
+                merged.append(piece)
+        blocks.extend(merged)
     return "\n\n".join(blocks)
 
 
