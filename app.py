@@ -5330,7 +5330,7 @@ def render_chat():
                             continue
                         streamed += piece
                         answer_box.markdown(isolate_formulas(format_math(expand_equations(
-                            reply_guard.fix_script_mixing(streamed)))))
+                            reply_guard.display_text(streamed)))))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
                     if result["sources"] and reply_guard.wants_sources(user_input):
