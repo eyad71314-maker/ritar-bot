@@ -524,3 +524,28 @@ def test_persian_digits_become_arabic_digits():
 def test_correct_arabic_with_diacritics_is_untouched():
     text = "العلمُ نورٌ والجهلُ ظلامٌ"
     assert guard.fix_script_mixing(text) == text
+
+
+def test_minus_after_an_exponent_stays_outside_the_superscript():
+    # «b^2-4ac» كان بيتحوّل لـ «b²⁻⁴ac»: الناقص ٤ كان بيتحسب جزء من الأس.
+    assert guard.fix_math_text("b^2-4ac") == "b²-4ac"
+
+
+def test_quadratic_formula_from_latex_keeps_the_minus_four():
+    fixed = guard.fix_math_text("\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}")
+    assert "b²-4ac" in fixed
+    assert "⁻" not in fixed
+
+
+def test_braced_exponent_still_takes_several_symbols():
+    assert guard.fix_math_text("x^{2n}") == "x²ⁿ"
+
+
+def test_unbraced_exponent_keeps_a_sign_and_one_symbol():
+    assert guard.fix_math_text("10^-8") == "10⁻⁸"
+    assert guard.fix_math_text("3×10^8") == "3×10⁸"
+
+
+def test_chemistry_subscripts_with_two_digits_are_untouched():
+    # الأُسفل سايب زي ما هو: الصيغ الكيميائية بتتكتب من غير قوسين.
+    assert guard.fix_math_text("C_6H_12O_6") == "C₆H₁₂O₆"
