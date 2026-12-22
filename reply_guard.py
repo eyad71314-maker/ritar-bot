@@ -255,6 +255,27 @@ _SPELLING = (
 )
 
 
+# كلمات ليها تصحيح بس في سياق معيّن: «الشرك» كلمة عربية صحيحة (الشرك بالله)،
+# فبنصلّحها للشرح بس لما اللي بعدها يبقى حاجة دراسية.
+_SPELLING_CONTEXT = (
+    ("الشرك", "الشرح", ("الدرس", "الباب", "الوحدة", "المثال", "التمرين",
+                        "النقطة", "الفكرة", "المسألة", "الفصل")),
+)
+
+
+def _fix_context_spelling(text):
+    fixed = text
+    for wrong, right, followers in _SPELLING_CONTEXT:
+        follow = "|".join(followers)
+        pattern = "(?<![%s])([وفبلك]?)%s(\\s+)((?:ف|و|ب|ل)?)(%s)(?![%s])" % (
+            _AR_LETTER, re.escape(wrong), follow, _AR_LETTER)
+        fixed = re.sub(
+            pattern,
+            lambda m: m.group(1) + right + m.group(2) + m.group(3) + m.group(4),
+            fixed)
+    return fixed
+
+
 def fix_spelling(text):
     """بتصلّح الأخطاء الإملائية المعروفة بس، من غير ما تلمس أي كلمة تانية."""
     if not text:
@@ -264,7 +285,7 @@ def fix_spelling(text):
         # السوابق اللي بتتلزق في أول الكلمة (و، ف، ب، ل، ك) بتفضل زي ما هي
         pattern = "(?<![%s])([وفبلك]?)%s(?![%s])" % (_AR_LETTER, re.escape(wrong), _AR_LETTER)
         fixed = re.sub(pattern, lambda m: m.group(1) + right, fixed)
-    return fixed
+    return _fix_context_spelling(fixed)
 
 
 def apply_guard(text, first_reply=False, asked_about_self=False):

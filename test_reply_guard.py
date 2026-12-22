@@ -195,3 +195,23 @@ def test_apply_guard_reports_spelling():
 
 def test_misspelling_with_prefix_is_fixed():
     assert guard.fix_spelling("وبالتفيق للجميع") == "وبالتوفيق للجميع"
+
+def test_shark_before_a_study_word_becomes_sharh():
+    assert guard.fix_spelling("الشرك الدرس بطريقة بسيطة") == "الشرح الدرس بطريقة بسيطة"
+
+
+def test_shark_in_its_real_meaning_is_left_alone():
+    text = "الشرك بالله أعظم الذنوب."
+    assert guard.fix_spelling(text) == text
+
+
+def test_known_typo_with_letter_swap_is_fixed():
+    assert guard.fix_spelling("هاذا هو الحل الصحيح.") == "هذا هو الحل الصحيح."
+
+
+def test_another_letter_swap_typo_is_fixed():
+    assert guard.fix_spelling("لاكن المحاولة الأولى صعبة.") == "لكن المحاولة الأولى صعبة."
+
+
+def test_insha_allah_is_written_correctly():
+    assert guard.fix_spelling("إنشاء الله تنجح.") == "إن شاء الله تنجح."
