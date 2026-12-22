@@ -82,3 +82,45 @@ def test_apply_guard_leaves_clean_text_alone():
     fixed, fired = guard.apply_guard(text, first_reply=True)
     assert fixed == text
     assert fired == []
+
+def test_list_numbers_are_shielded_not_lost():
+    text = "الخطوات:\n1. اقرأ الدرس\n2. لخّص في نقاط\n3. راجع بعد يوم"
+    fixed = guard.fix_lists(text)
+    assert "1\u200c." in fixed and "2\u200c." in fixed and "3\u200c." in fixed
+
+
+def test_bullet_lines_are_kept():
+    fixed = guard.fix_lists("أهم حاجة:\n• تنظيم الوقت\n- مراجعة أول بأول")
+    assert fixed.count("•") == 2
+
+
+def test_inline_bullets_go_on_their_own_line():
+    text = "الفرق بينهم في طريقة التعامل مع الإلكترونات. * الرابطة الأيونية: انتقال كامل."
+    fixed = guard.fix_lists(text)
+    assert "\n\n\u200c• الرابطة الأيونية" in fixed
+
+
+def test_multiplication_is_not_turned_into_a_bullet():
+    text = "احسب 3 * 4 = 12."
+    assert guard.fix_lists(text) == text
+
+
+def test_decimal_is_not_turned_into_a_list():
+    text = "الطول 3.5 متر."
+    assert guard.fix_lists(text) == text
+
+
+def test_apply_guard_reports_lists():
+    fixed, fired = guard.apply_guard("خطوات:\n1. اقرأ\n2. راجع", first_reply=True)
+    assert "lists" in fired
+
+def test_line_breaks_survive_repeated_sentence_check():
+    text = "أول سطر.\n1. نقطة أولى\n2. نقطة تانية"
+    assert guard.drop_repeated_sentences(text).count("\n") == 2
+
+
+def test_duplicate_sentence_still_dropped_with_breaks():
+    text = "جملة طويلة تتكرر هنا.\nجملة طويلة تتكرر هنا.\nبعدها كلام جديد."
+    fixed = guard.drop_repeated_sentences(text)
+    assert fixed.count("جملة طويلة تتكرر هنا") == 1
+    assert "بعدها كلام جديد" in fixed

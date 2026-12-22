@@ -73,19 +73,27 @@ def drop_repeated_sentences(text):
     """جملة اتكررت مرتين ورا بعض أو في نفس الرد، بنسيب واحدة بس."""
     if not text:
         return text
-    parts = re.split(r"(?<=[.!?؟])\s+", text)
+    # بنقسّم وبنسيب الفواصل زي ما هي (مسافات وأسطر جديدة)، عشان شكل الرد
+    # ميتغيّرش: لو جمعنا الحتت بمسافة واحدة، كل سطر جديد في الرد بيتلزق في اللي
+    # قبله والقوايم بتطلع كلام متواصل من غير أرقام ولا نقط.
+    tokens = re.split(r"(?<=[.!?؟])(\s+)", text)
     seen = set()
     kept = []
-    for part in parts:
-        key = re.sub(r"\s+", " ", part).strip()
+    for token in tokens:
+        if not token.strip():
+            kept.append(token)
+            continue
+        key = re.sub(r"\s+", " ", token).strip()
         if len(key) < 12:
-            kept.append(part)
+            kept.append(token)
             continue
         if key in seen:
             continue
         seen.add(key)
-        kept.append(part)
-    fixed = " ".join(kept)
+        kept.append(token)
+    fixed = "".join(kept)
+    fixed = re.sub(r"[ \t]{2,}", " ", fixed)
+    fixed = re.sub(r"\n{3,}", "\n\n", fixed)
     # كلمة اتكررت ورا بعضها مرتين
     fixed = re.sub(r"\b(\S{3,})\s+\1\b", r"\1", fixed)
     return fixed
@@ -125,6 +133,26 @@ def looks_truncated(text):
     return len(tail) >= 25
 
 
+# علامة خفية بتمنع دالة فصل المعادلات في app.py من إنها تشيل علامة النقطة من أول
+# السطر: هي بتشيل الأرقام والنقط اللي في أول السطر عشان المعادلات، وبكده القوايم
+# كانت بتطلع سطور ملزوقة من غير أرقام ولا نقط. العلامة دي مش بتتشاف على الشاشة.
+_LIST_SHIELD = "\u200c"
+_BULLET_LINE = re.compile(r"^[ \t]*[-*+•][ \t]+(?=\S)", re.M)
+_NUMBER_LINE = re.compile(r"^([ \t]*)(\d{1,2})([.)])[ \t]+(?=\S)", re.M)
+_INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+[*•][ \t]+(?=[%s])" % ARABIC)
+
+
+def fix_lists(text):
+    """بتخلّي القوايم تبان قوايم: كل نقطة في سطر لوحدها وعلامتها باينة."""
+    if not text:
+        return text
+    fixed = _INLINE_BULLET.sub("\n\n" + _LIST_SHIELD + "• ", text)
+    fixed = _BULLET_LINE.sub(_LIST_SHIELD + "• ", fixed)
+    fixed = _NUMBER_LINE.sub(
+        lambda m: m.group(1) + m.group(2) + _LIST_SHIELD + m.group(3) + " ", fixed)
+    return fixed
+
+
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت)."""
     fired = []
@@ -132,6 +160,10 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     fixed = fix_script_mixing(original)
     if fixed != original:
         fired.append("script_mixing")
+    before = fixed
+    fixed = fix_lists(fixed)
+    if fixed != before:
+        fired.append("lists")
     before = fixed
     fixed = strip_self_intro(fixed, first_reply, asked_about_self)
     if fixed != before:
