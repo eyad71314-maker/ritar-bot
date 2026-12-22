@@ -907,14 +907,12 @@ def expand_equations(text):
     return "\n\n".join(blocks)
 
 
-_TWO_EQUATIONS = re.compile(r"^(?P<first>[^=]+=[^=]*[0-9)\]])\s+(?P<second>[A-Z][A-Za-z]?\s*=.*)$")
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]])\s+(?=[A-Z][A-Za-z]?\s*=)")
 
 
 def split_two_equations(line):
     """بترجّع حتتين لو السطر فيه معادلتين واضحتين، وإلا None."""
-    if (line or "").count("=") != 2:
+    parts = _SPLIT_BOUNDARY.split(line or "")
+    if len(parts) < 2:
         return None
-    match = _TWO_EQUATIONS.match(line)
-    if not match:
-        return None
-    return [match.group("first").strip(), match.group("second").strip()]
+    return [part.strip() for part in parts if part.strip()]
