@@ -252,3 +252,10 @@ def test_inline_dash_bullet_goes_on_its_own_line():
     text = "الجلسة الأولى: 50 دقيقة. - الجلسة الثانية: 50 دقيقة."
     fixed = guard.fix_lists(text)
     assert "\n\n\u200c• الجلسة الثانية" in fixed
+
+def test_reply_ending_with_emoji_is_not_truncated():
+    assert guard.looks_truncated("خلاص كده تمام، ذاكر شوية وارتاح 🙂") is False
+
+
+def test_reply_ending_mid_word_is_still_truncated():
+    assert guard.looks_truncated("أشعة الشمس بتنزل على كوكب الأرض ومعاها ألوان الط") is True
