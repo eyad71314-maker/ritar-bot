@@ -714,7 +714,8 @@ def display_text(text):
     # الجدول اللي ماركداون مش هيعرضه لازم يتفكّ على الشاشة زي ما الحارس بيعمل،
     # وإلا الطالب بيشوف خطوط | بدل الجدول.
     fixed = flatten_tables(fixed)
-    return _restore(tidy_spacing(fixed), spans)
+    # بصمة تشخيص مؤقتة: بتتشال بعد ما نتأكد إن التطبيق بياخد آخر كود.
+    return _restore(tidy_spacing(fixed), spans) + " \u27e8rg31\u27e9"
 
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت).
