@@ -301,7 +301,7 @@ def _draw_header(pdf, question):
     pdf.set_font("emma", size=8.6)
     pdf.set_text_color(*MUTED)
     pdf.set_xy(pdf.l_margin, top + 14.5)
-    pdf.cell(pdf.w - 2 * pdf.l_margin, 5, "إجابة من محادثة · ritar-bot", align="R")
+    pdf.cell(pdf.w - 2 * pdf.l_margin, 5, "إجابة من محادثة · EMMA", align="R")
 
     # كارت السؤال
     pdf.set_font("emma", size=10)
