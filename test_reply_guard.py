@@ -591,3 +591,32 @@ def test_an_answer_ending_with_a_link_is_not_truncated():
 
 def test_a_cut_off_sentence_is_still_detected():
     assert guard.looks_truncated("الجملة دي اتقطعت في النص وخلصت بكلمة ناقص") is True
+
+
+def test_sine_keeps_its_name():
+    # «\sin(30°)» كانت بتطلع «(30°)» - الدالة نفسها كانت بتتشال.
+    assert guard.fix_math_text("\\sin(30°) = 0.5") == "sin(30°) = 0.5"
+
+
+def test_log_keeps_its_name_and_subscript():
+    assert guard.fix_math_text("\\log_{10} 100 = 2") == "log₁₀ 100 = 2"
+
+
+def test_sinh_is_not_mistaken_for_sin():
+    assert guard.fix_math_text("\\sinh x") == "sinh x"
+
+
+def test_a_vector_keeps_its_letter():
+    assert guard.fix_math_text("\\vec{F} = m\\vec{a}") == "F = ma"
+
+
+def test_a_barred_letter_keeps_its_letter():
+    assert guard.fix_math_text("\\bar{x} = 5") == "x = 5"
+
+
+def test_lim_with_a_braced_subscript_reads_as_parentheses():
+    assert guard.fix_math_text("\\lim_{x \\to 0} x") == "lim(x → 0) x"
+
+
+def test_escaped_percent_becomes_a_percent():
+    assert guard.fix_math_text("50\\% من الطلبة") == "50% من الطلبة"
