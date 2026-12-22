@@ -418,3 +418,21 @@ def wants_sources(text):
     if any(word in _SOURCE_WORDS for word in words):
         return True
     return ("منين" in words or "فين" in words) and any(w.startswith("جبت") for w in words)
+
+
+# ===== مطابقة البنك: إمتى العبارة الجاهزة تتحسب مطابقة كاملة =====
+# عبارة قصيرة عامة زي «إزاي أعرب كلمة» بتظهر جوه أي سؤال إعراب فيه تفاصيل،
+# فكانت بتسحب الإجابة الجاهزة على سؤال زي «إزاي أعرب كلمة العلم في جملة
+# العلم نور؟» والطالب مبيوصلهوش إعراب مثاله خالص. الحد ده بيسمح بكلمتين زيادة
+# (زي «طيب» أو «دلوقتي») وبعد كده السؤال بيروح للموديل.
+BANK_KEY_EXTRA_WORDS = 2
+
+
+def bank_key_fits(asked, key):
+    """عبارة البنك تتحسب مطابقة كاملة لو السؤال مش زايد عليها كلام كتير."""
+    asked, key = set(asked), set(key)
+    if not key or not asked:
+        return False
+    if not key <= asked:
+        return False
+    return len(asked - key) <= BANK_KEY_EXTRA_WORDS

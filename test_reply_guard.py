@@ -291,3 +291,20 @@ def test_a_name_that_looks_like_a_banned_term_is_kept():
 def test_apply_guard_reports_address():
     fixed, fired = guard.apply_guard("تمام يا باشا، ذاكر.", first_reply=True)
     assert "address" in fired
+
+def test_generic_bank_phrase_does_not_swallow_a_specific_question():
+    asked = {"ازاي", "اعرب", "كلمه", "علم", "نور", "في", "جمله"}
+    assert not guard.bank_key_fits(asked, {"ازاي", "اعرب", "كلمه"})
+
+
+def test_bank_phrase_still_matches_its_own_question():
+    assert guard.bank_key_fits({"ازاي", "اعرب", "كلمه"}, {"ازاي", "اعرب", "كلمه"})
+
+
+def test_bank_phrase_allows_two_extra_words():
+    asked = {"طيب", "ازاي", "اعرب", "كلمه"}
+    assert guard.bank_key_fits(asked, {"ازاي", "اعرب", "كلمه"})
+
+
+def test_bank_phrase_that_is_not_inside_the_question_does_not_fit():
+    assert not guard.bank_key_fits({"ازاي", "اذاكر"}, {"ازاي", "اعرب", "كلمه"})
