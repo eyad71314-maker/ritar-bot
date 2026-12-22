@@ -726,3 +726,14 @@ def test_display_keeps_a_valid_table():
 def test_display_leaves_a_lone_pipe_alone():
     text = "س = 5 | ص = 7"
     assert guard.display_text(text) == text
+
+
+def test_html_break_becomes_a_space():
+    out = guard.display_text("العلاقة: <C = m × c<br>حيث m الكتلة")
+    assert "<br>" not in out and "c حيث" in out
+
+
+def test_html_break_inside_a_table_cell():
+    text = "| الرمز | C | c |\n|: --- |: --- |: --- |\n| العلاقة | <C = m × c<br> | حيث m الكتلة |"
+    out = guard.display_text(text)
+    assert "|" not in out and "<br>" not in out

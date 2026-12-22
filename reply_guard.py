@@ -279,6 +279,16 @@ def _is_delim_row(line, strict=True):
     return all(_TABLE_LOOSE.match(cell) and "-" in cell for cell in cells)
 
 
+_HTML_BREAK = re.compile(r"<\s*br\s*/?\s*>", re.I)
+
+
+def fix_html_breaks(text):
+    """وسم <br> اللي الموديل بيحطه جوه الجدول بيتحوّل مسافة، وإلا الطالب بيقراه حرفيًا."""
+    if not text or "<" not in text:
+        return text
+    return _HTML_BREAK.sub(" ", text)
+
+
 def flatten_tables(text):
     """الجدول البايظ بيتحوّل سطور مقروءة، بدل ما الطالب يشوف خطوط | على الشاشة."""
     if not text or "|" not in text:
@@ -620,6 +630,7 @@ _CHECKS = (
     ("spelling", lambda text, first, about: fix_spelling(text)),
     ("dialect", lambda text, first, about: fix_dialect(text)),
     ("emphasis", lambda text, first, about: fix_emphasis(text)),
+    ("html_break", lambda text, first, about: fix_html_breaks(text)),
     ("tables", lambda text, first, about: flatten_tables(text)),
     ("lists", lambda text, first, about: fix_lists(text)),
     ("self_intro", lambda text, first, about: strip_self_intro(text, first, about)),
@@ -697,6 +708,7 @@ def display_text(text):
     fixed = fix_dialect(fixed)
     fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
+    fixed = fix_html_breaks(fixed)
     # الجدول اللي ماركداون مش هيعرضه لازم يتفكّ على الشاشة زي ما الحارس بيعمل،
     # وإلا الطالب بيشوف خطوط | بدل الجدول.
     fixed = flatten_tables(fixed)
