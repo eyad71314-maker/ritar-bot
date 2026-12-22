@@ -425,7 +425,9 @@ _SUBS = {"0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅",
 # الناقص ٤ بيتحسب جزء من الأس، والمعادلة تطلع غلط على الشاشة. الأُسفل بيفضل
 # زي ما هو لأن الصيغ الكيميائية بتتكتب من غير قوسين (C_6H_12O_6).
 _SUPER_RUN = re.compile(r"\^\{([0-9+\-n]{1,6})\}|\^([+\-]?[0-9n])")
-_SUB_RUN = re.compile(r"_\{?([0-9n]{1,3})\}?")
+# الأُسفل بيتحوّل بعد حرف واحد واقف لوحده (a_1، C_6H_12O_6)، مش بعد كلمة
+# إنجليزي طويلة زي user_name: الـ _n هناك جزء من الاسم مش أُسفل.
+_SUB_RUN = re.compile(r"(?<![A-Za-z])([A-Za-z])_\{?([0-9n]{1,3})\}?")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
 # الموديل ساعات بيكسر أمر لاتكس على سطرين (باك سلاش في آخر سطر وfrac في اللي
@@ -468,7 +470,7 @@ def fix_math_text(text):
     fixed = _SUPER_RUN.sub(
         lambda m: "".join(_SUPERS.get(ch, ch) for ch in (m.group(1) or m.group(2))), fixed)
     fixed = _SUB_RUN.sub(
-        lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
+        lambda m: m.group(1) + "".join(_SUBS.get(ch, ch) for ch in m.group(2)), fixed)
     # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
     # «arrow» لوحده في نص المعادلة.
     for word, symbol in sorted(_LATEX_SYMBOLS, key=lambda pair: len(pair[0]), reverse=True):
@@ -581,15 +583,48 @@ def fix_number_spacing(text):
     return _DIGIT_BESIDE_ARABIC.sub(" ", text)
 
 
+# ===== حماية اللينكات والكود =====
+# اللينك والكود نص لازم يعدّي زي ما هو. قواعد المسافات والأُسفل كانت بتكسره:
+# «https://www.britannica.com» بقت «https: //www. britannica. com» (لينك مش
+# شغال للطالب اللي طلب المصدر)، و«user_name» بقت «userₙame» (كود غلط). بنحط
+# علامة مؤقتة مكانهم، بنشغّل الفحوص، وبنرجّعهم في الآخر بالحرف.
+_PROTECT = re.compile(
+    r"https?://[^\s<>\"«»]+"
+    r"|www\.[^\s<>\"«»]+"
+    r"|```[\s\S]*?```"
+    r"|`[^`\n]{1,300}`"
+    r"|\b[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+\b")
+_PH_OPEN, _PH_CLOSE = "\ue000", "\ue001"
+
+
+def _protect(text):
+    spans = []
+
+    def hold(match):
+        spans.append(match.group(0))
+        return "%s%d%s" % (_PH_OPEN, len(spans) - 1, _PH_CLOSE)
+
+    return _PROTECT.sub(hold, text), spans
+
+
+def _restore(text, spans):
+    for index, span in enumerate(spans):
+        text = text.replace("%s%d%s" % (_PH_OPEN, index, _PH_CLOSE), span)
+    return text
+
+
 def display_text(text):
     """تنضيف النص اللي بيتعرض على الشاشة (أثناء الرد وبعده)."""
-    fixed = fix_script_mixing(text)
+    if not text:
+        return text
+    fixed, spans = _protect(text)
+    fixed = fix_script_mixing(fixed)
     fixed = fix_math_letters(fixed)
     fixed = fix_math_text(fixed)
     fixed = fix_dialect(fixed)
     fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
-    return tidy_spacing(fixed)
+    return _restore(tidy_spacing(fixed), spans)
 
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت).
@@ -598,7 +633,7 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     بدل ما الصفحة تطلع للطالب traceback وتضيّع الإجابة كلها.
     """
     fired = []
-    fixed = text or ""
+    fixed, spans = _protect(text or "")
     for name, check in _CHECKS:
         try:
             result = check(fixed, first_reply, asked_about_self)
@@ -607,7 +642,7 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
         if result != fixed:
             fired.append(name)
             fixed = result
-    return fixed, fired
+    return _restore(fixed, spans), fired
 
 
 def guard_answer(pieces, history, question):
