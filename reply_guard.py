@@ -420,7 +420,11 @@ _SUPERS = {"0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
            "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "n": "ⁿ"}
 _SUBS = {"0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅",
          "6": "₆", "7": "₇", "8": "₈", "9": "₉", "n": "ₙ"}
-_SUPER_RUN = re.compile(r"\^\{?([0-9+\-n]{1,3})\}?")
+# الأس اللي فيه أكتر من رمز لازم يكون بين قوسين {}. من غير قوسين الأس رمز
+# واحد بس (واخد معاه إشارة لو فيه)، وإلا «b^2-4ac» كان بيتحوّل لـ «b²⁻⁴ac»:
+# الناقص ٤ بيتحسب جزء من الأس، والمعادلة تطلع غلط على الشاشة. الأُسفل بيفضل
+# زي ما هو لأن الصيغ الكيميائية بتتكتب من غير قوسين (C_6H_12O_6).
+_SUPER_RUN = re.compile(r"\^\{([0-9+\-n]{1,6})\}|\^([+\-]?[0-9n])")
 _SUB_RUN = re.compile(r"_\{?([0-9n]{1,3})\}?")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
@@ -462,7 +466,7 @@ def fix_math_text(text):
         fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
     fixed = _LATEX_SPACES.sub(" ", fixed)
     fixed = _SUPER_RUN.sub(
-        lambda m: "".join(_SUPERS.get(ch, ch) for ch in m.group(1)), fixed)
+        lambda m: "".join(_SUPERS.get(ch, ch) for ch in (m.group(1) or m.group(2))), fixed)
     fixed = _SUB_RUN.sub(
         lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
     # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
