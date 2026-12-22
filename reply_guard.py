@@ -282,6 +282,34 @@ def _fix_context_spelling(text):
     return fixed
 
 
+# كلمات ربط بالفصحى بتخلّي الرد يبان متكلّف وسط كلام بالمصري. الجدول ده
+# عبارة عن قايمة قصيرة، وبيتطابق على الكلمة أو العبارة كاملة بس (مش جوه كلمة
+# تانية)، زي جدول الأخطاء الإملائية.
+_DIALECT = (
+    ("أهلاً بك", "أهلاً بيك"),
+    ("أهلا بك", "أهلاً بيك"),
+    ("وليس", "ومش"),
+    ("معاً", "مع بعض"),
+    ("معًا", "مع بعض"),
+    ("أيضاً", "كمان"),
+    ("أيضًا", "كمان"),
+)
+# ملاحظة: «ليس» و«كذلك» و«لذا» و«حيث إن» و«إلا أن» ما اتحولوش عن قصد. تحويلهم
+# بيسيب الجملة نص فصحى ونص مصري («مش هناك فرق»، «كمان يجب مراعاة») وده أوحش
+# من الفصحى نفسها.
+
+
+def fix_dialect(text):
+    """بتحوّل كلمات ربط فصحى قليلة للمصري، من غير ما تلمس أي كلمة تانية."""
+    if not text:
+        return text
+    fixed = text
+    for wrong, right in _DIALECT:
+        pattern = "(?<![%s])%s(?![%s])" % (_AR_LETTER, re.escape(wrong), _AR_LETTER)
+        fixed = re.sub(pattern, right, fixed)
+    return fixed
+
+
 def fix_spelling(text):
     """بتصلّح الأخطاء الإملائية المعروفة بس، من غير ما تلمس أي كلمة تانية."""
     if not text:
@@ -452,6 +480,7 @@ _CHECKS = (
     ("split_formula", lambda text, first, about: join_split_formulas(text)),
     ("address", lambda text, first, about: fix_address(text)),
     ("spelling", lambda text, first, about: fix_spelling(text)),
+    ("dialect", lambda text, first, about: fix_dialect(text)),
     ("emphasis", lambda text, first, about: fix_emphasis(text)),
     ("tables", lambda text, first, about: flatten_tables(text)),
     ("lists", lambda text, first, about: fix_lists(text)),
@@ -494,6 +523,7 @@ def display_text(text):
     fixed = fix_script_mixing(text)
     fixed = fix_math_letters(fixed)
     fixed = fix_math_text(fixed)
+    fixed = fix_dialect(fixed)
     fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
     return tidy_spacing(fixed)

@@ -462,3 +462,29 @@ def test_a_formula_cut_after_a_root_is_joined_without_a_space():
 def test_arabic_lines_are_never_joined():
     text = "• الحل الأول بالموجب:\nx = 3"
     assert guard.join_split_formulas(text) == text
+
+
+def test_dialect_fixes_the_stiff_greeting():
+    assert guard.fix_dialect("أهلاً بك.") == "أهلاً بيك."
+
+
+def test_dialect_turns_walis_into_we_mish():
+    assert guard.fix_dialect("وليس لها اتجاه") == "ومش لها اتجاه"
+
+
+def test_dialect_turns_maan_into_ma_baad():
+    assert guard.fix_dialect("المقدار والاتجاه معاً") == "المقدار والاتجاه مع بعض"
+
+
+def test_dialect_turns_aydan_into_kaman():
+    assert guard.fix_dialect("وهي أيضاً كمية متجهة") == "وهي كمان كمية متجهة"
+
+
+def test_dialect_leaves_a_word_that_only_contains_the_phrase_alone():
+    # «ليست» فيها «ليس» لكنها كلمة تانية، والجدول بيتطابق على الكلمة كاملة
+    assert guard.fix_dialect("وهي ليست كذلك") == "وهي ليست كذلك"
+
+
+def test_dialect_leaves_normal_egyptian_untouched():
+    text = "بص يا صاحبي، دي حاجة سهلة ومش محتاجة تعقيد"
+    assert guard.fix_dialect(text) == text
