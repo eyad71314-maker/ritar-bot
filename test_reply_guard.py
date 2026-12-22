@@ -379,3 +379,14 @@ def test_display_text_cleans_the_streamed_text():
     assert "\\frac" not in fixed
     assert "n = (80)/(40)" in fixed
     assert "الـ 80 جرام" in fixed
+
+def test_a_latex_command_split_across_two_lines_is_rejoined():
+    text = "x = \\\nfrac{-b ± √(b² - 4ac)}{2a}"
+    fixed = guard.fix_math_text(text)
+    assert "frac" not in fixed
+    assert "\\" not in fixed
+    assert "(-b ± √(b² - 4ac))/(2a)" in fixed
+
+
+def test_a_latex_command_split_by_a_space_is_rejoined():
+    assert guard.fix_math_text("x = \\ frac{a}{b}") == "x = (a)/(b)"

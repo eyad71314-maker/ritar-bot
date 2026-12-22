@@ -316,6 +316,11 @@ _SUPER_RUN = re.compile(r"\^\{?([0-9+\-n]{1,3})\}?")
 _SUB_RUN = re.compile(r"_\{?([0-9n]{1,3})\}?")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
+# الموديل ساعات بيكسر أمر لاتكس على سطرين (باك سلاش في آخر سطر وfrac في اللي
+# بعده)، فبيوصل للطالب «x = \\» وبعده «frac{...}». بنلزق الأمر قبل أي تحويل.
+_SPLIT_COMMAND = re.compile(
+    r"\\[ \t]*\n?[ \t]*(?=(?:frac|sqrt|text|mathrm|mathbf|mathit|times|div|cdot|pm|mp"
+    r"|approx|leq|geq|neq|left|right|alpha|beta|theta|lambda|mu|Delta|delta|omega|infty)\b)")
 _FRAC = re.compile(r"\\frac\{([^{}]{1,40})\}\{([^{}]{1,40})\}")
 # أوامر المسافات في لاتكس (باك سلاش ومسافة، أو \, أو \quad) بتفضل باك سلاش
 # ظاهر في الرد لو سيبناها، وبتطلع للطالب كأنها غلطة مطبعية وسط المعادلة.
@@ -339,6 +344,7 @@ def fix_math_text(text):
     # جوه المعادلة، أو علامات عزل حوالين المعادلة) فبتطلع الفقرة كلها خام
     # وأحمر. بنحوّلها لنص مقروء زي باقي المعادلات.
     fixed = _PAIRED_MATH.sub(lambda m: " " + m.group(0)[2:-2].strip() + " ", text)
+    fixed = _SPLIT_COMMAND.sub("\\\\", fixed)
     fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
     fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
     fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
