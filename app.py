@@ -5045,7 +5045,7 @@ def render_chat():
                     )
                     st.markdown(f'<div class="bubble-files">{chips}</div>',
                                 unsafe_allow_html=True)
-                st.markdown(isolate_formulas(format_math(expand_equations(msg["content"]))))
+                st.markdown(reply_guard.isolate_formulas(format_math(expand_equations(msg["content"]))))
             if msg["role"] == "assistant" and answer_needs_pdf(
                 msg.get("question") or question_before(index), msg.get("content")
             ):
@@ -5330,7 +5330,7 @@ def render_chat():
                             streamed = ""
                             continue
                         streamed += piece
-                        answer_box.markdown(isolate_formulas(format_math(expand_equations(
+                        answer_box.markdown(reply_guard.isolate_formulas(format_math(expand_equations(
                             reply_guard.display_text(streamed)))))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
