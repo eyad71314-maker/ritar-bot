@@ -1322,95 +1322,6 @@ ARABIC_LETTER_ONE = re.compile(r"[\u0600-\u06FF]")
 # غير علامات $...$، فبتتقلب مع RTL. الدالة دي بتقسّم النص بلوكات: كل معادلة في
 # بلوك لوحدها، وكل سطر عربي في بلوك لوحده، وبين كل بلوك سطر فاضي عشان ماركداون
 # يعرضهم سطور منفصلة فعلًا (السطر الواحد بيتلزق في اللي بعده).
-MATH_CHARS = set("0123456789٠١٢٣٤٥٦٧٨٩ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_·$ ")
-MATH_STRONG = set("=×÷√±^<>→←⇌⟶≤≥≈")
-EDGE_CHARS = " .,:،;"
-# علامات الترقيم اللي بتبدأ بيها العناصر في البنك: ١. / 1) / - / • ...
-LIST_MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)]|[\u0660-\u0669]+[.)])\s+")
-
-
-def _equation_spans(line):
-    """بترجّع مكان كل معادلة حقيقية جوه السطر (بداية ونهاية)."""
-    spans = []
-    index, size = 0, len(line)
-    while index < size:
-        if line[index] in MATH_CHARS:
-            stop = index
-            while stop < size and line[stop] in MATH_CHARS:
-                stop += 1
-            first, last = index, stop
-            while first < last and line[first] in EDGE_CHARS:
-                first += 1
-            while last > first and line[last - 1] in EDGE_CHARS:
-                last -= 1
-            core = line[first:last]
-            if (len(core) >= 4 and any(ch in MATH_STRONG for ch in core)
-                    and (LATIN_LETTER.search(core) or ANY_DIGIT.search(core))):
-                spans.append((first, last))
-            index = stop
-        else:
-            index += 1
-    return spans
-
-
-def expand_equations(text):
-    """كل معادلة في بلوك لوحدها، وكل كلام عربي في بلوك لوحده، وبينهم سطر فاضي."""
-    if not text:
-        return text
-    blocks = []
-    for raw in text.split("\n"):
-        line = LIST_MARKER.sub("", raw).strip()
-        if not line:
-            continue
-        # سطر من غير حرف عربي هو معادلة أو كود: بيتساب بلوك واحد زي ما هو.
-        # تقطيعه عند الرموز كان بيطلّع معادلة اللوغاريتم تلات قطع على الشاشة.
-        if not ARABIC_LETTER_ONE.search(line):
-            blocks.append(line)
-            continue
-        spans = _equation_spans(line)
-        if not spans:
-            blocks.append(line)
-            continue
-        cursor = 0
-        pieces = []
-        for first, last in spans:
-            before = line[cursor:first].strip(EDGE_CHARS)
-            if before:
-                # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
-                k = first - 1
-                while k >= 0 and line[k] == " ":
-                    k -= 1
-                pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
-            pieces.append(line[first:last])
-            cursor = last
-        after = line[cursor:].strip(EDGE_CHARS)
-        if after:
-            pieces.append(after)
-        # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
-        # سطر لوحدها: بتتلزق بالمعادلة اللي جنبها.
-        merged = []
-        for piece in pieces:
-            short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
-            prev_plain = bool(merged) and not any(ch in MATH_STRONG for ch in merged[-1]) and len(merged[-1]) < 30
-            if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
-                merged[-1] = merged[-1] + " " + piece
-            elif (merged and (len(merged[-1]) < 12 or prev_plain)
-                    and not any(ch in MATH_STRONG for ch in merged[-1])
-                    and any(ch in MATH_STRONG for ch in piece)):
-                merged[-1] = merged[-1] + " " + piece
-            else:
-                merged.append(piece)
-        final = []
-        for piece in merged:
-            if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
-                final[-1] += " " + piece
-            else:
-                final.append(piece)
-        blocks.extend(final)
-    return "\n\n".join(blocks)
-
-
 def _is_equation(segment):
     """معادلة حقيقية ولا مجرد رمز صغير جوه جملة؟"""
     inner = segment[2:-2] if segment.startswith("$$") else segment[1:-1]
@@ -5033,7 +4944,7 @@ def render_chat():
                     )
                     st.markdown(f'<div class="bubble-files">{chips}</div>',
                                 unsafe_allow_html=True)
-                st.markdown(reply_guard.isolate_formulas(format_math(expand_equations(msg["content"]))))
+                st.markdown(reply_guard.isolate_formulas(format_math(reply_guard.expand_equations(msg["content"]))))
             if msg["role"] == "assistant" and answer_needs_pdf(
                 msg.get("question") or question_before(index), msg.get("content")
             ):
@@ -5318,7 +5229,7 @@ def render_chat():
                             streamed = ""
                             continue
                         streamed += piece
-                        answer_box.markdown(reply_guard.isolate_formulas(format_math(expand_equations(
+                        answer_box.markdown(reply_guard.isolate_formulas(format_math(reply_guard.expand_equations(
                             reply_guard.display_text(streamed)))))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
