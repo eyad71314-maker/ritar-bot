@@ -3109,7 +3109,7 @@ def bank_match(question):
                 continue
             score = common / max(len(asked), len(key_words))
             # عبارة كاملة من البنك ظاهرة جوه السؤال = إشارة قوية
-            if key_words <= asked:
+            if reply_guard.bank_key_fits(asked, key_words):
                 score = max(score, 0.9)
             # السؤال نفسه جزء من عبارة معروفة: مقبول لو فيه كلمتين على الأقل،
             # عشان كلمة واحدة عامة زي "سؤال" متسحبش إجابة جاهزة غلط
