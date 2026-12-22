@@ -825,19 +825,19 @@ header[data-testid="stHeader"] { background: transparent; }
 .g-sub { margin-top: 0.22rem; font-size: 0.83rem; color: #93a4bb; }
 /* سطر واحد بيربط المشروع بالتعليم الرقمي، من غير أي مبالغة */
 .g-note {
-    margin: 0.25rem 0 0.65rem;
-    padding: 2px 0.6rem 2px 0;
+    margin-top: 0.25rem;
+    padding-right: 0.6rem;
     border-right: 2px solid rgba(168, 85, 247, 0.45);
     font-size: 0.7rem;
-    line-height: 1.4;
+    line-height: 1.32;
     color: #8497ae;
 }
-.g-list { margin-top: 0.45rem; display: flex; flex-direction: column; gap: 0.26rem; }
+.g-list { margin-top: 0.4rem; display: flex; flex-direction: column; gap: 0.2rem; }
 .g-item {
     display: flex;
     align-items: center;
     gap: 0.7rem;
-    padding: 0.42rem 0.75rem;
+    padding: 0.34rem 0.75rem;
     border-radius: 17px;
     background: rgba(255, 255, 255, 0.035);
     border: 1px solid rgba(255, 255, 255, 0.075);
