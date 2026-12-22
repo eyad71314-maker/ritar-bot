@@ -420,6 +420,14 @@ _LATEX_SYMBOLS = (
     ("\\therefore", "∴"), ("\\because", "∵"), ("\\int", "∫"),
     ("\\sum", "Σ"), ("\\sqrt", "√"),
     ("\\left", ""), ("\\right", ""), ("\\displaystyle", ""),
+    # دوال الرياضة: كانت بتتشال بالكامل، فالطالب يشوف «(30°) = 0.5» من غير sin
+    ("\\sinh", "sinh"), ("\\cosh", "cosh"), ("\\tanh", "tanh"),
+    ("\\sin", "sin"), ("\\cos", "cos"), ("\\tan", "tan"),
+    ("\\cot", "cot"), ("\\sec", "sec"), ("\\csc", "csc"),
+    ("\\log", "log"), ("\\ln", "ln"), ("\\lim", "lim"),
+    ("\\max", "max"), ("\\min", "min"), ("\\exp", "exp"),
+    ("\\det", "det"),
+    ("\\%", "%"), ("\\&", "&"), ("\\#", "#"),
 )
 # أي أمر لاتكس فضل بعد الترتيب بيتشال بالكامل، عشان ما يوصلش للطالب كلمة
 # إنجليزي غريبة وسط المعادلة زي «arrow» أو «alpha».
@@ -436,7 +444,17 @@ _SUPER_RUN = re.compile(r"\^\{([0-9+\-n]{1,6})\}|\^([+\-]?[0-9n])")
 # الأُسفل بيتحوّل بعد حرف واحد واقف لوحده (a_1، C_6H_12O_6)، مش بعد كلمة
 # إنجليزي طويلة زي user_name: الـ _n هناك جزء من الاسم مش أُسفل.
 _SUB_RUN = re.compile(r"(?<![A-Za-z])([A-Za-z])_\{?([0-9n]{1,3})\}?")
+# الأُسفل بين قوسين { } علامة رياضة أكيدة، فبيتحوّل حتى بعد كلمة (log_{10}).
+_SUB_BRACED = re.compile(r"_\{([0-9n]{1,6})\}")
+# أُسفل بين قوسين ومش أرقام (lim_{x → 0}): بنشيل القوسين ونحط المحتوى بين قوسين
+# عاديين، أحسن من إن علامات لاتكس تفضل ظاهرة للطالب.
+_SUB_TEXT = re.compile(r"_\{([^{}]{1,20})\}")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
+# علامات فوق الحرف (متجه، خط، قبعة): الحرف هو المهم، والعلامة كانت بتضيع الحرف
+# كله معاها فيطلع «{F}» بدل F.
+_ACCENT_WRAP = re.compile(
+    r"\\(?:vec|overrightarrow|bar|overline|hat|widehat|tilde|dot|ddot)"
+    r"\{([^{}]{1,20})\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
 # الموديل ساعات بيكسر أمر لاتكس على سطرين (باك سلاش في آخر سطر وfrac في اللي
 # بعده)، فبيوصل للطالب «x = \\» وبعده «frac{...}». بنلزق الأمر قبل أي تحويل.
@@ -468,6 +486,7 @@ def fix_math_text(text):
     fixed = _PAIRED_MATH.sub(lambda m: " " + m.group(0)[2:-2].strip() + " ", text)
     fixed = _SPLIT_COMMAND.sub("\\\\", fixed)
     fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
+    fixed = _ACCENT_WRAP.sub(lambda m: m.group(1), fixed)
     # الترتيب مهم: جوه الكسر ممكن يكون جذر أو text. لو الكسر اتحوّل الأول،
     # الأقواس اللي جوه الجذر بتخلي النمط ما يطابقش ويفضل «frac» ظاهر للطالب.
     # فبنفك اللي جوه الأول، وبنكرر مرتين عشان التراكب الأعمق.
@@ -479,6 +498,9 @@ def fix_math_text(text):
         lambda m: "".join(_SUPERS.get(ch, ch) for ch in (m.group(1) or m.group(2))), fixed)
     fixed = _SUB_RUN.sub(
         lambda m: m.group(1) + "".join(_SUBS.get(ch, ch) for ch in m.group(2)), fixed)
+    fixed = _SUB_BRACED.sub(
+        lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
+    fixed = _SUB_TEXT.sub(lambda m: "(" + m.group(1) + ")", fixed)
     # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
     # «arrow» لوحده في نص المعادلة.
     for word, symbol in sorted(_LATEX_SYMBOLS, key=lambda pair: len(pair[0]), reverse=True):
