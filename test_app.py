@@ -1492,10 +1492,10 @@ def test_first_visit_opens_on_the_intro_screen():
     assert len(at.chat_input) == 0
     assert [b.label for b in at.button] == ["ابدأ المحادثة"]
     page = page_text(at)
-    assert "مساعد ذكي للطلبة" in page
+    assert "مساعدة ذكية للطلبة" in page
     assert "إيما" in page
-    assert "مساعدك الذكي في المذاكرة" in page
-    assert "وبيدوّر في المواقع بنفسه" in page
+    assert "مساعدة ذكية معاك في المذاكرة" in page
+    assert "وبتدوّر في المواقع بنفسها" in page
     assert "إياد عثمان سيد" in page
 
 
@@ -1551,7 +1551,7 @@ def test_screens_show_once_per_visit():
     at.run().run()
     assert at.session_state["view"] == "chat"
     assert len(at.chat_input) == 1
-    assert "مساعد ذكي للطلبة" not in page_text(at)
+    assert "مساعدة ذكية للطلبة" not in page_text(at)
     assert "إيه اللي هتاخده" not in page_text(at)
 
 
