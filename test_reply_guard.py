@@ -673,3 +673,36 @@ def test_arabic_digit_multiplication_is_untouched():
 def test_a_single_star_in_prose_is_untouched():
     text = "السرعة * الزمن = المسافة"
     assert guard.fix_lists(text) == text
+
+
+def test_bank_numbered_list_keeps_its_numbers():
+    text = "1. القصور الذاتي: الجسم الساكن يظل ساكن.\n2. القانون الثاني: ق = ك × ج."
+    out = guard.expand_equations(text)
+    assert out.count("\u200c.") == 2
+    assert "1\u200c." in out and "2\u200c." in out
+
+
+def test_bank_bullet_list_keeps_a_bullet():
+    out = guard.expand_equations("- السرعة = 5 m/s\n- الوحدة متر لكل ثانية")
+    assert out.count("\u200c\u2022") == 2
+
+
+def test_number_marker_does_not_become_markdown_list():
+    out = guard.expand_equations("3. المعادلة: x = 5")
+    assert out.startswith("3\u200c.")
+
+
+def test_already_shielded_list_is_not_shielded_twice():
+    text = "1\u200c. القوة F = 20 N"
+    assert guard.expand_equations(text) == text
+
+
+def test_number_marker_survives_a_split_formula():
+    out = guard.expand_equations("1. القوة = الكتلة × العجلة (ق = ك × ج)")
+    assert out.startswith("1\u200c.")
+    assert "ق = ك × ج" in out
+
+
+def test_number_inside_the_line_is_not_a_marker():
+    out = guard.expand_equations("الخطوة 1. القوة = 5 N")
+    assert "\u200c" not in out.split("الخطوة")[0]

@@ -867,65 +867,85 @@ def _equation_spans(line):
     return spans
 
 
+_NUM_MARKER = re.compile(r"^\s*(\d+)([.)])\s+")
+_BUL_MARKER = re.compile(r"^\s*([-*+\u2022])\s+")
+
+
+def _keep_list_marker(raw):
+    """بتفصل علامة القايمة عن السطر وترجّعها مقفولة، عشان الرقم يبان ومتحولش لقايمة ماركداون."""
+    m = _NUM_MARKER.match(raw)
+    if m:
+        return m.group(1) + _LIST_SHIELD + m.group(2) + " ", raw[m.end():]
+    m = _BUL_MARKER.match(raw)
+    if m:
+        return _LIST_SHIELD + "\u2022 ", raw[m.end():]
+    return "", raw
+
+
 def expand_equations(text):
     """كل معادلة في بلوك لوحدها، وكل كلام عربي في بلوك لوحده، وبينهم سطر فاضي."""
     if not text:
         return text
     blocks = []
     for raw in text.split("\n"):
-        line = LIST_MARKER.sub("", raw).strip()
-        if not line:
-            continue
-        two = split_two_equations(line)
-        if two:
-            blocks.extend(two)
-            continue
-        # سطر من غير حرف عربي هو معادلة أو كود: بيتساب بلوك واحد زي ما هو.
-        # تقطيعه عند الرموز كان بيطلّع معادلة اللوغاريتم تلات قطع على الشاشة.
-        if not ARABIC_LETTER_ONE.search(line):
-            blocks.append(line)
-            continue
-        spans = _equation_spans(line)
-        if not spans:
-            blocks.append(line)
-            continue
-        cursor = 0
-        pieces = []
-        for first, last in spans:
-            before = line[cursor:first].strip(EDGE_CHARS)
-            if before:
-                # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
-                k = first - 1
-                while k >= 0 and line[k] == " ":
-                    k -= 1
-                pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
-            pieces.append(line[first:last])
-            cursor = last
-        after = line[cursor:].strip(EDGE_CHARS)
-        if after:
-            pieces.append(after)
-        # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
-        # سطر لوحدها: بتتلزق بالمعادلة اللي جنبها.
-        merged = []
-        for piece in pieces:
-            short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
-            prev_plain = bool(merged) and not any(ch in MATH_STRONG for ch in merged[-1]) and len(merged[-1]) < 30
-            if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
-                merged[-1] = merged[-1] + " " + piece
-            elif (merged and (len(merged[-1]) < 12 or prev_plain)
-                    and not any(ch in MATH_STRONG for ch in merged[-1])
-                    and any(ch in MATH_STRONG for ch in piece)):
-                merged[-1] = merged[-1] + " " + piece
-            else:
-                merged.append(piece)
-        final = []
-        for piece in merged:
-            if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
-                final[-1] += " " + piece
-            else:
-                final.append(piece)
-        blocks.extend(final)
+        marker, rest = _keep_list_marker(raw)
+        start = len(blocks)
+        line = rest.strip()
+        if line:
+            blocks.extend(_expand_line(line))
+        if marker and len(blocks) > start:
+            blocks[start] = marker + blocks[start]
     return "\n\n".join(blocks)
+
+
+def _expand_line(line):
+    """بلوكات سطر واحد: بتفصل المعادلات عن الكلام العربي."""
+    two = split_two_equations(line)
+    if two:
+        return two
+    # سطر من غير حرف عربي هو معادلة أو كود: بيتساب بلوك واحد زي ما هو.
+    # تقطيعه عند الرموز كان بيطلّع معادلة اللوغاريتم تلات قطع على الشاشة.
+    if not ARABIC_LETTER_ONE.search(line):
+        return [line]
+    spans = _equation_spans(line)
+    if not spans:
+        return [line]
+    cursor = 0
+    pieces = []
+    for first, last in spans:
+        before = line[cursor:first].strip(EDGE_CHARS)
+        if before:
+            # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
+            k = first - 1
+            while k >= 0 and line[k] == " ":
+                k -= 1
+            pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
+        pieces.append(line[first:last])
+        cursor = last
+    after = line[cursor:].strip(EDGE_CHARS)
+    if after:
+        pieces.append(after)
+    # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
+    # سطر لوحدها: بتتلزق بالمعادلة اللي جنبها.
+    merged = []
+    for piece in pieces:
+        short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
+        prev_plain = bool(merged) and not any(ch in MATH_STRONG for ch in merged[-1]) and len(merged[-1]) < 30
+        if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
+            merged[-1] = merged[-1] + " " + piece
+        elif (merged and (len(merged[-1]) < 12 or prev_plain)
+                and not any(ch in MATH_STRONG for ch in merged[-1])
+                and any(ch in MATH_STRONG for ch in piece)):
+            merged[-1] = merged[-1] + " " + piece
+        else:
+            merged.append(piece)
+    final = []
+    for piece in merged:
+        if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
+            final[-1] += " " + piece
+        else:
+            final.append(piece)
+    return final
 
 
 _SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]])\s+(?=[A-Z][A-Za-z]?\s*=)")
