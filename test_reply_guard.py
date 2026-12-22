@@ -325,3 +325,14 @@ def test_one_word_question_never_pulls_a_bank_answer():
 
 def test_a_question_that_is_not_inside_the_phrase_does_not_fit_short():
     assert not guard.bank_short_fits({"ازاي", "اذاكر"}, {"ازاي", "اعرب", "كلمه"})
+
+def test_latex_spacing_command_does_not_reach_the_student():
+    text = "عدد المولات = (الكتلة \\ بالجرام)/(الكتلة \\ المولية)"
+    fixed, _ = guard.apply_guard(text, first_reply=False)
+    assert "\\" not in fixed
+    assert "الكتلة بالجرام" in fixed
+
+
+def test_quad_spacing_is_removed_too():
+    fixed, _ = guard.apply_guard("س = ٥\\quad و ص = ٣", first_reply=False)
+    assert "\\" not in fixed

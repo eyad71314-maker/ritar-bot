@@ -314,6 +314,9 @@ _SUB_RUN = re.compile(r"_\{?([0-9n]{1,3})\}?")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
 _FRAC = re.compile(r"\\frac\{([^{}]{1,40})\}\{([^{}]{1,40})\}")
+# أوامر المسافات في لاتكس (باك سلاش ومسافة، أو \, أو \quad) بتفضل باك سلاش
+# ظاهر في الرد لو سيبناها، وبتطلع للطالب كأنها غلطة مطبعية وسط المعادلة.
+_LATEX_SPACES = re.compile(r"\\[ ,;:!]|\\(?:quad|qquad)(?![a-zA-Z])")
 
 
 def fix_math_text(text):
@@ -330,6 +333,7 @@ def fix_math_text(text):
     fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
     fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
     fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
+    fixed = _LATEX_SPACES.sub(" ", fixed)
     fixed = _SUPER_RUN.sub(
         lambda m: "".join(_SUPERS.get(ch, ch) for ch in m.group(1)), fixed)
     fixed = _SUB_RUN.sub(
