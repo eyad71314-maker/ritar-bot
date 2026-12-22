@@ -907,7 +907,7 @@ def expand_equations(text):
     return "\n\n".join(blocks)
 
 
-_TWO_EQUATIONS = re.compile(r"^(?P<first>[^=]+=[^=]*[0-9)\\]])\\s+(?P<second>[A-Z][A-Za-z]?\\s*=.*)$")
+_TWO_EQUATIONS = re.compile(r"^(?P<first>[^=]+=[^=]*[0-9)\]])\s+(?P<second>[A-Z][A-Za-z]?\s*=.*)$")
 
 
 def split_two_equations(line):
