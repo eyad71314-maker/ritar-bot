@@ -808,3 +808,113 @@ def _iso_part(part):
     lead = part[:start]
     tail = part[start + len(core):]
     return lead + ISO_LTR_START + core + ISO_LTR_END + tail
+
+
+# ===== تقسيم الإجابة بلوكات =====
+# الكود ده كان في app.py. اتنقل هنا عشان app.py كان على الآخر في المساحة
+# (262144 بايت)، وأي إصلاح جديد فيه كان هيتزنق. نفس السلوك بالظبط.
+MATH_CHARS = set("0123456789٠١٢٣٤٥٦٧٨٩ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_·$ ")
+MATH_STRONG = set("=×÷√±^<>→←⇌⟶≤≥≈")
+ARABIC_LETTER_ONE = re.compile(r"[\u0600-\u06FF]")
+EDGE_CHARS = " .,:،;"
+# علامات الترقيم اللي بتبدأ بيها العناصر في البنك: ١. / 1) / - / • ...
+LIST_MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)]|[\u0660-\u0669]+[.)])\s+")
+
+
+def _equation_spans(line):
+    """بترجّع مكان كل معادلة حقيقية جوه السطر (بداية ونهاية)."""
+    spans = []
+    index, size = 0, len(line)
+    while index < size:
+        if line[index] in MATH_CHARS:
+            stop = index
+            while stop < size and line[stop] in MATH_CHARS:
+                stop += 1
+            first, last = index, stop
+            while first < last and line[first] in EDGE_CHARS:
+                first += 1
+            while last > first and line[last - 1] in EDGE_CHARS:
+                last -= 1
+            core = line[first:last]
+            if (len(core) >= 4 and any(ch in MATH_STRONG for ch in core)
+                    and (ISO_LATIN.search(core) or ISO_DIGIT.search(core))):
+                spans.append((first, last))
+            index = stop
+        else:
+            index += 1
+    return spans
+
+
+def expand_equations(text):
+    """كل معادلة في بلوك لوحدها، وكل كلام عربي في بلوك لوحده، وبينهم سطر فاضي."""
+    if not text:
+        return text
+    blocks = []
+    for raw in text.split("\n"):
+        line = LIST_MARKER.sub("", raw).strip()
+        if not line:
+            continue
+        two = split_two_equations(line)
+        if two:
+            blocks.extend(two)
+            continue
+        # سطر من غير حرف عربي هو معادلة أو كود: بيتساب بلوك واحد زي ما هو.
+        # تقطيعه عند الرموز كان بيطلّع معادلة اللوغاريتم تلات قطع على الشاشة.
+        if not ARABIC_LETTER_ONE.search(line):
+            blocks.append(line)
+            continue
+        spans = _equation_spans(line)
+        if not spans:
+            blocks.append(line)
+            continue
+        cursor = 0
+        pieces = []
+        for first, last in spans:
+            before = line[cursor:first].strip(EDGE_CHARS)
+            if before:
+                # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
+                k = first - 1
+                while k >= 0 and line[k] == " ":
+                    k -= 1
+                pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
+            pieces.append(line[first:last])
+            cursor = last
+        after = line[cursor:].strip(EDGE_CHARS)
+        if after:
+            pieces.append(after)
+        # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
+        # سطر لوحدها: بتتلزق بالمعادلة اللي جنبها.
+        merged = []
+        for piece in pieces:
+            short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
+            prev_plain = bool(merged) and not any(ch in MATH_STRONG for ch in merged[-1]) and len(merged[-1]) < 30
+            if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
+                merged[-1] = merged[-1] + " " + piece
+            elif (merged and (len(merged[-1]) < 12 or prev_plain)
+                    and not any(ch in MATH_STRONG for ch in merged[-1])
+                    and any(ch in MATH_STRONG for ch in piece)):
+                merged[-1] = merged[-1] + " " + piece
+            else:
+                merged.append(piece)
+        final = []
+        for piece in merged:
+            if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
+                final[-1] += " " + piece
+            else:
+                final.append(piece)
+        blocks.extend(final)
+    return "\n\n".join(blocks)
+
+
+_TWO_EQUATIONS = re.compile(r"^(?P<first>[^=]+=[^=]*[0-9)\\]])\\s+(?P<second>[A-Z][A-Za-z]?\\s*=.*)$")
+
+
+def split_two_equations(line):
+    """بترجّع حتتين لو السطر فيه معادلتين واضحتين، وإلا None."""
+    if (line or "").count("=") != 2:
+        return None
+    match = _TWO_EQUATIONS.match(line)
+    if not match:
+        return None
+    return [match.group("first").strip(), match.group("second").strip()]
