@@ -237,6 +237,36 @@ def flatten_tables(text):
     return "\n".join(out)
 
 
+# أخطاء إملائية اتشافت فعلًا في ردود حقيقية، وكل واحدة ليها تصحيح واحد معروف.
+# الجدول ده بيكبر مع كل جولة بيلاقي فيها خطأ جديد. مفيش تخمين هنا: الكلمة اللي
+# مش في الجدول مبنلمسهاش خالص، عشان العامية المصرية وأي كلمة صح متتغيّرش.
+# حروف عربية بس (من غير الترقيم) عشان حدود الكلمة تتحسب صح
+_AR_LETTER = "\u0621-\u063a\u0641-\u064a\u0671-\u06d3"
+
+_SPELLING = (
+    ("رئا يوفقك", "ربنا يوفقك"),
+    ("بالتفيق", "بالتوفيق"),
+    ("هاذا", "هذا"),
+    ("هاذه", "هذه"),
+    ("لاكن", "لكن"),
+    ("الأن", "الآن"),
+    ("إنشاء الله", "إن شاء الله"),
+    ("انشاء الله", "إن شاء الله"),
+)
+
+
+def fix_spelling(text):
+    """بتصلّح الأخطاء الإملائية المعروفة بس، من غير ما تلمس أي كلمة تانية."""
+    if not text:
+        return text
+    fixed = text
+    for wrong, right in _SPELLING:
+        # السوابق اللي بتتلزق في أول الكلمة (و، ف، ب، ل، ك) بتفضل زي ما هي
+        pattern = "(?<![%s])([وفبلك]?)%s(?![%s])" % (_AR_LETTER, re.escape(wrong), _AR_LETTER)
+        fixed = re.sub(pattern, lambda m: m.group(1) + right, fixed)
+    return fixed
+
+
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت)."""
     fired = []
@@ -244,6 +274,10 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     fixed = fix_script_mixing(original)
     if fixed != original:
         fired.append("script_mixing")
+    before = fixed
+    fixed = fix_spelling(fixed)
+    if fixed != before:
+        fired.append("spelling")
     before = fixed
     fixed = fix_emphasis(fixed)
     if fixed != before:

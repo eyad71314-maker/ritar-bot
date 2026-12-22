@@ -165,3 +165,33 @@ def test_healthy_table_is_left_alone():
 
 def test_plain_text_without_table_is_unchanged():
     assert guard.flatten_tables("خطوات بسيطة من غير جداول.") == "خطوات بسيطة من غير جداول."
+
+def test_known_misspelling_is_fixed():
+    assert guard.fix_spelling("رئا يوفقك وتجيب أعلى مجموع.") == "ربنا يوفقك وتجيب أعلى مجموع."
+
+
+def test_another_known_misspelling_is_fixed():
+    assert guard.fix_spelling("بالتفيق في مذاكرتك!") == "بالتوفيق في مذاكرتك!"
+
+
+def test_dialect_words_are_never_touched():
+    text = "دلوقتي إنت محتاج تحدد حاجه مهمة، وخلاص كده تمام."
+    assert guard.fix_spelling(text) == text
+
+
+def test_words_that_only_look_similar_are_left_alone():
+    text = "الأنباء الجديدة عن الشركة، وهذه النتيجة، ولكني مشغول."
+    assert guard.fix_spelling(text) == text
+
+
+def test_spelling_inside_a_longer_word_is_left_alone():
+    assert guard.fix_spelling("الأنباء") == "الأنباء"
+
+
+def test_apply_guard_reports_spelling():
+    fixed, fired = guard.apply_guard("بالتفيق في الامتحان.", first_reply=True)
+    assert "spelling" in fired
+    assert "بالتوفيق" in fixed
+
+def test_misspelling_with_prefix_is_fixed():
+    assert guard.fix_spelling("وبالتفيق للجميع") == "وبالتوفيق للجميع"
