@@ -170,7 +170,7 @@ def wants_self_info(question):
     return any(key in words for key in _ABOUT_SELF)
 
 
-_LINK_TAIL = re.compile(r"(?:https?://|www\\.)\\S+$")
+_LINK_TAIL = re.compile(r"(?:https?://|www\.)\S+$")
 
 
 def looks_truncated(text):
