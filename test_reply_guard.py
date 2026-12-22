@@ -620,3 +620,28 @@ def test_lim_with_a_braced_subscript_reads_as_parentheses():
 
 def test_escaped_percent_becomes_a_percent():
     assert guard.fix_math_text("50\\% من الطلبة") == "50% من الطلبة"
+
+
+def test_a_formula_broken_at_a_letter_is_joined_back():
+    text = "log_b(x ·\ny) = log\n_b(x) + log_b(y)"
+    assert guard.join_split_formulas(text) == "log_b(x · y) = log_b(x) + log_b(y)"
+
+
+def test_a_formula_ending_in_an_operator_is_joined():
+    text = "2x + 3 =\n7"
+    assert guard.join_split_formulas(text) == "2x + 3 = 7"
+
+
+def test_prose_after_a_formula_is_not_joined():
+    text = "v = d/t\nVelocity هي السرعة"
+    assert guard.join_split_formulas(text) == text
+
+
+def test_a_numbered_list_is_not_joined():
+    text = "1. الجهد\n2. التيار"
+    assert guard.join_split_formulas(text) == text
+
+
+def test_arabic_prose_with_an_operator_tail_is_not_joined():
+    text = "المسافة = 120 ×\n5 = 600 متر"
+    assert guard.join_split_formulas(text) == text
