@@ -399,7 +399,24 @@ def test_a_fraction_with_a_root_inside_is_converted():
 
 def test_isolate_wraps_a_latin_run_that_has_numbers():
     fixed = guard.isolate_formulas("قيمتها 120 m في 8 ثواني")
-    assert "\u2066" in fixed and "\u2069" in fixed
+    assert "\u200e120 m\u200e" in fixed
+
+
+def test_isolate_does_not_use_the_full_isolate_marks():
+    # العزل الكامل كان بيخلّي الجزء المعزول ينزل سطر لوحده
+    fixed = guard.isolate_formulas("قيمتها 120 m في 8 ثواني")
+    assert "\u2066" not in fixed and "\u2069" not in fixed
+
+
+def test_isolate_keeps_a_bullet_outside_the_marked_run():
+    fixed = guard.isolate_formulas("• a = 1")
+    assert fixed.startswith("• ") and "\u200ea = 1\u200e" in fixed
+
+
+def test_isolate_keeps_parentheses_outside_the_marked_run():
+    fixed = guard.isolate_formulas("• a = 1 (معامل x²)")
+    assert "\u200ea = 1\u200e" in fixed
+    assert "(معامل \u200ex²\u200e)" in fixed
 
 
 def test_isolate_leaves_pure_arabic_alone():
