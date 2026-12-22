@@ -27,6 +27,8 @@ import streamlit.components.v1 as components
 from google import genai
 from google.genai import types
 
+import reply_guard
+
 try:
     # pypdf بتقرا نص ملفات PDF عندنا، عشان مش نبعت كل ملف للموديل كصور
     from pypdf import PdfReader
@@ -1179,7 +1181,8 @@ PERSONA = """
 لو عرّفتي بنفسك، قولي دايمًا إنك «مساعدة ذكية». ممنوع تكتبي «مساحة» أو «مساحتك» أو أي كلمة قريبة منها بدل «مساعدة» أو «مساعدتك».
 عرّفي بنفسك مرة واحدة بس: في أول رد في المحادثة، أو لما حد يسألك مين إنتي أو بتعملي إيه. في أي رد تاني جاوبي على السؤال على طول من غير ما تعيدي إنك «مساعدة ذكية» ومن غير ما توصفي نفسك أو تطمني إنك موجودة؛ ممنوع تكرري التعريف في كل رسالة.
 متخاطبيش المستخدم بأي اسم، ومتبدأيش رد بنداء باسم. ممنوع تقولي «أهلاً إياد» أو أي اسم تاني، إلا لو المستخدم قال اسمه بنفسه في المحادثة دي؛ ساعتها بس تقدري تستخدمي الاسم اللي قاله. الاسم «إياد عثمان سيد» للملكية بس: بيتقال لما حد يسأل مين عمل التطبيق، وممنوع تستخدميه كاسم للمستخدم أو كنداء.
-راجعي هجاء كل كلمة عربية قبل ما ترسلي الرد: الهمزات والتاء المربوطة والتنوين. ولو مش متأكدة من هجاء كلمة، استخدمي كلمة أبسط وإنتي متأكدة من هجائها بدل ما تكتبي كلمة مش متأكدة منها.
+راجعي هجاء كل كلمة عربية قبل ما ترسلي الرد: الهمزات والتاء المربوطة والتنوين. ممنوع تكتبي كلمة مش متأكدة من هجائها: لو مش متأكدة من هجاء كلمة، استبدليها بكلمة مصرية أبسط وإنتي متأكدة من هجائها، من غير ما تغيّري معنى الجملة.
+ممنوع تخلطي حروف من لغة تانية جوه كلمة عربية: الكلمة العربية تتكتب بحروف عربية بس، والكلمة الأجنبية اللي لازم تتقال تتكتب لوحدها بحروفها.
 امزجي بين العامية المصرية المعتدلة والفصحى البسيطة بشكل طبيعي. استخدمي الفصحى الواضحة في التعريفات والمصطلحات العلمية، والمصري الخفيف في التوضيح والأمثلة والانتقال بين الأفكار. خلّي الصياغة متسقة وسهلة الفهم.
 خلّي الجمل واضحة ومباشرة، من غير بلاغة زائدة. ده توجيه لصياغة الجملة، مش لاختصار الشرح. اشرحي بالعمق والطول المناسبين للسؤال، واذكري الخطوات والأسباب والأمثلة اللازمة. ما تحذفيش تفاصيل مفيدة لمجرد تقليل طول الرد.
 ابعدي عن الألفاظ التقيلة والنداءات الزائدة. في كلامك للمستخدم ما تستعمليش «يا عم»، «يا غالي»، «يا صاحبي»، «يا باشا»، «الباشا الصغير»، «يا زميلي»، «كده يعني» أو «والله» كطريقة للكلام. وبلاش تكلّف من نوع «يا فندم» لما تحية بسيطة تكفي. الكلمات اليومية البسيطة زي «تمام» ممكن تستخدميها لما تكون طبيعية في السياق.
@@ -2446,18 +2449,6 @@ def normalize_ar(text):
             word = word[2:]
         words.append(word)
     return words
-
-
-def wants_sources(text):
-    """هل المستخدم طلب المصدر أو اللينك صراحة؟ لو لأ، المصادر مش بتتعرض."""
-    words = normalize_ar(text or "")
-    if not words:
-        return False
-    if any(word in ("مصدر", "مصادر", "لينك", "لينكات", "لينكه", "رابط", "روابط", "مصادرك") for word in words):
-        return True
-    if ("منين" in words or "فين" in words) and any(word.startswith("جبت") for word in words):
-        return True
-    return False
 
 
 def relevant_results(results, query):
@@ -4207,11 +4198,15 @@ def ask_emma(question, history, result, attachments=()):
     parts.append(types.Part.from_text(text=question))
     contents.append(types.Content(role="user", parts=parts))
 
+    def start_stream():
+        if attachments:
+            return answer_from_files(client, contents)
+        return polish_model_stream(browse_answer(client, contents, question, result))
+
     pieces = []
+    cut_off = False
     try:
-        stream = (answer_from_files(client, contents) if attachments
-                  else polish_model_stream(browse_answer(client, contents, question, result)))
-        for piece in stream:
+        for piece in start_stream():
             pieces.append(piece)
             yield piece
     except Exception as error:
@@ -4224,8 +4219,36 @@ def ask_emma(question, history, result, attachments=()):
                 text = "".join(polish_model_stream((text,)))
             pieces.append(text)
             yield text
+        else:
+            cut_off = True
 
-    answer = "".join(pieces).strip()
+    if not cut_off and reply_guard.looks_truncated("".join(pieces)):
+        cut_off = True
+
+    if cut_off:
+        retry = []
+        try:
+            for piece in start_stream():
+                retry.append(piece)
+        except Exception as error:
+            log_error("answer_retry_failed", error)
+        text = "".join(retry).strip()
+        if text and not reply_guard.looks_truncated(text):
+            pieces = [text]
+            yield reply_guard.STREAM_RESET
+            yield text
+        else:
+            if text:
+                pieces = [text]
+                yield reply_guard.STREAM_RESET
+                yield text
+            tail = "\n\n" + reply_guard.MSG_STREAM_BROKEN
+            pieces.append(tail)
+            yield tail
+
+    answer, guard_fired = reply_guard.guard_answer(pieces, history, question)
+    if guard_fired:
+        log_error("reply_guard", ValueError(",".join(guard_fired)))
     if not answer or NEEDS_LIVE_INFO in answer:
         # الموديل مرجّعش كلام خالص: محاولة أخيرة من معرفته قبل الرسالة الهادية
         log_error("no_answer", ValueError("empty answer" if not answer
@@ -5037,7 +5060,7 @@ def render_chat():
                 )
             if msg.get("without_search"):
                 st.caption(NOTE_NO_SEARCH)
-            if msg.get("sources") and wants_sources(msg.get("question") or question_before(index)):
+            if msg.get("sources") and reply_guard.wants_sources(msg.get("question") or question_before(index)):
                 with st.expander("🌐 المصادر من تصفّح إيما"):
                     for title, uri in msg["sources"]:
                         st.markdown(f"- [{title}]({uri})")
@@ -5302,11 +5325,15 @@ def render_chat():
                     for piece in stream_first(
                             ask_emma(user_input, history, result, attachments),
                             lambda: clear_typing(bubble)):
+                        if piece is reply_guard.STREAM_RESET:
+                            streamed = ""
+                            continue
                         streamed += piece
-                        answer_box.markdown(isolate_formulas(format_math(expand_equations(streamed))))
+                        answer_box.markdown(isolate_formulas(format_math(expand_equations(
+                            reply_guard.fix_script_mixing(streamed)))))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
-                    if result["sources"] and wants_sources(user_input):
+                    if result["sources"] and reply_guard.wants_sources(user_input):
                         with st.expander("🌐 المصادر من تصفّح إيما"):
                             for title, uri in result["sources"]:
                                 st.markdown(f"- [{title}]({uri})")
