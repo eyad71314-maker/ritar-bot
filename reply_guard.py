@@ -342,9 +342,35 @@ def fix_math_text(text):
     return fixed
 
 
+# ألقاب النداء اللي ممنوعة في شخصية إيما. الموديل بيرجّعها لما المستخدم يطلب
+# لهجة معيّنة، فبنشيلها هنا عشان القاعدة تتحقق مهما كانت اللهجة.
+_BANNED_ADDRESS = ("يا غالي", "يا صاحبي", "يا باشا", "يا زميلي", "يا فندم", "يا عم")
+
+
+def fix_address(text):
+    """بتشيل ألقاب النداء الممنوعة من أول الرد أو من وسطه."""
+    if not text:
+        return text
+    fixed = text
+    removed = False
+    for phrase in _BANNED_ADDRESS:
+        pattern = "(?<![%s])%s(?![%s])" % (_AR_LETTER, re.escape(phrase), _AR_LETTER)
+        fixed, count = re.subn(pattern, "", fixed)
+        if count:
+            removed = True
+    if not removed:
+        return text
+    fixed = re.sub(r"[ \t]{2,}", " ", fixed)
+    fixed = re.sub(r"[ \t]+([،,.!؟])", r"\1", fixed)
+    fixed = re.sub(r"([،,])(\s*[،,])+", r"\1", fixed)
+    fixed = re.sub(r"^[\s،,]+", "", fixed)
+    return fixed
+
+
 _CHECKS = (
     ("script_mixing", lambda text, first, about: fix_script_mixing(text)),
     ("math_text", lambda text, first, about: fix_math_text(text)),
+    ("address", lambda text, first, about: fix_address(text)),
     ("spelling", lambda text, first, about: fix_spelling(text)),
     ("emphasis", lambda text, first, about: fix_emphasis(text)),
     ("tables", lambda text, first, about: flatten_tables(text)),

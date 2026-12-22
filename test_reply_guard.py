@@ -273,3 +273,21 @@ def test_a_broken_check_never_breaks_the_reply():
         guard.fix_lists = original
     assert fixed == "كلام عادي تمامًا."
     assert "lists" not in fired
+
+def test_banned_address_term_is_removed():
+    fixed = guard.fix_address("يا هلا بيك يا غالي، من عيوني الاتنين")
+    assert "يا غالي" not in fixed
+    assert fixed.startswith("يا هلا بيك")
+
+
+def test_another_banned_term_is_removed():
+    assert "يا صاحبي" not in guard.fix_address("خلاص يا صاحبي كده تمام")
+
+
+def test_a_name_that_looks_like_a_banned_term_is_kept():
+    assert guard.fix_address("يا عمر، ذاكر كويس") == "يا عمر، ذاكر كويس"
+
+
+def test_apply_guard_reports_address():
+    fixed, fired = guard.apply_guard("تمام يا باشا، ذاكر.", first_reply=True)
+    assert "address" in fired
