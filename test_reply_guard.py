@@ -549,3 +549,33 @@ def test_unbraced_exponent_keeps_a_sign_and_one_symbol():
 def test_chemistry_subscripts_with_two_digits_are_untouched():
     # الأُسفل سايب زي ما هو: الصيغ الكيميائية بتتكتب من غير قوسين.
     assert guard.fix_math_text("C_6H_12O_6") == "C₆H₁₂O₆"
+
+
+def test_a_link_survives_the_spacing_rules():
+    text = "المصدر: https://www.britannica.com/science/photosynthesis"
+    assert guard.apply_guard(text)[0] == text
+
+
+def test_a_link_inside_a_sentence_is_not_spaced_out():
+    text = "شوف https://example.com/a_b?x=1 هنا"
+    assert guard.display_text(text) == text
+
+
+def test_inline_code_is_left_alone():
+    text = "الكود: `x = user_name` وبعدين print(x)"
+    assert guard.apply_guard(text)[0] == text
+
+
+def test_an_identifier_with_an_underscore_is_not_subscripted():
+    text = "المتغير اسمه user_name في بايثون."
+    assert guard.apply_guard(text)[0] == text
+
+
+def test_a_file_name_keeps_its_dot():
+    text = "شوف ملف reply_guard.py وبعده app.py"
+    assert guard.apply_guard(text)[0] == text
+
+
+def test_math_subscripts_still_work():
+    assert guard.fix_math_text("a_1 + a_2") == "a₁ + a₂"
+    assert guard.fix_math_text("H_2O") == "H₂O"
