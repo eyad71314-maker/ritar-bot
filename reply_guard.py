@@ -299,14 +299,28 @@ _DIALECT = (
 # من الفصحى نفسها.
 
 
+# الكلمة اللي بين علامتي تنصيص المستخدم بيسأل عنها بنفسه، فمينفعش نغيّرها.
+# («إيه معنى كلمة أيضاً؟» كان الرد بيقول: كلمة «كمان» معناها…)
+_DIALECT_QUOTED = re.compile(
+    r"«[^»\n]{0,120}»|\"[^\"\n]{0,120}\"|“[^”\n]{0,120}”|'[^'\n]{0,120}'")
+
+
 def fix_dialect(text):
     """بتحوّل كلمات ربط فصحى قليلة للمصري، من غير ما تلمس أي كلمة تانية."""
     if not text:
         return text
-    fixed = text
+    held = []
+
+    def hold(match):
+        held.append(match.group(0))
+        return "\u0001%d\u0001" % (len(held) - 1)
+
+    fixed = _DIALECT_QUOTED.sub(hold, text)
     for wrong, right in _DIALECT:
         pattern = "(?<![%s])%s(?![%s])" % (_AR_LETTER, re.escape(wrong), _AR_LETTER)
         fixed = re.sub(pattern, right, fixed)
+    for index, span in enumerate(held):
+        fixed = fixed.replace("\u0001%d\u0001" % index, span)
     return fixed
 
 

@@ -488,3 +488,14 @@ def test_dialect_leaves_a_word_that_only_contains_the_phrase_alone():
 def test_dialect_leaves_normal_egyptian_untouched():
     text = "بص يا صاحبي، دي حاجة سهلة ومش محتاجة تعقيد"
     assert guard.fix_dialect(text) == text
+
+
+def test_dialect_does_not_rewrite_a_word_the_user_quoted():
+    # الطالب سأل عن كلمة «أيضاً» بنفسه، فمينفعش الرد يقول كلمة «كمان» معناها
+    text = 'كلمة "أيضاً" معناها في اللغة "كذلك"'
+    assert guard.fix_dialect(text) == text
+
+
+def test_dialect_still_fixes_outside_the_quotes():
+    fixed = guard.fix_dialect('كلمة «أيضاً» بتعني زيادة، وفهمت الدرس أيضاً.')
+    assert fixed == 'كلمة «أيضاً» بتعني زيادة، وفهمت الدرس كمان.'
