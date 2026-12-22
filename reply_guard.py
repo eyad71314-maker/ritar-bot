@@ -515,8 +515,11 @@ def bank_short_fits(asked, key):
 # مساحته على الآخر)، وبنفس السلوك بالظبط في الأول.
 # التطبيق عربي RTL، فمعادلة لاتيني وسط كلام عربي بتتقلب، والحل إن كل جزء
 # لاتيني/رياضي يتلف في عزل LTR (U+2066 ... U+2069).
-ISO_LTR_START = "\u2066"
-ISO_LTR_END = "\u2069"
+# العزل الكامل (U+2066/2069) كان بيعمل سطر لوحده للجزء المعزول، فالنقطة أو
+# الرمز بيفضل في سطر والكلام في سطر تاني. علامة LRM بتثبّت اتجاه الجزء من
+# غير ما تعمله بلوك مستقل.
+ISO_LTR_START = "\u200e"
+ISO_LTR_END = "\u200e"
 ISO_MATH_OPERATORS = set("+=<>^±×÷√∫→←⇌⟶↑↓≤≥≈")
 ISO_SUPER_SUB = re.compile(r"[\u2080-\u2089\u2070-\u2079\u207a\u207b\u00b2\u00b3\u00b9]")
 ISO_LATIN = re.compile(r"[A-Za-z]")
@@ -525,7 +528,7 @@ ISO_ARABIC_LETTERS = "\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF"
 ISO_NON_ARABIC = re.compile(r"([^" + ISO_ARABIC_LETTERS + r"]+)")
 ISO_LINE_MARKER = re.compile(r"^(\s*(?:[-*+•]|\d+[.)]|#{1,6}|>)\s+)")
 ISO_NO_WRAP = ("`", "](", "http://", "https://", "www.", "<", "&", ISO_LTR_START)
-ISO_EDGE_PUNCT = ":،,;."
+ISO_EDGE_PUNCT = ":،,;.()"
 
 
 def isolate_formulas(text):
