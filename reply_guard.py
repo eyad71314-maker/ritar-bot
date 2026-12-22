@@ -61,7 +61,9 @@ def tidy_spacing(text):
         return text
     fixed = re.sub(r"[ \t]{2,}", " ", text)
     fixed = re.sub(r"[ \t]+([،.:!?؟؛…])", r"\1", fixed)
-    fixed = re.sub(r"([،.:!?؟؛…])(?=[^\s\d])", r"\1 ", fixed)
+    # مبنحطّش مسافة بعد الترقيم لو اللي بعده علامة تنسيق، وإلا التغليظ بيتكسر
+    # وعلامات النجمة بتظهر للمستخدم زي ما هي.
+    fixed = re.sub(r"([،.:!?؟؛…])(?=[^\s\d*•_`])", r"\1 ", fixed)
     for opener, closer in (("(", ")"), ("[", "]"), ("«", "»"), ('"', '"')):
         if fixed.count(opener) > fixed.count(closer):
             fixed = fixed.rstrip() + closer
@@ -139,7 +141,24 @@ def looks_truncated(text):
 _LIST_SHIELD = "\u200c"
 _BULLET_LINE = re.compile(r"^[ \t]*[-*+•][ \t]+(?=\S)", re.M)
 _NUMBER_LINE = re.compile(r"^([ \t]*)(\d{1,2})([.)])[ \t]+(?=\S)", re.M)
-_INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+[*•][ \t]+(?=[%s])" % ARABIC)
+_INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+[*•][ \t]+")
+_EMPH_OPEN = re.compile(r"\*\*[ \t]+([^*\n]{1,80}?)\*\*")
+_EMPH_CLOSE = re.compile(r"\*\*([^*\n]{1,80}?)[ \t]+\*\*")
+
+
+def fix_emphasis(text):
+    """بتصلّح مسافة جوه علامات التغليظ، عشان الكلمة تتغلّظ فعلًا بدل ما تطلع نجوم."""
+    if not text:
+        return text
+    fixed = _EMPH_OPEN.sub(r"**\1**", text)
+    return _EMPH_CLOSE.sub(_close_bold, fixed)
+
+
+def _close_bold(match):
+    """بتحطّ المسافة بعد التغليظ بس لو مفيش مسافة أصلًا بعده."""
+    rest = match.string[match.end():match.end() + 1]
+    tail = "" if rest in ("", " ", "\n", "\t") else " "
+    return "**" + match.group(1) + "**" + tail
 
 
 def fix_lists(text):
@@ -160,6 +179,10 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     fixed = fix_script_mixing(original)
     if fixed != original:
         fired.append("script_mixing")
+    before = fixed
+    fixed = fix_emphasis(fixed)
+    if fixed != before:
+        fired.append("emphasis")
     before = fixed
     fixed = fix_lists(fixed)
     if fixed != before:

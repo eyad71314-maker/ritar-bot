@@ -100,6 +100,12 @@ def test_inline_bullets_go_on_their_own_line():
     assert "\n\n\u200c• الرابطة الأيونية" in fixed
 
 
+def test_inline_bullet_with_bold_label():
+    text = "ده الجدول. * **الأحد:** المادة الأولى."
+    fixed = guard.fix_lists(text)
+    assert "\n\n\u200c• **الأحد:**" in fixed
+
+
 def test_multiplication_is_not_turned_into_a_bullet():
     text = "احسب 3 * 4 = 12."
     assert guard.fix_lists(text) == text
@@ -114,6 +120,19 @@ def test_apply_guard_reports_lists():
     fixed, fired = guard.apply_guard("خطوات:\n1. اقرأ\n2. راجع", first_reply=True)
     assert "lists" in fired
 
+
+def test_space_before_closing_bold_marker_is_moved_out():
+    assert guard.fix_emphasis("**السبت: ** المادة الأولى") == "**السبت:** المادة الأولى"
+
+
+def test_space_after_opening_bold_marker_is_moved_out():
+    assert guard.fix_emphasis("** السبت:** المادة") == "**السبت:** المادة"
+
+
+def test_clean_bold_is_left_alone():
+    assert guard.fix_emphasis("**السبت:** المادة") == "**السبت:** المادة"
+
+
 def test_line_breaks_survive_repeated_sentence_check():
     text = "أول سطر.\n1. نقطة أولى\n2. نقطة تانية"
     assert guard.drop_repeated_sentences(text).count("\n") == 2
@@ -124,3 +143,10 @@ def test_duplicate_sentence_still_dropped_with_breaks():
     fixed = guard.drop_repeated_sentences(text)
     assert fixed.count("جملة طويلة تتكرر هنا") == 1
     assert "بعدها كلام جديد" in fixed
+
+def test_spacing_does_not_break_bold_marker():
+    assert guard.tidy_spacing("**السبت:** المادة") == "**السبت:** المادة"
+
+
+def test_spacing_does_not_break_bullet_marker():
+    assert guard.tidy_spacing("خطوات:\n• نقطة") == "خطوات:\n• نقطة"
