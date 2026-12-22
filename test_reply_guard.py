@@ -336,3 +336,8 @@ def test_latex_spacing_command_does_not_reach_the_student():
 def test_quad_spacing_is_removed_too():
     fixed, _ = guard.apply_guard("س = ٥\\quad و ص = ٣", first_reply=False)
     assert "\\" not in fixed
+
+def test_flattering_nickname_is_removed():
+    fixed = guard.fix_address("إنت قدها وبكرة تكسر الدنيا، بالتوفيق يا بطل!")
+    assert "يا بطل" not in fixed
+    assert "بالتوفيق" in fixed
