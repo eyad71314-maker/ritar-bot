@@ -436,3 +436,16 @@ def bank_key_fits(asked, key):
     if not key <= asked:
         return False
     return len(asked - key) <= BANK_KEY_EXTRA_WORDS
+
+def bank_short_fits(asked, key):
+    """سؤال قصير جوه عبارة أطول: مقبول لو العبارة مش زايدة عليه كلام كتير.
+
+    «إيه الفرق؟» كانت بتتطابق مع أطول عبارة فيها نفس الكلمتين، فالطالب بيسأل
+    سؤال ناقص وبياخد إجابة كاملة عن حاجة تانية خالص.
+    """
+    asked, key = set(asked), set(key)
+    if not key or len(asked) < 2:
+        return False
+    if not asked <= key:
+        return False
+    return len(key - asked) <= BANK_KEY_EXTRA_WORDS

@@ -308,3 +308,20 @@ def test_bank_phrase_allows_two_extra_words():
 
 def test_bank_phrase_that_is_not_inside_the_question_does_not_fit():
     assert not guard.bank_key_fits({"ازاي", "اذاكر"}, {"ازاي", "اعرب", "كلمه"})
+
+def test_vague_short_question_does_not_pull_a_long_bank_answer():
+    asked = {"ايه", "فرق"}
+    key = {"ايه", "فرق", "بين", "حراره", "درجه", "حراره"}
+    assert not guard.bank_short_fits(asked, key)
+
+
+def test_short_question_close_to_a_bank_phrase_still_matches():
+    assert guard.bank_short_fits({"ازاي", "اذاكر"}, {"ازاي", "اذاكر", "صح"})
+
+
+def test_one_word_question_never_pulls_a_bank_answer():
+    assert not guard.bank_short_fits({"سؤال"}, {"سؤال", "صعب"})
+
+
+def test_a_question_that_is_not_inside_the_phrase_does_not_fit_short():
+    assert not guard.bank_short_fits({"ازاي", "اذاكر"}, {"ازاي", "اعرب", "كلمه"})
