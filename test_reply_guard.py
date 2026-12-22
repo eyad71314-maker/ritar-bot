@@ -259,3 +259,17 @@ def test_reply_ending_with_emoji_is_not_truncated():
 
 def test_reply_ending_mid_word_is_still_truncated():
     assert guard.looks_truncated("أشعة الشمس بتنزل على كوكب الأرض ومعاها ألوان الط") is True
+
+def test_a_broken_check_never_breaks_the_reply():
+    original = guard.fix_lists
+
+    def explode(text):
+        raise RuntimeError("boom")
+
+    guard.fix_lists = explode
+    try:
+        fixed, fired = guard.apply_guard("كلام عادي تمامًا.", first_reply=True)
+    finally:
+        guard.fix_lists = original
+    assert fixed == "كلام عادي تمامًا."
+    assert "lists" not in fired

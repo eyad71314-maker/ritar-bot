@@ -342,45 +342,35 @@ def fix_math_text(text):
     return fixed
 
 
+_CHECKS = (
+    ("script_mixing", lambda text, first, about: fix_script_mixing(text)),
+    ("math_text", lambda text, first, about: fix_math_text(text)),
+    ("spelling", lambda text, first, about: fix_spelling(text)),
+    ("emphasis", lambda text, first, about: fix_emphasis(text)),
+    ("tables", lambda text, first, about: flatten_tables(text)),
+    ("lists", lambda text, first, about: fix_lists(text)),
+    ("self_intro", lambda text, first, about: strip_self_intro(text, first, about)),
+    ("spacing", lambda text, first, about: tidy_spacing(text)),
+    ("repeated", lambda text, first, about: drop_repeated_sentences(text)),
+)
+
+
 def apply_guard(text, first_reply=False, asked_about_self=False):
-    """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت)."""
+    """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت).
+
+    كل فحص متلفلف لوحده: لو واحد فيهم وقع لأي سبب، الرد بيعدّي زي ما هو
+    بدل ما الصفحة تطلع للطالب traceback وتضيّع الإجابة كلها.
+    """
     fired = []
-    original = text or ""
-    fixed = fix_script_mixing(original)
-    if fixed != original:
-        fired.append("script_mixing")
-    before = fixed
-    fixed = fix_math_text(fixed)
-    if fixed != before:
-        fired.append("math_text")
-    before = fixed
-    fixed = fix_spelling(fixed)
-    if fixed != before:
-        fired.append("spelling")
-    before = fixed
-    fixed = fix_emphasis(fixed)
-    if fixed != before:
-        fired.append("emphasis")
-    before = fixed
-    fixed = flatten_tables(fixed)
-    if fixed != before:
-        fired.append("tables")
-    before = fixed
-    fixed = fix_lists(fixed)
-    if fixed != before:
-        fired.append("lists")
-    before = fixed
-    fixed = strip_self_intro(fixed, first_reply, asked_about_self)
-    if fixed != before:
-        fired.append("self_intro")
-    before = fixed
-    fixed = tidy_spacing(fixed)
-    if fixed != before:
-        fired.append("spacing")
-    before = fixed
-    fixed = drop_repeated_sentences(fixed)
-    if fixed != before:
-        fired.append("repeated")
+    fixed = text or ""
+    for name, check in _CHECKS:
+        try:
+            result = check(fixed, first_reply, asked_about_self)
+        except Exception:
+            continue
+        if result != fixed:
+            fired.append(name)
+            fixed = result
     return fixed, fired
 
 
