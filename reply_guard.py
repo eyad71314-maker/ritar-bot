@@ -6,6 +6,7 @@
 """
 
 import re
+import unicodedata
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
 FOREIGN = "\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF\u00C0-\u024F"
@@ -389,10 +390,46 @@ _CHECKS = (
     ("tables", lambda text, first, about: flatten_tables(text)),
     ("lists", lambda text, first, about: fix_lists(text)),
     ("self_intro", lambda text, first, about: strip_self_intro(text, first, about)),
+    ("math_letters", lambda text, first, about: fix_math_letters(text)),
+    ("number_space", lambda text, first, about: fix_number_spacing(text)),
     ("spacing", lambda text, first, about: tidy_spacing(text)),
     ("repeated", lambda text, first, about: drop_repeated_sentences(text)),
 )
 
+
+
+# الحروف والأرقام الرياضية الزخرفية (𝑛 𝑚 𝑀 𝑑 𝑉) الخط بتاع التطبيق بيرسمها
+# حروف مقطّعة أو مربعات، فبنرجّعها حروف عادية قبل العرض.
+_MATH_ALNUM = re.compile("[\U0001D400-\U0001D7FF]")
+
+
+def fix_math_letters(text):
+    """بترجّع الحروف الرياضية الزخرفية لحروف عادية."""
+    if not text or not _MATH_ALNUM.search(text):
+        return text
+    return _MATH_ALNUM.sub(lambda m: unicodedata.normalize("NFKC", m.group(0)), text)
+
+
+# رقم ملزوق في كلمة عربية أو العكس («الـ80جرام»، «بيساووا2مول») بيتقري غلط،
+# والمسافة بينهم بتخلي السطر يتقري صح في الاتجاهين.
+_DIGIT_BESIDE_ARABIC = re.compile(
+    r"(?<=[\u0621-\u064A\u0640])(?=[0-9\u0660-\u0669])|(?<=[0-9\u0660-\u0669])(?=[\u0621-\u064A])")
+
+
+def fix_number_spacing(text):
+    """بتحط مسافة بين الرقم والكلمة العربية الملزوقين."""
+    if not text:
+        return text
+    return _DIGIT_BESIDE_ARABIC.sub(" ", text)
+
+
+def display_text(text):
+    """تنضيف النص اللي بيتعرض على الشاشة (أثناء الرد وبعده)."""
+    fixed = fix_script_mixing(text)
+    fixed = fix_math_letters(fixed)
+    fixed = fix_math_text(fixed)
+    fixed = fix_number_spacing(fixed)
+    return tidy_spacing(fixed)
 
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت).

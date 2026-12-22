@@ -356,3 +356,26 @@ def test_dollar_block_with_arabic_does_not_leak_raw_latex():
     assert "$" not in fixed
     assert "\\frac" not in fixed
     assert "(m)/(V)" in fixed
+
+def test_decorative_math_letters_become_normal_letters():
+    assert guard.fix_math_letters("𝑛 = 𝑚/𝑀") == "n = m/M"
+    assert guard.fix_math_letters("𝑑 = 𝑚/𝑉") == "d = m/V"
+
+
+def test_a_number_glued_to_an_arabic_word_gets_a_space():
+    fixed = guard.fix_number_spacing("يعني الـ80جرام دول بيساووا2مول")
+    assert "الـ 80 جرام" in fixed
+    assert "بيساووا 2 مول" in fixed
+
+
+def test_correct_number_spacing_is_left_alone():
+    text = "عيار 21 النهارده وآية 5"
+    assert guard.fix_number_spacing(text) == text
+
+
+def test_display_text_cleans_the_streamed_text():
+    fixed = guard.display_text("قانون: $$n = \\frac{80}{40}$$ يعني الـ80جرام")
+    assert "$" not in fixed
+    assert "\\frac" not in fixed
+    assert "n = (80)/(40)" in fixed
+    assert "الـ 80 جرام" in fixed
