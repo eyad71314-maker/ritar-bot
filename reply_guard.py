@@ -557,14 +557,24 @@ _FUNC_TAIL = re.compile(r"(?:log|ln|sin|cos|tan|lim|max|min)\s*$")
 
 
 def join_split_formulas(text):
-    """بتلزق سطر معادلة مقطوع بالسطر اللي بعده."""
+    """بتلزق سطر معادلة مقطوع بالسطر اللي بعده، ولو بينهم سطر فاضي كمان."""
     if not text or "\n" not in text:
         return text
     lines = text.split("\n")
     out = []
     for line in lines:
-        if out and line.strip():
-            prev = out[-1]
+        if not line.strip():
+            out.append(line)
+            continue
+        # آخر سطر فيه كلام، مش آخر عنصر في اللستة: المعادلة بتتقطع بسطر فاضي
+        # بينها وبين التكملة، فبنشيل الفاضي وقت اللزق.
+        idx = None
+        for k in range(len(out) - 1, -1, -1):
+            if out[k].strip():
+                idx = k
+                break
+        if idx is not None:
+            prev = out[idx]
             head = prev.strip()
             open_tail = bool(_OPEN_TAIL.search(head))
             keeps_going = bool(_CONT_HEAD.match(line) and _FUNC_TAIL.search(head))
@@ -574,7 +584,8 @@ def join_split_formulas(text):
                          or keeps_going)):
                 last = prev.rstrip()[-1:]
                 glued = last in "√([{^/*" or (last.isalpha() and line.lstrip().startswith("_"))
-                out[-1] = prev.rstrip() + ("" if glued else " ") + line.strip()
+                del out[idx + 1:]
+                out[idx] = prev.rstrip() + ("" if glued else " ") + line.strip()
                 continue
         out.append(line)
     return "\n".join(out)
