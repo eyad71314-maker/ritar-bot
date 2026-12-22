@@ -645,3 +645,10 @@ def test_a_numbered_list_is_not_joined():
 def test_arabic_prose_with_an_operator_tail_is_not_joined():
     text = "المسافة = 120 ×\n5 = 600 متر"
     assert guard.join_split_formulas(text) == text
+
+
+def test_a_formula_split_across_blank_lines_is_joined():
+    text = "قانون اللوغاريتم:\n\nlog_b(x ·\n\ny) = log\n\n_b(x) + log_b(y)\n\nحيث b هو الأساس."
+    fixed = guard.join_split_formulas(text)
+    assert "log_b(x · y) = log_b(x) + log_b(y)" in fixed
+    assert "\n\nحيث" in fixed
