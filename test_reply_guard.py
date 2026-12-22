@@ -390,3 +390,9 @@ def test_a_latex_command_split_across_two_lines_is_rejoined():
 
 def test_a_latex_command_split_by_a_space_is_rejoined():
     assert guard.fix_math_text("x = \\ frac{a}{b}") == "x = (a)/(b)"
+
+def test_a_fraction_with_a_root_inside_is_converted():
+    text = "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}"
+    fixed = guard.fix_math_text(text)
+    assert "frac" not in fixed
+    assert "(-b ± √(b² - 4ac))/(2a)" in fixed

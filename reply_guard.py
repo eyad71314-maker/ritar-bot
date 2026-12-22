@@ -345,9 +345,13 @@ def fix_math_text(text):
     # وأحمر. بنحوّلها لنص مقروء زي باقي المعادلات.
     fixed = _PAIRED_MATH.sub(lambda m: " " + m.group(0)[2:-2].strip() + " ", text)
     fixed = _SPLIT_COMMAND.sub("\\\\", fixed)
-    fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
-    fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
     fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
+    # الترتيب مهم: جوه الكسر ممكن يكون جذر أو text. لو الكسر اتحوّل الأول،
+    # الأقواس اللي جوه الجذر بتخلي النمط ما يطابقش ويفضل «frac» ظاهر للطالب.
+    # فبنفك اللي جوه الأول، وبنكرر مرتين عشان التراكب الأعمق.
+    for _ in range(2):
+        fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
+        fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
     fixed = _LATEX_SPACES.sub(" ", fixed)
     fixed = _SUPER_RUN.sub(
         lambda m: "".join(_SUPERS.get(ch, ch) for ch in m.group(1)), fixed)
