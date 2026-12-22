@@ -288,6 +288,41 @@ def fix_spelling(text):
     return _fix_context_spelling(fixed)
 
 
+# الكلام اللي بيكسّر عرض المعادلات: علامة دولار زيادة بتخلّي الصفحة تحاول
+# تعرض باقي الرد كله كمعادلة وتفشل، فتطلع حمرا وبلاتكس خام. بنشيل الدولارات
+# الزيادة وبنسيب المعادلة السليمة بين $$...$$ زي ما هي.
+_PAIRED_MATH = re.compile(r"\$\$[^$\n]{1,300}\$\$")
+_LATEX_SYMBOLS = (
+    ("\\times", "×"), ("\\div", "÷"), ("\\cdot", "·"), ("\\approx", "≈"),
+    ("\\leq", "≤"), ("\\le", "≤"), ("\\geq", "≥"), ("\\ge", "≥"),
+    ("\\neq", "≠"), ("\\pm", "±"), ("\\pi", "π"), ("\\left", ""),
+    ("\\right", ""),
+)
+_SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
+_FRAC = re.compile(r"\\frac\{([^{}]{1,40})\}\{([^{}]{1,40})\}")
+
+
+def fix_math_text(text):
+    """بتشيل علامات الدولار الزيادة وبتترجم أوامر لاتكس الشائعة لرموز مفهومة."""
+    if not text or ("$" not in text and "\\" not in text):
+        return text
+    keep = []
+
+    def hold(match):
+        keep.append(match.group(0))
+        return "\u0000%d\u0000" % (len(keep) - 1)
+
+    fixed = _PAIRED_MATH.sub(hold, text)
+    fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
+    fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
+    for word, symbol in _LATEX_SYMBOLS:
+        fixed = fixed.replace(word, symbol)
+    fixed = fixed.replace("$", "")
+    for index, span in enumerate(keep):
+        fixed = fixed.replace("\u0000%d\u0000" % index, span)
+    return fixed
+
+
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت)."""
     fired = []
@@ -295,6 +330,10 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     fixed = fix_script_mixing(original)
     if fixed != original:
         fired.append("script_mixing")
+    before = fixed
+    fixed = fix_math_text(fixed)
+    if fixed != before:
+        fired.append("math_text")
     before = fixed
     fixed = fix_spelling(fixed)
     if fixed != before:

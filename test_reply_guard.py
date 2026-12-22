@@ -215,3 +215,23 @@ def test_another_letter_swap_typo_is_fixed():
 
 def test_insha_allah_is_written_correctly():
     assert guard.fix_spelling("إنشاء الله تنجح.") == "إن شاء الله تنجح."
+
+def test_inline_dollar_math_is_stripped_to_plain_text():
+    assert guard.fix_math_text("حيث $F$ هي القوة") == "حيث F هي القوة"
+
+
+def test_stray_double_dollar_is_removed():
+    assert guard.fix_math_text("العلاقة: $F = m$ \\times a$$") == "العلاقة: F = m × a"
+
+
+def test_balanced_display_math_is_left_alone():
+    text = "$$F = m \\times a$$"
+    assert guard.fix_math_text(text) == text
+
+
+def test_latex_commands_become_readable_symbols():
+    assert guard.fix_math_text("\\sqrt{25} و\\frac{a}{b}") == "√(25) و(a)/(b)"
+
+
+def test_plain_text_without_math_is_unchanged():
+    assert guard.fix_math_text("كلام عادي من غير رياضة.") == "كلام عادي من غير رياضة."
