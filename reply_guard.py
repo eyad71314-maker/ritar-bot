@@ -697,6 +697,9 @@ def display_text(text):
     fixed = fix_dialect(fixed)
     fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
+    # الجدول اللي ماركداون مش هيعرضه لازم يتفكّ على الشاشة زي ما الحارس بيعمل،
+    # وإلا الطالب بيشوف خطوط | بدل الجدول.
+    fixed = flatten_tables(fixed)
     return _restore(tidy_spacing(fixed), spans)
 
 def apply_guard(text, first_reply=False, asked_about_self=False):

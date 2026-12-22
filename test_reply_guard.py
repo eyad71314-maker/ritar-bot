@@ -706,3 +706,23 @@ def test_number_marker_survives_a_split_formula():
 def test_number_inside_the_line_is_not_a_marker():
     out = guard.expand_equations("الخطوة 1. القوة = 5 N")
     assert "\u200c" not in out.split("الخطوة")[0]
+
+
+def test_display_flattens_a_broken_table():
+    text = ("وده بيبان في الجدول ده:\n\n"
+            "| وجه المقارنة | الحرارة | درجة الحرارة |\n"
+            "|: --- |: --- |: --- |\n"
+            "| التعريف | صورة من صور الطاقة. | مقياس لمتوسط الحركة. |")
+    out = guard.display_text(text)
+    assert "|" not in out
+    assert "الحرارة — درجة الحرارة" in out
+
+
+def test_display_keeps_a_valid_table():
+    text = "الجدول:\n\n| وجه المقارنة | الحرارة |\n| --- | --- |\n| التعريف | طاقة. |"
+    assert guard.display_text(text).count("|") == 9
+
+
+def test_display_leaves_a_lone_pipe_alone():
+    text = "س = 5 | ص = 7"
+    assert guard.display_text(text) == text
