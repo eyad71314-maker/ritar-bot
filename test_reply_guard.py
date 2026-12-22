@@ -396,3 +396,12 @@ def test_a_fraction_with_a_root_inside_is_converted():
     fixed = guard.fix_math_text(text)
     assert "frac" not in fixed
     assert "(-b ± √(b² - 4ac))/(2a)" in fixed
+
+def test_isolate_wraps_a_latin_run_that_has_numbers():
+    fixed = guard.isolate_formulas("قيمتها 120 m في 8 ثواني")
+    assert "\u2066" in fixed and "\u2069" in fixed
+
+
+def test_isolate_leaves_pure_arabic_alone():
+    text = "اتنين زائد اتنين يساوي أربعة"
+    assert guard.isolate_formulas(text) == text

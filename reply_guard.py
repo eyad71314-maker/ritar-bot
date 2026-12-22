@@ -509,3 +509,62 @@ def bank_short_fits(asked, key):
     if not asked <= key:
         return False
     return len(key - asked) <= BANK_KEY_EXTRA_WORDS
+
+# ===== عزل المعادلات =====
+# الكود ده كان في app.py. اتنقل هنا عشان نصلّحه من غير ما نلمس app.py (اللي
+# مساحته على الآخر)، وبنفس السلوك بالظبط في الأول.
+# التطبيق عربي RTL، فمعادلة لاتيني وسط كلام عربي بتتقلب، والحل إن كل جزء
+# لاتيني/رياضي يتلف في عزل LTR (U+2066 ... U+2069).
+ISO_LTR_START = "\u2066"
+ISO_LTR_END = "\u2069"
+ISO_MATH_OPERATORS = set("+=<>^±×÷√∫→←⇌⟶↑↓≤≥≈")
+ISO_SUPER_SUB = re.compile(r"[\u2080-\u2089\u2070-\u2079\u207a\u207b\u00b2\u00b3\u00b9]")
+ISO_LATIN = re.compile(r"[A-Za-z]")
+ISO_DIGIT = re.compile(r"[0-9\u0660-\u0669]")
+ISO_ARABIC_LETTERS = "\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF"
+ISO_NON_ARABIC = re.compile(r"([^" + ISO_ARABIC_LETTERS + r"]+)")
+ISO_LINE_MARKER = re.compile(r"^(\s*(?:[-*+•]|\d+[.)]|#{1,6}|>)\s+)")
+ISO_NO_WRAP = ("`", "](", "http://", "https://", "www.", "<", "&", ISO_LTR_START)
+ISO_EDGE_PUNCT = ":،,;."
+
+
+def isolate_formulas(text):
+    """بيلف كل جزء لاتيني أو رياضي وسط النص العربي في عزل LTR عشان ميتقلبش."""
+    if not text:
+        return text
+    return "\n".join(_iso_line(line) for line in text.split("\n"))
+
+
+def _iso_line(line):
+    """بيحافظ على علامة النقطة أو الترقيم في أول السطر، وبيلف اللي بعدها."""
+    marker = ""
+    match = ISO_LINE_MARKER.match(line)
+    if match:
+        marker = match.group(1)
+        line = line[match.end():]
+    return marker + "".join(_iso_part(part) for part in ISO_NON_ARABIC.split(line))
+
+
+def _iso_part(part):
+    """جزء من غير حروف عربية: لو فيه رياضة أو لاتيني مع أرقام بيتلف، غير كده زي ما هو."""
+    if not part or any(mark in part for mark in ISO_NO_WRAP):
+        return part
+    core = part.strip()
+    if not core:
+        return part
+    while core and core[0] in ISO_EDGE_PUNCT:
+        core = core[1:].strip()
+    while core and core[-1] in ISO_EDGE_PUNCT:
+        core = core[:-1].strip()
+    if not core:
+        return part
+    has_operator = any(char in ISO_MATH_OPERATORS for char in core)
+    has_script = bool(ISO_SUPER_SUB.search(core))
+    has_latin = bool(ISO_LATIN.search(core))
+    has_digit = bool(ISO_DIGIT.search(core))
+    if not (has_operator or has_script or (has_latin and has_digit)):
+        return part
+    start = part.index(core)
+    lead = part[:start]
+    tail = part[start + len(core):]
+    return lead + ISO_LTR_START + core + ISO_LTR_END + tail
