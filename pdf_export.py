@@ -1,8 +1,8 @@
-"""تصدير إجابة رفاعي كملف PDF عربي مرتب.
+"""تصدير إجابة إيما كملف PDF عربي مرتب.
 
 العربي في الـPDF بيفشل عادةً لثلاث أسباب: الحروف بتطلع منفصلة، السطر بيتقرا من
 الشمال لليمين، والخط مش مضمّن فبيطلع مربعات. هنا اتعالجوا التلاتة:
-- الخط مضمّن في الملف نفسه (fonts/RifaiArabic-Regular.ttf جوه الريبو).
+- الخط مضمّن في الملف نفسه (fonts/EmmaArabic-Regular.ttf جوه الريبو).
 - التشكيل والاتجاه بيتعملوا بمحرك HarfBuzz اللي جوه fpdf2 (set_text_shaping).
 - الأرقام والمعادلات اللاتيني بتتعزل LTR قبل الرسم عشان متتقلبش وسط العربي.
 مفيش أي اعتماد على خط الجهاز ولا على إنترنت وقت التصدير.
@@ -18,7 +18,7 @@ import unicodedata
 from fpdf import FPDF
 
 FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "fonts", "RifaiArabic-Regular.ttf")
+                         "fonts", "EmmaArabic-Regular.ttf")
 
 # ألوان Aurora نفسها
 NAVY = (24, 20, 43)
@@ -289,22 +289,22 @@ def _draw_gradient_bar(pdf, y, height=2.4, steps=60):
 
 
 def _draw_header(pdf, question):
-    """ترويسة Aurora: شريط متدرّج، اسم رفاعي، والسؤال في كارت فاتح."""
+    """ترويسة Aurora: شريط متدرّج، اسم إيما، والسؤال في كارت فاتح."""
     top = pdf.t_margin
     _draw_gradient_bar(pdf, top, 2.6)
 
-    pdf.set_font("rifai", size=19)
+    pdf.set_font("emma", size=19)
     pdf.set_text_color(*NAVY)
     pdf.set_xy(pdf.l_margin, top + 5)
-    pdf.cell(pdf.w - 2 * pdf.l_margin, 9, "رفاعي", align="R")
+    pdf.cell(pdf.w - 2 * pdf.l_margin, 9, "إيما", align="R")
 
-    pdf.set_font("rifai", size=8.6)
+    pdf.set_font("emma", size=8.6)
     pdf.set_text_color(*MUTED)
     pdf.set_xy(pdf.l_margin, top + 14.5)
     pdf.cell(pdf.w - 2 * pdf.l_margin, 5, "إجابة من محادثة · ritar-bot", align="R")
 
     # كارت السؤال
-    pdf.set_font("rifai", size=10)
+    pdf.set_font("emma", size=10)
     question = clean_text(question).strip() or "بدون سؤال"
     inner = pdf.w - 2 * pdf.l_margin - 12
     lines = _wrap_words(pdf, question, inner)
@@ -315,12 +315,12 @@ def _draw_header(pdf, question):
     pdf.set_line_width(0.3)
     pdf.rect(pdf.l_margin, y, pdf.w - 2 * pdf.l_margin, card_h, style="DF", round_corners=True, corner_radius=3)
 
-    pdf.set_font("rifai", size=7.6)
+    pdf.set_font("emma", size=7.6)
     pdf.set_text_color(*ACCENT_A)
     pdf.set_xy(pdf.l_margin + 6, y + 2.4)
     pdf.cell(pdf.w - 2 * pdf.l_margin - 12, 4, "السؤال", align="R")
 
-    pdf.set_font("rifai", size=10.4)
+    pdf.set_font("emma", size=10.4)
     pdf.set_text_color(*INK)
     for index, line in enumerate(lines):
         pdf.set_xy(pdf.l_margin + 6, y + 7 + index * 6.2)
@@ -334,7 +334,7 @@ class AnswerPDF(FPDF):
         self.question = question
         self.set_margins(17, 15, 17)
         self.set_auto_page_break(True, margin=20)
-        self.add_font("rifai", "", FONT_PATH)
+        self.add_font("emma", "", FONT_PATH)
         self.set_text_shaping(True)
         self.add_page()
         self.body_top = _draw_header(self, question)
@@ -344,9 +344,9 @@ class AnswerPDF(FPDF):
         if self.page_no() == 1:
             return
         self.set_y(-14)
-        self.set_font("rifai", size=8)
+        self.set_font("emma", size=8)
         self.set_text_color(*MUTED)
-        self.cell(0, 6, "رفاعي", align="R")
+        self.cell(0, 6, "إيما", align="R")
         self.set_x(self.l_margin)
         self.cell(0, 6, str(self.page_no()), align="C")
 
@@ -362,7 +362,7 @@ class AnswerPDF(FPDF):
         if not text:
             self._space(3)
             return
-        self.set_font("rifai", size=size)
+        self.set_font("emma", size=size)
         self.set_text_color(*color)
         width = self.w - self.l_margin - self.r_margin
         for line in _wrap_words(self, text, width):
@@ -376,7 +376,7 @@ class AnswerPDF(FPDF):
     def bullet(self, text, marker=BULLET):
         """سطر نقطة أو رقم: العلامة على اليمين والنص وراها بمسافة بادئة."""
         text = clean_text(text).strip()
-        self.set_font("rifai", size=BODY_SIZE)
+        self.set_font("emma", size=BODY_SIZE)
         self.set_text_color(*INK)
         right = self.w - self.r_margin
         indent = 7.0
@@ -400,7 +400,7 @@ class AnswerPDF(FPDF):
         if not text:
             return
         self._space(2.2)
-        self.set_font("rifai", size=13.2)
+        self.set_font("emma", size=13.2)
         self.set_text_color(*NAVY)
         width = self.w - self.l_margin - self.r_margin
         for line in _wrap_words(self, text, width):
@@ -420,7 +420,7 @@ class AnswerPDF(FPDF):
         text = clean_text(text).strip()
         if not text:
             return
-        self.set_font("rifai", size=11.2)
+        self.set_font("emma", size=11.2)
         self.set_text_color(*NAVY)
         right = self.w - self.r_margin
         available = right - self.l_margin - 8
@@ -554,4 +554,4 @@ def pdf_filename(question):
     text = re.sub(r"\s+", " ", text).strip(" .")
     if len(text) > 48:
         text = text[:48].rsplit(" ", 1)[0]
-    return f"رفاعي - {text or 'إجابة'}.pdf"
+    return f"إيما - {text or 'إجابة'}.pdf"

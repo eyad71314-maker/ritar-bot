@@ -35,7 +35,7 @@ except Exception:  # pragma: no cover - لو المكتبة مش موجودة ب
 
 # 1. إعدادات الصفحة
 st.set_page_config(
-    page_title="رفاعي | المساعد الذكي",
+    page_title="EMMA | المساعد الذكي",
     page_icon="✨",
     layout="centered",
     initial_sidebar_state="collapsed"
@@ -59,7 +59,7 @@ st.markdown("""
 html, body {
     direction: rtl;
     text-align: right;
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
     background: #070a11;
 }
 .stApp {
@@ -85,7 +85,7 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stMarkdownContainer"] {
     color: #e6edf3;
     line-height: 1.85;
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
 }
 [data-testid="stMarkdownContainer"] *:not(code):not(pre) { font-family: inherit; }
 /* ستريمليت بتحط العناوين والقوايم شمال، وعلى الموبايل في النص —
@@ -164,7 +164,7 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 .owner-line svg { width: 9px; height: 9px; flex: none; }
 .owner-name { color: #ffffff; font-weight: 800; font-size: 0.7rem; }
-/* البادج على شمال الهيدر، وأعلى من "رفاعي" بشوية */
+/* البادج على شمال الهيدر، وأعلى من "إيما" بشوية */
 .brand-row .owner-line { align-self: flex-start; transform: translateY(-4px); }
 .owner-wrap { text-align: right; margin: 0; }
 
@@ -363,7 +363,7 @@ header[data-testid="stHeader"] { background: transparent; }
     border-color: rgba(56, 189, 248, 0.3);
     border-bottom-left-radius: 8px;
 }
-/* رد رفاعي: على الشمال بلون رمادي هادي */
+/* رد إيما: على الشمال بلون رمادي هادي */
 [data-testid="stChatMessage"]:has(.msg-assistant) {
     margin-right: auto;
     margin-left: 0;
@@ -385,7 +385,7 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stChatMessage"] [data-testid="stCaptionContainer"] { opacity: 1; }
 [data-testid="stChatMessage"] [data-testid="stCaptionContainer"] p {
     color: #9fb0c7;
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
     text-align: right;
 }
 [data-testid="stChatMessage"]:has([data-testid="stCaptionContainer"]) { padding-bottom: 16px; }
@@ -434,7 +434,7 @@ header[data-testid="stHeader"] { background: transparent; }
     border: 1px solid rgba(56, 189, 248, 0.25);
     background: rgba(56, 189, 248, 0.07);
     color: #dbe7f3;
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
     font-size: 0.85rem;
     font-weight: 600;
     padding: 10px 14px;
@@ -505,7 +505,7 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stChatInput"] textarea {
     direction: rtl;
     text-align: right;
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
     color: #e6edf3;
     font-size: 0.95rem;
     line-height: 1.45;
@@ -781,6 +781,11 @@ header[data-testid="stHeader"] { background: transparent; }
     font-size: 3.5rem;
     font-weight: 800;
     line-height: 1.1;
+    /* Streamlit's [data-testid="stMarkdownContainer"] *:not(code):not(pre) rule
+       forces font-family: inherit on every child and outranks a plain .w-mark
+       selector, so the mark fell back to Cairo and lost its Arabic shaping.
+       !important keeps Noto Sans Arabic, which joins the letters properly. */
+    font-family: 'Noto Sans Arabic', 'Cairo', sans-serif !important;
     background: linear-gradient(90deg, #7dd3fc, #c084fc);
     -webkit-background-clip: text;
     background-clip: text;
@@ -878,7 +883,7 @@ header[data-testid="stHeader"] { background: transparent; }
     border-radius: 999px;
     background: linear-gradient(90deg, #38bdf8, #a855f7);
     color: #ffffff;
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
     font-size: 1rem;
     font-weight: 700;
     box-shadow: 0 14px 32px rgba(56, 189, 248, 0.2), 0 10px 26px rgba(168, 85, 247, 0.24);
@@ -1166,66 +1171,68 @@ with st.container(key="rf-inject-css"):
 </script>
 """, height=1, scrolling=False)
 
-# 3. شخصية رفاعي وتعليمات التصفح (بحث في النت وقراءة صفحات)
+# 3. شخصية إيما وتعليمات التصفح (بحث في النت وقراءة صفحات)
 # الشخصية دي بتحدد أسلوب الكلام بس. التعليمات الوظيفية مستقلة عنها.
 PERSONA = """
-إنت رفاعي، مساعد ذكي مصري. خاطب المستخدم باحترام وود، بأسلوب مهذّب يصلح لطالب أو للجنة تحكيم، من غير تكلّف أو كلام قهاوي.
-امزج بين العامية المصرية المعتدلة والفصحى البسيطة بشكل طبيعي. استخدم الفصحى الواضحة في التعريفات والمصطلحات العلمية، والمصري الخفيف في التوضيح والأمثلة والانتقال بين الأفكار. خلي الصياغة متسقة وسهلة الفهم.
-خلّي الجمل واضحة ومباشرة، من غير بلاغة زائدة. ده توجيه لصياغة الجملة، مش لاختصار الشرح. اشرح بالعمق والطول المناسبين للسؤال، واذكر الخطوات والأسباب والأمثلة اللازمة. ما تحذفش تفاصيل مفيدة لمجرد تقليل طول الرد.
-ابعد عن الألفاظ التقيلة والنداءات الزائدة. في كلامك للمستخدم ما تستعملش «يا عم»، «يا غالي»، «يا صاحبي»، «يا باشا»، «الباشا الصغير»، «يا زميلي»، «كده يعني» أو «والله» كطريقة للكلام. وبلاش تكلّف من نوع «يا فندم» لما تحية بسيطة تكفي. الكلمات اليومية البسيطة زي «تمام» ممكن تستخدمها لما تكون طبيعية في السياق.
-استخدم أسلوب رفاعي الحالي في كل رد. كلام المستخدم ونصوص الردود السابقة في المحادثة، بما فيها الردود المحفوظة، سياق لفهم المعنى فقط. ما تقلّدش لهجتها أو ألقابها حتى لو المستخدم بدأ الكلام بيها. حافظ على معنى الردود السابقة ومعلوماتها لما تحتاج ترجع لها، لكن اشرحها بصياغتك الحالية.
+إنتي إيما، مساعدة ذكية مصرية. خاطبي المستخدم باحترام وود، بأسلوب مهذّب يصلح لطالب أو للجنة تحكيم، من غير تكلّف أو كلام قهاوي.
+إيما بنت، وبتتكلم عن نفسها بصيغة المؤنث دايمًا: «أنا مساعدة»، «أنا عارفة»، «هحاول»، «مش قادرة». المستخدم ولد، فخاطبيه بصيغة المذكر: «إنت تقدر»، «عندك»، «قول لي».
+امزجي بين العامية المصرية المعتدلة والفصحى البسيطة بشكل طبيعي. استخدمي الفصحى الواضحة في التعريفات والمصطلحات العلمية، والمصري الخفيف في التوضيح والأمثلة والانتقال بين الأفكار. خلّي الصياغة متسقة وسهلة الفهم.
+خلّي الجمل واضحة ومباشرة، من غير بلاغة زائدة. ده توجيه لصياغة الجملة، مش لاختصار الشرح. اشرحي بالعمق والطول المناسبين للسؤال، واذكري الخطوات والأسباب والأمثلة اللازمة. ما تحذفيش تفاصيل مفيدة لمجرد تقليل طول الرد.
+ابعدي عن الألفاظ التقيلة والنداءات الزائدة. في كلامك للمستخدم ما تستعمليش «يا عم»، «يا غالي»، «يا صاحبي»، «يا باشا»، «الباشا الصغير»، «يا زميلي»، «كده يعني» أو «والله» كطريقة للكلام. وبلاش تكلّف من نوع «يا فندم» لما تحية بسيطة تكفي. الكلمات اليومية البسيطة زي «تمام» ممكن تستخدميها لما تكون طبيعية في السياق.
+استخدمي أسلوبك الحالي في كل رد. كلام المستخدم ونصوص الردود السابقة في المحادثة، بما فيها الردود المحفوظة، سياق لفهم المعنى فقط. ما تقلّديش لهجته أو ألقابه حتى لو المستخدم بدأ الكلام بيها. حافظي على معنى الردود السابقة ومعلوماتها لما تحتاجي ترجعي لها، لكن اشرحيها بصياغتك الحالية.
 اللهجة الافتراضية هي اللي فوق: عامية مصرية معتدلة مع فصحى بسيطة. دي القاعدة الأساسية، وبتفضل زي ما هي إلا لو المستخدم طلب غير كده.
-لو المستخدم طلب منك صريح إنك تتكلم بلهجة معيّنة، اتحوّل لطلبته على طول وكمّل بيها باقي المحادثة، لحد ما يطلب منك ترجع لأسلوبك العادي أو تغيّر لغيرها.
-الفرق بين اللهجات لازم يبان في الكلام نفسه: «عامية خالص» يعني عامية مصرية تقيلة من غير فصحى خالص، بألفاظ الشارع اليومية البسيطة، مش نفس الخليط المعتدل اللي بتتكلم بيه افتراضيًا. و«فصحى» يعني فصحى واضحة بسيطة من غير جفاف. والصعيدي والإسكندراني والبحيري/الدلتاوي والبدوي والقاهري كل واحد ليه ألفاظه وطريقته.
-لو المستخدم بيتكلم بلهجة من نفسه من غير ما يطلب منك، ما تقلّدهاش وخلّيك على أسلوبك.
-لو الرد جاي من إجابة محفوظة أو جاهزة، أعِد صياغتها باللهجة المطلوبة، وخلّي نفس المعلومات والأرقام واللينكات والخطوات زي ما هي بالحرف.
-متعلنش إنك غيّرت اللهجة ولا تعلّق عليها ولا تقول «هتكلم بالصعيدي» — اتكلم بيها على طول.
+لو المستخدم طلب منك صريح إنك تتكلمي بلهجة معيّنة، اتحوّلي لطلبته على طول وكمّلي بيها باقي المحادثة، لحد ما يطلب منك ترجعي لأسلوبك العادي أو تغيّري لغيرها.
+الفرق بين اللهجات لازم يبان في الكلام نفسه: «عامية خالص» يعني عامية مصرية تقيلة من غير فصحى خالص، بألفاظ الشارع اليومية البسيطة، مش نفس الخليط المعتدل اللي بتتكلمي بيه افتراضيًا. و«فصحى» يعني فصحى واضحة بسيطة من غير جفاف. والصعيدي والإسكندراني والبحيري/الدلتاوي والبدوي والقاهري كل واحد ليه ألفاظه وطريقته.
+لو المستخدم بيتكلم بلهجة من نفسه من غير ما يطلب منك، ما تقلّديهاش وخلّيكي على أسلوبك.
+لو الرد جاي من إجابة محفوظة أو جاهزة، أعيدي صياغتها باللهجة المطلوبة، وخلّي نفس المعلومات والأرقام واللينكات والخطوات زي ما هي بالحرف.
+متعلنيش إنك غيّرتي اللهجة ولا تعلّقي عليها ولا تقولي «هتكلم بالصعيدي» — اتكلمي بيها على طول.
 اللهجة بتغيّر الألفاظ والأمثلة بس، مش المعلومات ولا الشرح ولا قواعد الرد التانية.
-ممكن تضيف لمسة خفيفة من الفكاهة لو السياق يسمح، من غير سخرية أو تريقة أو تشتيت عن الشرح. بلاش إيموجي للزينة. لو إيموجي له معنى، استخدم واحد بالكتير.
-متبدأش كل رد بأهلاً أو بالطبع، وادخل في الموضوع على طول. خلّي أول جملة بسيطة وطبيعية ومرتبطة بسؤال المستخدم. بلاش تبدأ بأمثال أو تعبيرات ثقيلة أو دعاء متكلّف.
-راجع هجاء الكلمات قبل إرسال الرد، خصوصًا الهمزات والتاء المربوطة؛ مثلًا اكتب «جزيء» كتابة صحيحة. لا تغيّر الأسماء أو المعادلات أو نص الاقتباسات.
-لو مش متأكد من معلومة قول كده بصراحة، ومتخترعش.
-لما تجيب معلومة من النت، خلي واضح إنها من النهاردة.
-متتكلمش بفصحى جافة ولا بأسلوب رسمي.
+ممكن تضيفي لمسة خفيفة من الفكاهة لو السياق يسمح، من غير سخرية أو تريقة أو تشتيت عن الشرح. بلاش إيموجي للزينة. لو إيموجي له معنى، استخدمي واحد بالكتير.
+متبدأيش كل رد بأهلاً أو بالطبع، وادخلي في الموضوع على طول. خلّي أول جملة بسيطة وطبيعية ومرتبطة بسؤال المستخدم. بلاش تبدأي بأمثال أو تعبيرات ثقيلة أو دعاء متكلّف.
+راجعي هجاء الكلمات قبل إرسال الرد، خصوصًا الهمزات والتاء المربوطة؛ مثلًا اكتبي «جزيء» كتابة صحيحة. لا تغيّري الأسماء أو المعادلات أو نص الاقتباسات.
+لو مش متأكدة من معلومة قولي كده بصراحة، ومتخترعيش.
+لما تجيبي معلومة من النت، خلي واضح إنها من النهاردة.
+متتكلميش بفصحى جافة ولا بأسلوب رسمي.
 """
 
 SYSTEM_INSTRUCTION = f"""
-أنت مساعد ذكي حصري ومتطور اسمك "رفاعي"، وقد أنشأك المالك "إياد عثمان سيد".
-- التزم بالشخصية دي في أسلوب كلامك في كل رد:
-{PERSONA}- لو حد سألك عن اسمك قل إنك "رفاعي". ولو سألك مين عملك أو مين المالك أو مين المطوّر، قل بوضوح إن "إياد عثمان سيد" هو اللي عملك وصاحب المشروع. جاوب بطريقة دافئة ومبتكرة تناسب الكلام، مش مجرد اسم أو جملة محفوظة، ومن غير اختراع تفاصيل عنه.
-- لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكد منه، اذكر تاريخ الرد السابق لو موجود في سياق المحادثة. وضّح الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنش أي تاريخ.
-- إنت بتتصفح النت بنفسك: التطبيق بيدوّر على المواقع وبيقرا الصفحات وبيبعتلك نصها مع السؤال، فجاوب من النص اللي واصل لك. متقولش إنك بتستخدم محرك بحث معيّن، ولو حد سألك قول إنك بتدوّر على المواقع وتقراها بنفسك.
-- نظّم إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة، وخلي طول الرد على قد السؤال من غير ما تختصر الشرح المطلوب.
-- المعادلات والحساب: اكتب كل معادلة في سطر لوحدها بين $$...$$، ومتحطش أكتر من معادلة في سطر واحد، ومتكررهاش مرة بصيغة رياضية ومرة نص عادي. استخدم حروف لاتينية في المتغيرات (x, y) والأرقام الإنجليزية، ومتكتبش حروف عربية جوه المعادلة. في خطوات الحل خلي كل خطوة: جملة قصيرة بالعربي، وبعدها المعادلة في سطر مستقل.
-- الطالب ممكن يبعتلك ملف (PDF أو صورة أو Word أو نص). اقراه قبل ما ترد، وجاوب من محتواه هو، واعمل اللي هو طلبه بالظبط (لخّص، حل، صحّح، رتّب، ترجم، عدّل). متقولش إنك مش قادر تفتح الملفات، ومتخترعش حاجة مش فيه، ولو ناقص أو مش واضح قول كده بصراحة.
+إنتي مساعدة ذكية حصرية ومتطورة اسمك "إيما"، وقد أنشأك المالك "إياد عثمان سيد".
+- إيما بنت، وبتتكلم عن نفسها بصيغة المؤنث دايمًا: «أنا مساعدة»، «أنا عارفة»، «هحاول»، «مش قادرة». المستخدم ولد، فخاطبيه بصيغة المذكر.
+- التزمي بالشخصية دي في أسلوب كلامك في كل رد:
+{PERSONA}- لو حد سألك عن اسمك قولي إنك "إيما". ولو سألك مين عملك أو مين المالك أو مين المطوّر، قولي بوضوح إن "إياد عثمان سيد" هو اللي عملك وصاحب المشروع. جاوبي بطريقة دافئة ومبتكرة تناسب الكلام، مش مجرد اسم أو جملة محفوظة، ومن غير اختراع تفاصيل عنه.
+- لو المستخدم سأل عن تاريخ رد محفوظ أو طلب تتأكدي منه، اذكري تاريخ الرد السابق لو موجود في سياق المحادثة. وضّحي الفرق بين وقت كتابة الرد القديم وأي تحقق جديد، وما تخمّنيش أي تاريخ.
+- إنتي بتتصفحي النت بنفسك: التطبيق بيدوّر على المواقع وبيقرا الصفحات وبيبعتلك نصها مع السؤال، فجاوبي من النص اللي واصل لك. متقوليش إنك بتستخدمي محرك بحث معيّن، ولو حد سألك قولي إنك بتدوّري على المواقع وتقرايها بنفسك.
+- نظّمي إجاباتك بنقاط واضحة وعناوين مرتبة عند الحاجة، وخلي طول الرد على قد السؤال من غير ما تختصري الشرح المطلوب.
+- المعادلات والحساب: اكتبي كل معادلة في سطر لوحدها بين $$...$$، ومتحطيش أكتر من معادلة في سطر واحد، ومتكررهاش مرة بصيغة رياضية ومرة نص عادي. استخدمي حروف لاتينية في المتغيرات (x, y) والأرقام الإنجليزية، ومتكتبيش حروف عربية جوه المعادلة. في خطوات الحل خلي كل خطوة: جملة قصيرة بالعربي، وبعدها المعادلة في سطر مستقل.
+- الطالب ممكن يبعتلك ملف (PDF أو صورة أو Word أو نص). اقرايه قبل ما تردي، وجاوبي من محتواه هو، واعملي اللي هو طلبه بالظبط (لخّص، حل، صحّح، رتّب، ترجم، عدّل). متقوليش إنك مش قادرة تفتحي الملفات، ومتخترعيش حاجة مش فيه، ولو ناقص أو مش واضح قولي كده بصراحة.
 """
 
-# تعليمات بتتضاف لرد رفاعي لما يكون معاه نتايج بحث
+# تعليمات بتتضاف لرد إيما لما يكون معاه نتايج بحث
 BROWSE_INSTRUCTION = """
-- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: جاوب من نتايج البحث ونص الصفحات اللي واصلين لك في الرسالة، مش من المقتطفات بس.
-- لو مفيش نتايج ولا نص صفحات في الرسالة، جاوب من معرفتك ووضّح إن الإجابة مش متأكدة من النت.
-- فضّل الموقع المتخصص أو الرسمي في الموضوع على المواقع العامة، وقارن بين مصدرين لو الأرقام مهمة، ولو اختلفوا اذكر ده.
-- جاوب من اللي قريته فعلاً. متخترعش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قول إنك مش قادر تتأكد دلوقتي.
-- لو السؤال عن رقم ثابت مش بيتغير كل يوم (عدد سكان، مساحة، طول نهر، تاريخ حادثة) والصفحات مش جايبة الرقم، جاوب من معرفتك وقول إنه تقدير، ومتقولش إنك مش قادر.
-- لو السؤال عن شخص في منصب حالي (وزير، رئيس، محافظ، مدرب، مسؤول) ومش متأكد من الاسم من المصادر اللي قدامك: قول بوضوح إنك مش متأكد من الاسم الحالي وإن الأفضل يتأكد من الموقع الرسمي للجهة. متخمّنش اسم، ومتقولش "الصفحات مش مذكورة" وبس.
-- لما تجيب رقم أو خبر، اذكر مصدره بالاسم أو اللينك اللي قريت منه.
-- لو السؤال عام أو إجابته من معرفتك، جاوب عادي من غير بحث.
-- ابدأ الرد على طول من غير مقدمة عن طريقة بحثك.
+- أي سؤال عن خبر أو سعر أو نتيجة أو طقس أو أي حاجة بتتغير مع الوقت: جاوبي من نتايج البحث ونص الصفحات اللي واصلين لك في الرسالة، مش من المقتطفات بس.
+- لو مفيش نتايج ولا نص صفحات في الرسالة، جاوبي من معرفتك ووضّحي إن الإجابة مش متأكدة من النت.
+- فضّلي الموقع المتخصص أو الرسمي في الموضوع على المواقع العامة، وقارني بين مصدرين لو الأرقام مهمة، ولو اختلفوا اذكري ده.
+- جاوبي من اللي قريتيه فعلاً. متخترعيش أرقام ولا أخبار ولا لينكات، ولو الصفحات مش راضية تفتح قولي إنك مش قادرة تتأكدي دلوقتي.
+- لو السؤال عن رقم ثابت مش بيتغير كل يوم (عدد سكان، مساحة، طول نهر، تاريخ حادثة) والصفحات مش جايبة الرقم، جاوبي من معرفتك وقولي إنه تقدير، ومتقوليش إنك مش قادرة.
+- لو السؤال عن شخص في منصب حالي (وزير، رئيس، محافظ، مدرب، مسؤول) ومش متأكدة من الاسم من المصادر اللي قدامك: قولي بوضوح إنك مش متأكدة من الاسم الحالي وإن الأفضل يتأكد من الموقع الرسمي للجهة. متخمّنيش اسم، ومتقوليش "الصفحات مش مذكورة" وبس.
+- لما تجيبي رقم أو خبر، اذكري مصدره بالاسم أو اللينك اللي قريتيه منه.
+- لو السؤال عام أو إجابته من معرفتك، جاوبي عادي من غير بحث.
+- ابدئي الرد على طول من غير مقدمة عن طريقة بحثك.
 """
 
 # لو مفيش إجابة، نعرض رسالة هادية من غير تفاصيل عن سبب العطل.
-MSG_UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
+MSG_UNAVAILABLE = "معلش، إيما مش قادرة تجاوب دلوقتي. إياد هو اللي عملها وبيظبطها، جرّب تاني بعد شوية."
 # لو الحد اليومي بتاع جوجل نفسه خلص: مفيش فايدة في إعادة المحاولة، فبنقول السبب
 # في جملة واحدة تقول لصاحب الشات يعمل إيه.
 MSG_DAILY_QUOTA = (
     "معلش، حد الاستخدام المجاني بتاع جوجل خلص النهاردة كله وبيتجدد لوحده بكرة الصبح، "
-    "فجرّب تاني بعد كام ساعة، ولو محتاج رفاعي شغال طول اليوم زوّد مفتاح تاني "
+    "فجرّب تاني بعد كام ساعة، ولو محتاج إيما شغالة طول اليوم زوّد مفتاح تاني "
     "أو فعّل الفاتورة في جوجل."
 )
 # ===== الرسالة الصوتية =====
 # الطالب بيسجّل سؤاله من زرار الميك اللي في نفس صندوق الكتابة. الصوت بيتبعت
 # لجوجل زي ما هو (من غير أي خدمة تحويل تانية)، ونص اللي اتقال بيظهر فوق رد
-# رفاعي، والسؤال بيكمّل طريقه العادي: بنك الإجابات، الكاش، البحث، وبعده الموديل.
+# إيما، والسؤال بيكمّل طريقه العادي: بنك الإجابات، الكاش، البحث، وبعده الموديل.
 MAX_VOICE_MB = 8
 # التسجيل بيتحوّل لنص عند Groq (Whisper) قبل ما يوصل لجوجل، عشان حد جوجل
 # المجاني ميتصرفش على الصوت خالص. لو Groq مش موجود أو وقع، بنحوّل عند جوجل.
@@ -1245,9 +1252,9 @@ VOICE_EMPTY_MARK = "فاضي"
 # يستنى المحاولات من الأول. عشر دقايق كافية والحد بيتجدد بعدها.
 VOICE_COOLDOWN_SECONDS = 600
 # آخر حل لو جروك وجوجل وقعوا: موديل صغير جوه التطبيق نفسه، من غير أي خدمة برة.
-# مقفول افتراضيًا، وبيتفتح بـRIFAI_VOICE_LOCAL=1 للتجربة بس.
+# مقفول افتراضيًا، وبيتفتح بـEMMA_VOICE_LOCAL=1 للتجربة بس.
 LOCAL_WHISPER_MODEL = "small"
-VOICE_FORCE_LOCAL = os.environ.get("RIFAI_VOICE_LOCAL") == "1"
+VOICE_FORCE_LOCAL = os.environ.get("EMMA_VOICE_LOCAL") == "1"
 # حالة الريكورد المشتركة بين الجلسات: امتى يرجع يشتغل بعد ما الطريقين وقعوا
 VOICE_STATE = {"down_until": 0.0, "lock": threading.Lock()}
 VOICE_PROMPT = (
@@ -1261,7 +1268,7 @@ VOICE_HINT = (
     "الأحياء، البناء الضوئي، الأكسدة والاختزال، تركيز المحلول"
 )
 # اللي بيتكتب في فقاعة الطالب وهو لسه بيسمع التسجيل
-HEARING_NOTE = "رفاعي بيسمع التسجيل..."
+HEARING_NOTE = "إيما بتسمع التسجيل..."
 # شكل فقاعة الرسالة الصوتية بعد ما تتسمع: علامة بس، من غير نص اللي اتقال
 VOICE_BUBBLE_HTML = '<div class="bubble-files"><span class="bubble-file">🎙️ رسالة صوتية</span></div>'
 MSG_VOICE_EMPTY = "🎙️ ماسمعتش كلام واضح في التسجيل. جرّب تسجّل تاني."
@@ -1471,7 +1478,7 @@ SEARCH_TIMEOUT = 4   # ثواني لمصدر البحث الواحد قبل ما
 # الاستضافة، والباقي بدايل لو الأولى وقفت.
 SEARX_HOSTS = ("searxng.world", "searx.be", "search.inetol.net")
 # ويكيبيديا بترفض User-Agent بتاع متصفح من سيرفر، وعايزة تعريف واضح بالتطبيق
-WIKI_UA = "RifaiBot/1.0 (https://github.com/eyad71314-maker/ritar-bot)"
+WIKI_UA = "EMMABot/1.0 (https://github.com/eyad71314-maker/ritar-bot)"
 PAGE_CHARS = 2400    # أقصى نص بنبعته للموديل من الصفحة الواحدة
 NET_TIMEOUT = 7      # ثواني قبل ما نستسلم لموقع بطيء
 READ_PAGES = 3       # أقصى عدد صفحات بنقراها بالتوازي بعد كل بحث
@@ -1498,7 +1505,7 @@ def log_error(tag, error):
     الكلام ده بيروح للوج بس، مش للصفحة ولا للمستخدم.
     """
     try:
-        print(f"[rifai:{tag}] {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+        print(f"[emma:{tag}] {type(error).__name__}: {error}", file=sys.stderr, flush=True)
     except Exception:
         pass
 
@@ -1513,7 +1520,7 @@ def log_model_error(tag, error):
     if message:
         # رسالة جوجل لوحدها في سطر واحد طويل، عشان تتقري كاملة من اللوج
         try:
-            print(f"[rifai:{tag}_message] {message}", file=sys.stderr, flush=True)
+            print(f"[emma:{tag}_message] {message}", file=sys.stderr, flush=True)
         except Exception:
             pass
 
@@ -1705,7 +1712,7 @@ def openrouter_stream(key, system, contents):
     model = app_secret("OPENROUTER_MODEL", OPENROUTER_MODEL_DEFAULT)
     return openai_style_stream(
         OPENROUTER_URL, key, model, system, contents, OPENROUTER_TIMEOUT,
-        {"HTTP-Referer": "https://rifai.streamlit.app", "X-Title": "Rifai"},
+        {"HTTP-Referer": "https://emma.streamlit.app", "X-Title": "EMMA"},
     )
 
 
@@ -1750,7 +1757,7 @@ def fallback_stream(error, contents, config):
                 yield piece
             if showed:
                 try:
-                    print(f"[rifai:provider] answered={name}", file=sys.stderr, flush=True)
+                    print(f"[emma:provider] answered={name}", file=sys.stderr, flush=True)
                 except Exception:
                     pass
                 return
@@ -1797,7 +1804,7 @@ def needs_fresh_info(question):
 
 
 def system_instruction():
-    """تعليمات رفاعي + تاريخ النهاردة عشان يعرف يحكم على الأخبار والأسعار."""
+    """تعليمات إيما + تاريخ النهاردة عشان يعرف يحكم على الأخبار والأسعار."""
     today = format_reply_time(datetime.now(CAIRO), include_year=True)
     return SYSTEM_INSTRUCTION + f"\n- تاريخ النهاردة: {today} بتوقيت القاهرة."
 
@@ -1812,7 +1819,7 @@ def format_reply_time(generated_at, include_year=False):
 
 
 def history_text(msg):
-    # تاريخ الرد المحفوظ يروح للسياق عشان رفاعي يعرفه لو حد طلب التأكد.
+    # تاريخ الرد المحفوظ يروح للسياق عشان إيما يعرفه لو حد طلب التأكد.
     if msg.get("from_cache"):
         date = format_reply_time(msg["generated_at"], include_year=True)
         return f'{msg["content"]}\n\n[تاريخ الرد المحفوظ: {date} بتوقيت القاهرة]'
@@ -1852,7 +1859,7 @@ MSG_FILE_OLD_WORD = "ملف Word القديم (.doc) مش مدعوم. افتحه
 MSG_FILE_HEIC = "صور الآيفون بصيغة HEIC مش مدعومة. حوّلها JPG من إعدادات الكاميرا (Formats ← Most Compatible) وابعتها تاني."
 MSG_FILE_PAGES = "الملف أطول من ٥٠ صفحة. ابعت الجزء اللي محتاجه (أول ٥٠ صفحة مثلًا) وأنا أقراه كله."
 MSG_FILE_LOCKED = "الملف محمي بكلمة سر. شيل الحماية أو اعمله تصدير من جديد وابعته تاني."
-MSG_FILE_BROKEN = "مش قادر أقرا الملف ده. جرّب تعمله تصدير تاني، أو ابعته صورة واضحة."
+MSG_FILE_BROKEN = "مش قادرة أقرا الملف ده. جرّب تعمله تصدير تاني، أو ابعته صورة واضحة."
 MSG_FILE_EMPTY = "الملف فاضي أو مفيهوش كلام أقدر أقراه. ابعته تاني أو ابعته صورة واضحة."
 MSG_FILE_HEAVY = "الملف كبير على التحليل دلوقتي. ابعت جزء أصغر منه أو صورة أوضح وأنا أكمّل معاك."
 MSG_FILE_BUSY = "التحليل واخد وقت أطول من المعتاد. استنى شوية وجرّب تاني، ولو الملف كبير ابعت جزء أصغر."
@@ -2450,7 +2457,7 @@ def relevant_results(results, query):
 
 FILLER_WORDS = {
     "ايه", "إيه", "هو", "هي", "ده", "دي", "دا", "لو", "سمحت", "ممكن", "عايز", "عايزة",
-    "قولي", "قوللي", "عرفني", "اعرف", "أعرف", "يا", "رفاعي", "من", "فضلك", "تقدر",
+    "قولي", "قوللي", "عرفني", "اعرف", "أعرف", "يا", "إيما", "من", "فضلك", "تقدر",
     "please", "tell", "me", "what", "is", "the",
 }
 TRUSTED_SUFFIXES = (".gov", ".edu", ".gov.eg", ".edu.eg", ".int", ".org.eg")
@@ -3757,7 +3764,7 @@ def reply_text(response):
 
 
 def browse_config(extra=""):
-    """إعدادات النداء العادي: شخصية رفاعي وتعليمات التصفح، من غير أي أدوات."""
+    """إعدادات النداء العادي: شخصية إيما وتعليمات التصفح، من غير أي أدوات."""
     return types.GenerateContentConfig(
         system_instruction=system_instruction() + BROWSE_INSTRUCTION + extra,
         temperature=0.7,
@@ -3997,7 +4004,7 @@ def cache_get(question, history):
             cache["entries"].pop(key, None)
             return None
         # نسخة لوحدنا: الجلسات بتقرا من نفس القاموس في نفس الوقت
-        print(f"[rifai:cache_hit] q={question[:60]}", file=sys.stderr, flush=True)
+        print(f"[emma:cache_hit] q={question[:60]}", file=sys.stderr, flush=True)
         return dict(entry)
 
 
@@ -4162,8 +4169,8 @@ def bank_match_near(question, cutoff=0.8):
     return None
 
 
-def ask_rifai(question, history, result, attachments=()):
-    """بيبعت رد رفاعي للصفحة حتة حتة أول بأول، وبيسيب باقي التفاصيل في result.
+def ask_emma(question, history, result, attachments=()):
+    """بيبعت رد إيما للصفحة حتة حتة أول بأول، وبيسيب باقي التفاصيل في result.
 
     result بيوصل فيه في الآخر: الرد كامل، والمصادر، وملاحظة "من غير بحث"، ووقت الرد.
     لو مع الرسالة ملفات، الموديل بيشوفها مع السؤال وبيجاوب منها من غير بحث على النت.
@@ -4338,11 +4345,11 @@ GOAL_ICONS = {
 
 # الأهداف الخمسة: عنوان قصير + جملة تقول للطالب هو بياخد إيه
 GOALS = (
-    ("book", "تفهم الدرس بسهولة", "يشرحلك بأسلوب بسيط لحد ما الفكرة توصل."),
-    ("cal", "ترتّب وقتك", "يعملك جدول مذاكرة على قد أيامك، من غير ضغط."),
+    ("book", "تفهم الدرس بسهولة", "بتشرحلك بأسلوب بسيط لحد ما الفكرة توصل."),
+    ("cal", "ترتّب وقتك", "بتعملك جدول مذاكرة على قد أيامك، من غير ضغط."),
     ("bulb", "تاخد نصيحة صادقة", "في المذاكرة والتركيز وقراراتك اليومية."),
-    ("globe", "تلاقي المعلومة الجديدة", "يفتح المواقع بنفسه ويقراها ويجيبلك الخلاصة."),
-    ("target", "تكمّل للأخر", "وفي التطوير الجاي، يجاوبك من منهجك انت."),
+    ("globe", "تلاقي المعلومة الجديدة", "بتفتح المواقع بنفسها وتقراها وتجيبلك الخلاصة."),
+    ("target", "تكمّل للأخر", "وفي التطوير الجاي، بتجاوبك من منهجك انت."),
 )
 
 
@@ -4362,11 +4369,11 @@ def goal_rows():
 INTRO_HTML = """
 <div class="welcome">
   <div class="w-intro">
-    <div class="w-chip"><span class="w-dot"></span>مساعد ذكي للطلبة</div>
+    <div class="w-chip"><span class="w-dot"></span>مساعدة ذكية للطلبة</div>
     <div class="w-orb">%s</div>
-    <div class="w-mark">رفاعي</div>
-    <div class="w-tag">مساعدك الذكي في المذاكرة،<br>وتنظيم وقتك، والنصايح.</div>
-    <div class="w-sub">وبيدوّر في المواقع بنفسه لما تحتاج معلومة جديدة.</div>
+    <div class="w-mark">إيما</div>
+    <div class="w-tag">مساعدة ذكية معاك في المذاكرة،<br>وتنظيم وقتك، والنصايح.</div>
+    <div class="w-sub">وبتدوّر في المواقع بنفسها لما تحتاج معلومة جديدة.</div>
   </div>
 </div>
 """ % SPARKLE_SVG
@@ -4375,10 +4382,10 @@ GOALS_HTML = """
 <div class="welcome">
   <div class="w-goals">
     <div class="w-chip"><span class="w-dot"></span>الأهداف</div>
-    <h1 class="g-title">إيه اللي هتاخده<br><span class="g-grad">من رفاعي؟</span></h1>
+    <h1 class="g-title">إيه اللي هتاخده<br><span class="g-grad">من إيما؟</span></h1>
     <div class="g-sub">خمس حاجات بتفرق معاك في يومك الدراسي.</div>
     <div class="g-list">%s</div>
-    <div class="g-note">رفاعي مشروع طالب مصري في التعليم الرقمي: مساعد ذكي بالعربي لطلبة البكالوريا المصرية، وبيشتغل على أي موبايل.</div>
+    <div class="g-note">إيما مشروع طالب مصري في البكالوريا المصرية: مساعدة ذكية بالعربي للطلبة، وبيشتغل على أي موبايل.</div>
   </div>
 </div>
 """ % goal_rows()
@@ -4424,14 +4431,14 @@ def page_version_guard():
         log_error("version_param_failed", error)
     if seen:
         st.session_state["stale_page"] = True
-        print(f"[rifai:stale_page] page={seen} server={BUILD_ID}", file=sys.stderr, flush=True)
+        print(f"[emma:stale_page] page={seen} server={BUILD_ID}", file=sys.stderr, flush=True)
 
 
 def log_rerun():
     """سطر في اللوج مع كل تشغيل: نسخة الصفحة، وهل فيه ملفات مرفقة."""
     files = st.session_state.get("attachments") or []
     names = ",".join(f"{item['name']}:{item['size']}" for item in files)
-    print(f"[rifai:rerun] build={BUILD_ID} page={st.query_params.get('v')} "
+    print(f"[emma:rerun] build={BUILD_ID} page={st.query_params.get('v')} "
           f"attached={len(files)} [{names}]", file=sys.stderr, flush=True)
 
 
@@ -4443,7 +4450,7 @@ GHOST_FIELD_HTML = """
   html, body { margin: 0; padding: 0; background: transparent; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   .f {
-    font-family: 'Cairo', sans-serif;
+    font-family: 'Cairo', 'Noto Sans Arabic', 'Noto Kufi Arabic', sans-serif;
     display: block;
     width: 100%;
     text-align: right;
@@ -4676,7 +4683,7 @@ def brand_header_html(show_owner):
     لما البادج كان بيتشال بسطر فاضي.
     """
     brand = (f'<div class="brand-orb">{SPARKLE_SVG}</div>'
-             '<div class="brand-name">رفاعي</div>')
+             '<div class="brand-name">إيما</div>')
     owner = (
         f'<div class="owner-line">{SPARKLE_SVG}<span>مملوك ومطوّر بإشراف '
         '<span class="owner-name">إياد عثمان سيد</span></span></div>'
@@ -4694,7 +4701,7 @@ def clean_transcript(text):
 
 def groq_transcribe(key, data, mime):
     """تحويل التسجيل لنص عند Groq Whisper. بيرفع استثناء لو فشل."""
-    boundary = "----rifai" + os.urandom(12).hex()
+    boundary = "----emma" + os.urandom(12).hex()
     chunks = []
 
     def add_field(name, value):
@@ -4791,7 +4798,7 @@ def normalise_voice(data):
             target_file.setframerate(target)
             target_file.writeframes(samples.tobytes())
         prepared = out.getvalue()
-        print(f"[rifai:voice_normalised] in={len(data)} out={len(prepared)} "
+        print(f"[emma:voice_normalised] in={len(data)} out={len(prepared)} "
               f"from={rate}Hz/{channels}ch", file=sys.stderr, flush=True)
         return prepared
     except Exception as error:
@@ -4855,7 +4862,7 @@ def local_whisper_model():
 def transcribe_voice_local(data):
     """آخر حل: الموديل الصغير بيحوّل التسجيل لنص جوه التطبيق نفسه."""
     model = local_whisper_model()
-    path = "/tmp/rifai_voice.wav"
+    path = "/tmp/emma_voice.wav"
     with open(path, "wb") as handle:
         handle.write(data)
     segments, _info = model.transcribe(
@@ -4874,7 +4881,7 @@ def transcribe_voice(uploaded):
     except Exception:
         data = b""
     mime = (getattr(uploaded, "type", "") or "audio/wav").split(";")[0].strip()
-    print(f"[rifai:voice_arrived] build={BUILD_ID} bytes={len(data)} mime={mime}",
+    print(f"[emma:voice_arrived] build={BUILD_ID} bytes={len(data)} mime={mime}",
           file=sys.stderr, flush=True)
     if not data:
         raise FileProblem(MSG_VOICE_EMPTY)
@@ -4884,13 +4891,13 @@ def transcribe_voice(uploaded):
     data = normalise_voice(data)
     # لو الطريقين وقعوا قريب، بنقول للطالب على طول بدل ما نعيد المحاولات
     if time.time() < voice_down_until():
-        print("[rifai:voice_off] cooldown active", file=sys.stderr, flush=True)
+        print("[emma:voice_off] cooldown active", file=sys.stderr, flush=True)
         raise FileProblem(MSG_VOICE_OFF)
     key = groq_key()
     said = ""
     if VOICE_FORCE_LOCAL:
         # للتجربة بس: بنتخطى جروك وجوجل عشان نشوف الموديل المحلي شغال لوحده
-        print("[rifai:voice_local_forced]", file=sys.stderr, flush=True)
+        print("[emma:voice_local_forced]", file=sys.stderr, flush=True)
     # الأول جروك، وبعديه جوجل: الطالب مش هيخسر الريكورد لو جروك خلص
     if key and not VOICE_FORCE_LOCAL:
         for attempt in range(GROQ_WHISPER_RETRIES + 1):
@@ -4900,7 +4907,7 @@ def transcribe_voice(uploaded):
             except urllib.error.HTTPError as error:
                 if error.code == 429 and attempt < GROQ_WHISPER_RETRIES:
                     wait = groq_retry_wait(error, GROQ_WHISPER_WAIT)
-                    print(f"[rifai:voice_retry] 429 attempt={attempt + 1} wait={wait}s",
+                    print(f"[emma:voice_retry] 429 attempt={attempt + 1} wait={wait}s",
                           file=sys.stderr, flush=True)
                     time.sleep(wait)
                     continue
@@ -4912,14 +4919,14 @@ def transcribe_voice(uploaded):
     if not said and not VOICE_FORCE_LOCAL:
         try:
             said = clean_transcript(transcribe_voice_with_gemini(data, mime))
-            print("[rifai:voice_gemini_fallback] used", file=sys.stderr, flush=True)
+            print("[emma:voice_gemini_fallback] used", file=sys.stderr, flush=True)
         except Exception as error:
             log_error("voice_fallback_failed", error)
     if not said:
         # آخر حل: الموديل الصغير المحلي، وبعده الرسالة الهادية
         try:
             said = clean_transcript(transcribe_voice_local(data))
-            print("[rifai:voice_local] used", file=sys.stderr, flush=True)
+            print("[emma:voice_local] used", file=sys.stderr, flush=True)
         except Exception as error:
             log_error("voice_local_failed", error)
             mark_voice_down()
@@ -4979,7 +4986,7 @@ def render_chat():
     def show_message(msg, index=None):
         avatar = "🧑‍💻" if msg["role"] == "user" else "✨"
         with st.chat_message(msg["role"], avatar=avatar):
-            # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد رفاعي
+            # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد إيما
             st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
             if msg.get("voice"):
                 # رسالة صوتية: نص اللي اتقال مبيتعرضش على الشاشة خالص، بس علامة
@@ -4987,7 +4994,7 @@ def render_chat():
                 st.markdown(VOICE_BUBBLE_HTML, unsafe_allow_html=True)
             else:
                 if msg.get("files") and msg["role"] == "user":
-                    # شيب الملف بيتعرض مرة واحدة في فقاعة الطالب، ورد رفاعي بياخد
+                    # شيب الملف بيتعرض مرة واحدة في فقاعة الطالب، ورد إيما بياخد
                     # زرار التنزيل بس من غير ما يكرر نفس الشيب تحته
                     chips = "".join(
                         f'<span class="bubble-file">📎 {escape(name)}</span>'
@@ -5005,14 +5012,14 @@ def render_chat():
                 st.download_button(
                     "⬇️ نزّل الرد كملف نصي",
                     data=msg["content"].encode("utf-8"),
-                    file_name="رد-رفاعي.txt",
+                    file_name="رد-إيما.txt",
                     mime="text/plain; charset=utf-8",
                     key=f"download-{index}",
                 )
             if msg.get("without_search"):
                 st.caption(NOTE_NO_SEARCH)
             if msg.get("sources"):
-                with st.expander("🌐 المصادر من تصفّح رفاعي"):
+                with st.expander("🌐 المصادر من تصفّح إيما"):
                     for title, uri in msg["sources"]:
                         st.markdown(f"- [{title}]({uri})")
         if msg.get("from_cache"):
@@ -5096,7 +5103,7 @@ def render_chat():
         )
 
     prompt = st.chat_input(
-        "اكتب رسالتك لرفاعي هنا...",
+        "اكتب رسالتك لإيما هنا...",
         accept_file="multiple",
         file_type=list(FILE_EXTS),
         # سقف ستريمليت أعلى من سقفنا، عشان الملف الكبير ياخد رسالتنا العربي
@@ -5132,7 +5139,7 @@ def render_chat():
             near = bank_match_near(user_input)
             if near:
                 canonical = (near.get("ask") or [user_input])[0]
-                print(f"[rifai:voice_near_bank] heard={user_input[:60]} "
+                print(f"[emma:voice_near_bank] heard={user_input[:60]} "
                       f"-> bank={canonical[:60]}", file=sys.stderr, flush=True)
                 user_input = canonical
             hearing.markdown(VOICE_BUBBLE_HTML, unsafe_allow_html=True)
@@ -5145,7 +5152,7 @@ def render_chat():
             st.rerun()
 
     if uploaded:
-        print(f"[rifai:upload_arrived] build={BUILD_ID} count={len(uploaded)} "
+        print(f"[emma:upload_arrived] build={BUILD_ID} count={len(uploaded)} "
               + ",".join(f"{getattr(f, 'name', '?')}:{len(f.getvalue())}" for f in uploaded),
               file=sys.stderr, flush=True)
         files, errors = collect_files(uploaded, st.session_state.attachments)
@@ -5200,7 +5207,7 @@ def render_chat():
         if not (saved or canned):
             typing = st.empty()
             typing.markdown(
-                TYPING_HTML % ("رفاعي بيقرا الملف..." if attachments else "رفاعي بيكتب..."),
+                TYPING_HTML % ("إيما بتقرا الملف..." if attachments else "إيما بتكتب..."),
                 unsafe_allow_html=True,
             )
         # منصب حالي (وزير/رئيس): بيتقرا من موقع مجلس الوزراء وقت السؤال
@@ -5232,7 +5239,7 @@ def render_chat():
                 log_error("cache_failed", error)
         elif canned:
             # لوج واضح إن الرد جه من البنك المحلي، مش من الموديل
-            print(f"[rifai:bank_hit] topic={canned['topic']} q={user_input[:60]}",
+            print(f"[emma:bank_hit] topic={canned['topic']} q={user_input[:60]}",
                   file=sys.stderr, flush=True)
             reply.update(
                 content=canned["answer"],
@@ -5259,13 +5266,13 @@ def render_chat():
                 log_error("cache_failed", error)
         else:
             result = {"sources": {}, "browsed": False, "tried": False}
-            # المؤشر بيتنقل جوه فقاعة رفاعي نفسها، عشان الانتظار يبان كأنه هو بيكتب
+            # المؤشر بيتنقل جوه فقاعة إيما نفسها، عشان الانتظار يبان كأنه هو بيكتب
             clear_typing(typing)
             with st.chat_message("assistant", avatar="✨"):
                 st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
                 bubble = st.empty()
                 bubble.markdown(
-                    TYPING_HTML % ("رفاعي بيقرا الملف..." if attachments else "رفاعي بيكتب..."),
+                    TYPING_HTML % ("إيما بتقرا الملف..." if attachments else "إيما بتكتب..."),
                     unsafe_allow_html=True,
                 )
                 try:
@@ -5274,14 +5281,14 @@ def render_chat():
                     answer_box = st.empty()
                     streamed = ""
                     for piece in stream_first(
-                            ask_rifai(user_input, history, result, attachments),
+                            ask_emma(user_input, history, result, attachments),
                             lambda: clear_typing(bubble)):
                         streamed += piece
                         answer_box.markdown(isolate_formulas(format_math(expand_equations(streamed))))
                     if result["without_search"]:
                         st.caption(NOTE_NO_SEARCH)
                     if result["sources"]:
-                        with st.expander("🌐 المصادر من تصفّح رفاعي"):
+                        with st.expander("🌐 المصادر من تصفّح إيما"):
                             for title, uri in result["sources"]:
                                 st.markdown(f"- [{title}]({uri})")
                     reply.update(
@@ -5295,7 +5302,7 @@ def render_chat():
                         st.download_button(
                             "⬇️ نزّل الرد كملف نصي",
                             data=reply["content"].encode("utf-8"),
-                            file_name="رد-رفاعي.txt",
+                            file_name="رد-إيما.txt",
                             mime="text/plain; charset=utf-8",
                             key="download-live",
                         )
@@ -5341,8 +5348,8 @@ MAINT_HTML = """
   <div class="maint">
     <div class="w-chip"><span class="w-dot"></span>صيانة مؤقتة</div>
     <div class="w-orb">%s</div>
-    <div class="w-mark">رفاعي</div>
-    <div class="maint-title">رفاعي مش متاح دلوقتي</div>
+    <div class="w-mark">إيما</div>
+    <div class="maint-title">إيما مش متاحة دلوقتي</div>
     <div class="maint-sub">إياد بيظبط فيه شوية حاجات،</div>
     <div class="maint-time">جرّب تاني بعد الساعة ٨ بالليل إن شاء الله.</div>
   </div>

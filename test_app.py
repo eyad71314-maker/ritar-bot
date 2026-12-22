@@ -22,10 +22,10 @@ from streamlit.runtime.caching import cache_utils
 from streamlit.testing.v1 import AppTest
 
 APP = "app.py"
-UNAVAILABLE = "معلش، رفاعي مش قادر يجاوب دلوقتي. إياد هو اللي عمله وبيظبطه، جرّب تاني بعد شوية."
+UNAVAILABLE = "معلش، إيما مش قادرة تجاوب دلوقتي. إياد هو اللي عملها وبيظبطها، جرّب تاني بعد شوية."
 DAILY_QUOTA = (
     "معلش، حد الاستخدام المجاني بتاع جوجل خلص النهاردة كله وبيتجدد لوحده بكرة الصبح، "
-    "فجرّب تاني بعد كام ساعة، ولو محتاج رفاعي شغال طول اليوم زوّد مفتاح تاني "
+    "فجرّب تاني بعد كام ساعة، ولو محتاج إيما شغالة طول اليوم زوّد مفتاح تاني "
     "أو فعّل الفاتورة في جوجل."
 )
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
@@ -338,7 +338,7 @@ def test_searches_reads_a_page_and_answers_in_one_call_without_tools():
     assert "جافاسكريبت" not in contents[-1].parts[0].text
 
     assert at.chat_message[1].markdown[1].value == "سعر جرام الذهب عيار 21 النهاردة 5795 جنيه."
-    assert at.expander[0].label == "🌐 المصادر من تصفّح رفاعي"
+    assert at.expander[0].label == "🌐 المصادر من تصفّح إيما"
     assert PAGE_URL in at.expander[0].markdown[0].value
     assert not at.caption
     assert not dates_below_bubbles(at)
@@ -348,7 +348,7 @@ def test_no_google_search_grounding_is_left_anywhere():
     source = open(APP, encoding="utf-8").read()
     assert "google_search" not in source
     assert "grounding_metadata" not in source
-    api, mock = fake_api("أهلاً! أنا رفاعي.")
+    api, mock = fake_api("أهلاً! أنا إيما.")
     with mock, fake_web():
         at = start("اشرحلي الجاذبية")
     check_no_error(at)
@@ -376,7 +376,7 @@ def test_persona_is_in_every_system_prompt_and_the_old_tone_line_is_gone():
     for line in persona.splitlines():
         assert line in app_module.system_instruction()
     # التعليمات الوظيفية فضلت زي ما هي
-    for kept in ("إياد عثمان سيد", "مين المطوّر", "بتتصفح النت بنفسك", "تاريخ النهاردة"):
+    for kept in ("إياد عثمان سيد", "مين المطوّر", "بتتصفحي النت بنفسك", "تاريخ النهاردة"):
         assert kept in app_module.system_instruction()
     # الأسلوب القديم اللي كان بيسمح بفصحى جافة اتشال
     assert "باللهجة المصرية أو العربية الفصحى البسيطة" not in app_module.system_instruction()
@@ -385,7 +385,7 @@ def test_persona_is_in_every_system_prompt_and_the_old_tone_line_is_gone():
 def test_persona_reaches_the_model_in_the_call_it_makes():
     import app as app_module
 
-    api, mock = fake_api("أهلاً! أنا رفاعي.")
+    api, mock = fake_api("أهلاً! أنا إيما.")
     web = fake_web({"searxng.world": (200, SEARCH_HTML)})
     with mock, web:
         at = start("اشرحلي الجاذبية")
@@ -393,21 +393,21 @@ def test_persona_reaches_the_model_in_the_call_it_makes():
     check_no_error(at)
     system = api.call_args_list[0].kwargs["config"].system_instruction
     assert app_module.PERSONA.strip() in system
-    assert "متتكلمش بفصحى جافة ولا بأسلوب رسمي." in system
+    assert "متتكلميش بفصحى جافة ولا بأسلوب رسمي." in system
     assert "بما فيها الردود المحفوظة، سياق لفهم المعنى فقط" in system
-    assert "ما تقلّدش لهجتها أو ألقابها" in system
+    assert "ما تقلّديش لهجته أو ألقابه" in system
 
 
-def test_proofreads_only_the_reported_model_mistakes_across_chunk_boundaries(rifai):
+def test_proofreads_only_the_reported_model_mistakes_across_chunk_boundaries(emma):
     chunks = ['ربنا يكي', 'له العقل ويصلحه ', 'لك. كل ', 'جز', 'يذ بيجذب اللي', ' حواليه. H₂O']
-    actual = ''.join(rifai.polish_model_stream(iter(chunks)))
+    actual = ''.join(emma.polish_model_stream(iter(chunks)))
     assert actual == 'ده موقف صعب وطبيعي تحس بالتعب فيه. كل جزيء بيجذب اللي حواليه. H₂O'
 
 
-def test_proofreading_does_not_change_other_openings_or_leave_partial_words(rifai):
+def test_proofreading_does_not_change_other_openings_or_leave_partial_words(emma):
     chunks = ['خلّينا نبدأ بالمثال. ', 'تركيب الجزي', 'ء واضح.']
-    assert ''.join(rifai.polish_model_stream(iter(chunks))) == ''.join(chunks)
-    assert ''.join(rifai.polish_model_stream([rifai.HEAVY_OPENING])) == rifai.SIMPLE_OPENING
+    assert ''.join(emma.polish_model_stream(iter(chunks))) == ''.join(chunks)
+    assert ''.join(emma.polish_model_stream([emma.HEAVY_OPENING])) == emma.SIMPLE_OPENING
 
 
 def test_answer_is_streamed_to_the_page_as_it_arrives():
@@ -419,7 +419,7 @@ def test_answer_is_streamed_to_the_page_as_it_arrives():
     result = {"sources": {}, "browsed": False, "tried": False}
     with patch.object(app_module.st, "secrets", {"GEMINI_API_KEY": "k"}), \
             patch("google.genai.Client", return_value=client):
-        pieces = list(app_module.ask_rifai("اشرحلي الجاذبية", (), result))
+        pieces = list(app_module.ask_emma("اشرحلي الجاذبية", (), result))
 
     # الرد بيوصل حتت مش مرة واحدة، والكلام الكامل هو نفسه
     assert len(pieces) > 1
@@ -446,7 +446,7 @@ def test_live_question_is_searched_and_answered_in_one_model_call():
 
 
 def test_no_tools_or_function_calls_are_ever_sent_to_the_model():
-    api, mock = fake_api("أهلاً! أنا رفاعي.", "تمام، تحت أمرك.")
+    api, mock = fake_api("أهلاً! أنا إيما.", "تمام، تحت أمرك.")
     with mock, fake_web():
         at = start("اشرحلي الجاذبية")
         at = at.chat_input[0].set_value("وعامل إيه؟").run()
@@ -503,7 +503,7 @@ def test_page_that_refuses_to_open_still_leaves_the_search_snippets():
 
 def test_quota_error_retries_the_same_question_without_browsing():
     question = "اشرحلي الجاذبية"
-    answer = "أهلاً! أنا رفاعي."
+    answer = "أهلاً! أنا إيما."
     # الحد في الدقيقة اتملى: بنستنى ونجرّب مرتين، وبعد كده بنحاول من غير تصفح.
     api, mock = fake_api(rate_limit(), rate_limit(), rate_limit(), answer)
     with mock, fast_sleep() as sleeps, fake_web():
@@ -523,7 +523,7 @@ def test_quota_error_retries_the_same_question_without_browsing():
 
 def test_short_rate_limit_is_retried_and_the_answer_still_comes():
     question = "اشرحلي الجاذبية"
-    answer = "أهلاً! أنا رفاعي."
+    answer = "أهلاً! أنا إيما."
     api, mock = fake_api(rate_limit(), answer)
     with mock, fast_sleep(), fake_web():
         at = start(question)
@@ -538,17 +538,17 @@ def test_short_rate_limit_is_retried_and_the_answer_still_comes():
 
 def test_busy_model_is_retried_instead_of_showing_the_failure_line():
     busy = errors.ServerError(503, {"error": {"code": 503, "message": "The model is overloaded."}})
-    api, mock = fake_api(busy, "أهلاً! أنا رفاعي.")
+    api, mock = fake_api(busy, "أهلاً! أنا إيما.")
     with mock, fast_sleep(), fake_web():
         at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     assert api.call_count == 2
-    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا إيما."
 
 
 def test_retry_waits_the_time_google_asks_for():
-    api, mock = fake_api(hinted_rate_limit(), "أهلاً! أنا رفاعي.")
+    api, mock = fake_api(hinted_rate_limit(), "أهلاً! أنا إيما.")
     with mock, fast_sleep() as sleeps, fake_web():
         at = start("اشرحلي الجاذبية")
 
@@ -556,11 +556,11 @@ def test_retry_waits_the_time_google_asks_for():
     assert api.call_count == 2
     # جوجل قالت استنى 7 ثواني، فبنستنى رقمها مش الاستنى الافتراضي
     assert [call.args[0] for call in sleeps.call_args_list if call.args[0] >= 1] == [7]
-    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا إيما."
 
 
 def test_retry_wait_is_capped_so_the_user_does_not_wait_long():
-    api, mock = fake_api(hinted_rate_limit(), hinted_rate_limit(), "أهلاً! أنا رفاعي.")
+    api, mock = fake_api(hinted_rate_limit(), hinted_rate_limit(), "أهلاً! أنا إيما.")
     with mock, fast_sleep() as sleeps, fake_web():
         at = start("اشرحلي الجاذبية")
 
@@ -569,7 +569,7 @@ def test_retry_wait_is_capped_so_the_user_does_not_wait_long():
     assert api.call_count == 3
     waits = [call.args[0] for call in sleeps.call_args_list if call.args[0] >= 1]
     assert waits == [7]
-    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا إيما."
 
 
 def test_daily_quota_after_a_rejected_request_still_says_the_real_reason():
@@ -619,7 +619,7 @@ def test_daily_quota_is_answered_by_groq_with_the_same_question_and_results():
     assert shown == GROQ_ANSWER
     assert shown not in (DAILY_QUOTA, UNAVAILABLE)
 
-    # Groq أخد نفس السؤال ونفس نتايج البحث ونفس شخصية رفاعي
+    # Groq أخد نفس السؤال ونفس نتايج البحث ونفس شخصية إيما
     calls = [request for request in sent if "api.groq.com" in request.full_url]
     assert len(calls) == 1
     body = json.loads(calls[0].data.decode("utf-8"))
@@ -627,7 +627,7 @@ def test_daily_quota_is_answered_by_groq_with_the_same_question_and_results():
     assert body["reasoning_format"] == "hidden"
     assert body["stream"] is True
     assert body["messages"][0]["role"] == "system"
-    assert "رفاعي" in body["messages"][0]["content"]
+    assert "إيما" in body["messages"][0]["content"]
     # ونفس الشخصية الجديدة بتروح لـ Groq كمان
     import app as app_module
     assert app_module.PERSONA.strip() in body["messages"][0]["content"]
@@ -638,7 +638,7 @@ def test_daily_quota_is_answered_by_groq_with_the_same_question_and_results():
     assert calls[0].headers.get("Authorization") == "Bearer test-groq-key"
 
     # والمصادر بتتعرض زي الأول، ومن غير ملاحظة "من غير بحث"
-    assert at.expander[0].label == "🌐 المصادر من تصفّح رفاعي"
+    assert at.expander[0].label == "🌐 المصادر من تصفّح إيما"
     assert PAGE_URL in at.expander[0].markdown[0].value
     assert not at.caption
 
@@ -842,14 +842,14 @@ def test_failed_attempt_is_not_cached():
     assert [note.value for note in at.caption] == [NO_SEARCH]
 
 
-def test_cache_works_next_day_then_expires_after_two_days(rifai):
+def test_cache_works_next_day_then_expires_after_two_days(emma):
     question = "إيه أخبار التكنولوجيا النهارده؟"
     api, mock = fake_api("الرد الأول", "رد جديد بعد انتهاء الكاش")
     with mock, fake_web():
         at = start(question)
         first_time = at.session_state["messages"][1]["generated_at"]
         store = at.session_state["reply_cache"]
-        key = rifai.cache_key(question, ())
+        key = emma.cache_key(question, ())
         entry = store[key]
 
         # بعد يوم: الرد لسه محفوظ، فمفيش أي نداء جديد
@@ -869,13 +869,13 @@ def test_cache_works_next_day_then_expires_after_two_days(rifai):
     check_no_error(at)
 
 
-def test_old_register_cache_is_ignored_without_removing_history(rifai):
+def test_old_register_cache_is_ignored_without_removing_history(emma):
     question = "سؤال عادي"
     old_key = (4, question, ())
     old_entry = {"answer": "يا صاحبي", "expires_at": _time.time() + 3600}
     cache = {"entries": {old_key: old_entry}, "lock": MagicMock()}
-    with patch.object(rifai, "reply_cache", return_value=cache):
-        assert rifai.cache_get(question, ()) is None
+    with patch.object(emma, "reply_cache", return_value=cache):
+        assert emma.cache_get(question, ()) is None
     assert cache["entries"][old_key] == old_entry
 
 
@@ -1042,7 +1042,7 @@ def test_no_new_dependencies():
 SUPABASE = "https://proj.supabase.co"
 
 
-def start_saving(question, secrets=True, pages=None, answer="رد رفاعي"):
+def start_saving(question, secrets=True, pages=None, answer="رد إيما"):
     st.cache_data.clear()
     st.cache_resource.clear()
     at = app_at()
@@ -1080,22 +1080,22 @@ def test_saves_question_and_answer_with_time():
     assert request.get_header("Apikey") == "anon-key"
     row = json.loads(request.data.decode("utf-8"))
     assert row["question"] == "سؤال تجربة"
-    assert row["answer"] == "رد رفاعي"
+    assert row["answer"] == "رد إيما"
     assert datetime.fromisoformat(row["created_at"]).utcoffset() is not None
-    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+    assert at.chat_message[-1].markdown[-1].value == "رد إيما"
 
 
 def test_missing_secrets_means_no_save_and_no_error():
     at, net = start_saving("سؤال", secrets=False)
     check_no_error(at)
     assert saved_requests(net) == []
-    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+    assert at.chat_message[-1].markdown[-1].value == "رد إيما"
 
 
 def test_save_failure_is_silent():
     at, net = start_saving("سؤال", pages={"supabase.co": urllib.error.URLError("down")})
     check_no_error(at)
-    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
+    assert at.chat_message[-1].markdown[-1].value == "رد إيما"
     assert UNAVAILABLE not in [m.value for m in at.markdown]
 
 
@@ -1117,8 +1117,8 @@ import importlib.util
 
 
 @pytest.fixture(scope="module")
-def rifai():
-    spec = importlib.util.spec_from_file_location("rifai_app", APP)
+def emma():
+    spec = importlib.util.spec_from_file_location("emma_app", APP)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -1136,13 +1136,13 @@ def redirect(location):
     "::ffff:169.254.169.254", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2002:7f00:1::1",
     "224.0.0.1", "not-an-ip",
 ])
-def test_private_addresses_are_refused(rifai, ip):
-    assert not rifai.ip_is_public(ip)
+def test_private_addresses_are_refused(emma, ip):
+    assert not emma.ip_is_public(ip)
 
 
 @pytest.mark.parametrize("ip", ["93.184.216.34", "8.8.8.8", "2606:2800:220:1::1", "::ffff:8.8.8.8"])
-def test_public_addresses_are_allowed(rifai, ip):
-    assert rifai.ip_is_public(ip)
+def test_public_addresses_are_allowed(emma, ip):
+    assert emma.ip_is_public(ip)
 
 
 @pytest.mark.parametrize("url", [
@@ -1152,69 +1152,69 @@ def test_public_addresses_are_allowed(rifai, ip):
     "http://printer.local/", "http://intranet/", "http://user:pass@example.com/",
     "http://example.com:8080/", "http://2130706433/", "", "http:///nohost",
 ])
-def test_unsafe_urls_are_refused(rifai, url):
+def test_unsafe_urls_are_refused(emma, url):
     with fake_web():
-        assert not rifai.is_public_url(url)
+        assert not emma.is_public_url(url)
 
 
-def test_hostname_that_resolves_to_private_is_refused(rifai):
+def test_hostname_that_resolves_to_private_is_refused(emma):
     HOSTS["sneaky.example"] = "10.0.0.5"
     HOSTS["mapped.example"] = "::ffff:127.0.0.1"
     HOSTS["mixed.example"] = "93.184.216.34"
     try:
         with fake_web():
-            assert not rifai.is_public_url("https://sneaky.example/")
-            assert not rifai.is_public_url("https://mapped.example/")
-            assert rifai.is_public_url("https://mixed.example/")
-            assert rifai.is_public_url("https://example.com/a")
-            assert rifai.is_public_url("http://example.com:80/a")
+            assert not emma.is_public_url("https://sneaky.example/")
+            assert not emma.is_public_url("https://mapped.example/")
+            assert emma.is_public_url("https://mixed.example/")
+            assert emma.is_public_url("https://example.com/a")
+            assert emma.is_public_url("http://example.com:80/a")
     finally:
         HOSTS.clear()
 
 
-def test_redirect_to_private_address_is_not_followed(rifai):
+def test_redirect_to_private_address_is_not_followed(emma):
     pages = {"start.example": redirect("http://169.254.169.254/latest/meta-data/")}
     with fake_web(pages) as net:
-        assert rifai.http_get("https://start.example/")[0] == 0
+        assert emma.http_get("https://start.example/")[0] == 0
     assert [c.args[0].full_url for c in net.call_args_list] == ["https://start.example/"]
 
 
-def test_redirect_to_hostname_that_resolves_private_is_not_followed(rifai):
+def test_redirect_to_hostname_that_resolves_private_is_not_followed(emma):
     HOSTS["inner.example"] = "192.168.0.10"
     try:
         pages = {"start.example": redirect("https://inner.example/x")}
         with fake_web(pages) as net:
-            assert rifai.http_get("https://start.example/")[0] == 0
+            assert emma.http_get("https://start.example/")[0] == 0
         assert len(net.call_args_list) == 1
     finally:
         HOSTS.clear()
 
 
-def test_public_redirect_is_followed(rifai):
+def test_public_redirect_is_followed(emma):
     pages = {"/moved": (200, "ok"), "start.example": redirect("/moved")}
     with fake_web(pages):
-        assert rifai.http_get("https://start.example/")[:2] == (200, b"ok")
+        assert emma.http_get("https://start.example/")[:2] == (200, b"ok")
 
 
-def test_redirect_loop_is_capped(rifai):
+def test_redirect_loop_is_capped(emma):
     with fake_web({"loop.example": redirect("https://loop.example/again")}) as net:
-        assert rifai.http_get("https://loop.example/")[0] == 0
-    assert len(net.call_args_list) == rifai.MAX_REDIRECTS + 1
+        assert emma.http_get("https://loop.example/")[0] == 0
+    assert len(net.call_args_list) == emma.MAX_REDIRECTS + 1
 
 
-def test_reader_never_gets_private_or_odd_urls(rifai):
+def test_reader_never_gets_private_or_odd_urls(emma):
     with fake_web({"jina.ai": (200, "Title: x\nMarkdown Content:\n" + "نص " * 100)}) as net:
-        assert rifai.read_with_reader("http://127.0.0.1/secret") == ("", "")
-        assert rifai.read_with_reader("file:///etc/passwd") == ("", "")
-        assert rifai.fetch_page("http://169.254.169.254/") is None
+        assert emma.read_with_reader("http://127.0.0.1/secret") == ("", "")
+        assert emma.read_with_reader("file:///etc/passwd") == ("", "")
+        assert emma.fetch_page("http://169.254.169.254/") is None
     assert net.call_args_list == []
 
 
-def test_reader_is_used_for_public_pages_that_block_plain_fetch(rifai):
+def test_reader_is_used_for_public_pages_that_block_plain_fetch(emma):
     body = "Title: صفحة\nMarkdown Content:\n" + "كلام مفيد عن السعر " * 30
     pages = {"jina.ai": (200, body)}   # الموقع نفسه بيرجع 403
     with fake_web(pages):
-        page = rifai.fetch_page("https://blocked.example/p")
+        page = emma.fetch_page("https://blocked.example/p")
     assert page and "كلام مفيد" in page["text"]
 
 
@@ -1239,37 +1239,37 @@ def item(url, title="عنوان سعر"):
     return {"title": title, "url": url, "snippet": "سعر"}
 
 
-def test_page_text_sent_to_the_model_is_kept_short(rifai):
+def test_page_text_sent_to_the_model_is_kept_short(emma):
     long_page = {"title": "ت", "text": "معلومة مفيدة " * 400, "url": "https://a.example/1"}
     results = [{"title": "ت", "url": "https://a.example/1", "snippet": "مقتطف"}]
-    with patch.object(rifai, "web_search", return_value=results), \
-            patch.object(rifai, "read_pages", return_value=[long_page]):
-        text, _, _ = rifai.search_and_read("سعر الذهب")
+    with patch.object(emma, "web_search", return_value=results), \
+            patch.object(emma, "read_pages", return_value=[long_page]):
+        text, _, _ = emma.search_and_read("سعر الذهب")
     page_part = text.split("نص الصفحات اللي اتقرت", 1)[1]
-    assert len(page_part) < rifai.PER_PAGE_CHARS + 300
-    assert rifai.PER_PAGE_CHARS <= 1200
-    assert rifai.NET_TIMEOUT <= 8 and rifai.READ_DEADLINE <= 6
+    assert len(page_part) < emma.PER_PAGE_CHARS + 300
+    assert emma.PER_PAGE_CHARS <= 1200
+    assert emma.NET_TIMEOUT <= 8 and emma.READ_DEADLINE <= 6
 
 
-def test_query_is_cleaned_and_dated(rifai):
-    query = rifai.clean_query("ممكن تقولي كام سعر الدولار النهاردة؟")
+def test_query_is_cleaned_and_dated(emma):
+    query = emma.clean_query("ممكن تقولي كام سعر الدولار النهاردة؟")
     assert "ممكن" not in query and "؟" not in query
-    assert "الدولار" in query and str(rifai.datetime.now(rifai.CAIRO).year) in query
-    assert rifai.clean_query("اشرح الجاذبية") == "اشرح الجاذبية"
+    assert "الدولار" in query and str(emma.datetime.now(emma.CAIRO).year) in query
+    assert emma.clean_query("اشرح الجاذبية") == "اشرح الجاذبية"
 
 
-def test_results_are_deduped_and_authoritative_first(rifai):
+def test_results_are_deduped_and_authoritative_first(emma):
     ddg = [item("https://www.blog.example/a"), item("https://news.example/x/"), item("https://blog.example/a#top")]
     bing = [item("https://ar.wikipedia.org/wiki/x"), item("https://news.example/x"), item("https://other.example/1")]
-    merged = rifai.merge_results([ddg, bing])
+    merged = emma.merge_results([ddg, bing])
     urls = [m["url"] for m in merged]
-    assert len({rifai.url_key(u) for u in urls}) == len(urls)
+    assert len({emma.url_key(u) for u in urls}) == len(urls)
     assert urls[0].startswith("https://ar.wikipedia.org")
-    many = rifai.merge_results([[item(f"https://same.example/{n}") for n in range(5)]])
+    many = emma.merge_results([[item(f"https://same.example/{n}") for n in range(5)]])
     assert len(many) == 2   # أقصى نتيجتين من الموقع الواحد
 
 
-def test_stalled_page_is_skipped_and_answer_starts_early(rifai):
+def test_stalled_page_is_skipped_and_answer_starts_early(emma):
     good = {"title": "ت", "text": "كلام " * 100}
 
     def fake_read(url):
@@ -1279,27 +1279,27 @@ def test_stalled_page_is_skipped_and_answer_starts_early(rifai):
         return dict(good, url=url)
 
     results = [item("https://a.example/1"), item("https://slow.example/2"), item("https://b.example/3")]
-    with patch.object(rifai, "read_page", side_effect=fake_read):
+    with patch.object(emma, "read_page", side_effect=fake_read):
         started = _time.monotonic()
-        pages = rifai.read_pages(results)
+        pages = emma.read_pages(results)
     assert _time.monotonic() - started < 2
     assert [p["url"] for p in pages] == ["https://a.example/1", "https://b.example/3"]
 
 
-def test_deadline_returns_what_is_ready(rifai):
-    with patch.object(rifai, "read_page", side_effect=lambda url: _time.sleep(3)):
+def test_deadline_returns_what_is_ready(emma):
+    with patch.object(emma, "read_page", side_effect=lambda url: _time.sleep(3)):
         started = _time.monotonic()
-        assert rifai.read_pages([item("https://slow.example/1")], deadline=0.3) == []
+        assert emma.read_pages([item("https://slow.example/1")], deadline=0.3) == []
     assert _time.monotonic() - started < 2
 
 
-def test_archive_is_second_way_to_read_blocked_pages(rifai):
+def test_archive_is_second_way_to_read_blocked_pages(emma):
     snapshot = "https://web.archive.org/web/20261201000000/https://blocked.example/p"
     available = json.dumps({"archived_snapshots": {"closest": {"url": snapshot, "timestamp": "20261201000000"}}})
     body = "<html><body><p>" + "محتوى الصفحة المحفوظة عن الموضوع. " * 20 + "</p></body></html>"
     pages = {"web.archive.org/web/": (200, body), "archive.org/wayback/available": (200, available)}
     with fake_web(pages):   # القارئ الأول بيفشل (403) فبنروح للأرشيف
-        page = rifai.fetch_page("https://blocked.example/p")
+        page = emma.fetch_page("https://blocked.example/p")
     assert page and "محتوى الصفحة المحفوظة" in page["text"]
     assert "2026-12-01" in page["text"]
 
@@ -1325,14 +1325,14 @@ def test_knowledge_answer_is_retried_before_the_polite_line():
     # الحد في الدقيقة اتملى: ثلاث محاولات للتصفح، وبعدها الرد من غير تصفح بيتجرّب
     # كمان بدل ما الرسالة الهادية تظهر على طول.
     api, mock = fake_api(
-        rate_limit(), rate_limit(), rate_limit(), rate_limit(), "أهلاً! أنا رفاعي.",
+        rate_limit(), rate_limit(), rate_limit(), rate_limit(), "أهلاً! أنا إيما.",
     )
     with mock, fast_sleep(), fake_web():
         at = start("اشرحلي الجاذبية")
 
     check_no_error(at)
     assert api.call_count == 5
-    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا رفاعي."
+    assert at.chat_message[1].markdown[1].value == "أهلاً! أنا إيما."
     assert UNAVAILABLE not in [m.value for m in at.markdown]
 
 
@@ -1350,9 +1350,9 @@ def test_rejected_request_is_logged_with_its_full_message(capsys):
     assert api.call_count == 2
     assert at.chat_message[1].markdown[1].value == "سعر الذهب النهاردة 5795 جنيه من نتايج البحث."
     err = capsys.readouterr().err
-    assert "[rifai:model_failed]" in err
+    assert "[emma:model_failed]" in err
     assert "thought_signature" in err
-    assert "[rifai:model_failed_message] " + message in err
+    assert "[emma:model_failed_message] " + message in err
 
 
 def test_polite_line_keeps_the_real_error_in_the_log(capsys):
@@ -1362,7 +1362,7 @@ def test_polite_line_keeps_the_real_error_in_the_log(capsys):
 
     check_no_error(at)
     assert at.chat_message[1].markdown[1].value == UNAVAILABLE
-    assert "[rifai:answer_failed] RuntimeError: boom" in capsys.readouterr().err
+    assert "[emma:answer_failed] RuntimeError: boom" in capsys.readouterr().err
 
 
 def test_page_that_crashes_is_skipped_instead_of_failing_the_answer():
@@ -1380,23 +1380,23 @@ def test_page_that_crashes_is_skipped_instead_of_failing_the_answer():
 def test_save_failure_is_logged_and_not_shown(capsys):
     at, net = start_saving("سؤال", pages={"supabase.co": urllib.error.URLError("down")})
     check_no_error(at)
-    assert at.chat_message[-1].markdown[-1].value == "رد رفاعي"
-    assert "[rifai:save_failed]" in capsys.readouterr().err
+    assert at.chat_message[-1].markdown[-1].value == "رد إيما"
+    assert "[emma:save_failed]" in capsys.readouterr().err
 
 
-def test_crashing_search_returns_no_results_instead_of_raising(rifai, capsys):
-    with patch.object(rifai, "web_search", side_effect=RuntimeError("dns down")):
-        assert rifai.search_and_read("سعر الدولار") == ("", [], [])
-    assert "[rifai:search_failed] RuntimeError: dns down" in capsys.readouterr().err
+def test_crashing_search_returns_no_results_instead_of_raising(emma, capsys):
+    with patch.object(emma, "web_search", side_effect=RuntimeError("dns down")):
+        assert emma.search_and_read("سعر الدولار") == ("", [], [])
+    assert "[emma:search_failed] RuntimeError: dns down" in capsys.readouterr().err
 
 
-def test_crashing_page_fetch_returns_none_and_is_logged(rifai, capsys):
+def test_crashing_page_fetch_returns_none_and_is_logged(emma, capsys):
     with fake_web({"example.com": RuntimeError("boom")}):
-        assert rifai.fetch_page("https://example.com/page") is None
-    assert "[rifai:page_failed]" in capsys.readouterr().err
+        assert emma.fetch_page("https://example.com/page") is None
+    assert "[emma:page_failed]" in capsys.readouterr().err
 
 
-def test_page_that_crashes_while_reading_is_skipped(rifai, capsys):
+def test_page_that_crashes_while_reading_is_skipped(emma, capsys):
     results = [item("https://a.example/1"), item("https://b.example/2")]
     good = {"title": "ب", "text": "كلام " * 100}
 
@@ -1405,24 +1405,24 @@ def test_page_that_crashes_while_reading_is_skipped(rifai, capsys):
             raise RuntimeError("boom")
         return dict(good, url=url)
 
-    with patch.object(rifai, "read_page", side_effect=read):
-        pages = rifai.read_pages(results)
+    with patch.object(emma, "read_page", side_effect=read):
+        pages = emma.read_pages(results)
     assert [page["url"] for page in pages] == ["https://b.example/2"]
-    assert "[rifai:page_failed]" in capsys.readouterr().err
+    assert "[emma:page_failed]" in capsys.readouterr().err
 
 
 SEARCH_ROWS = [{"title": "سعر الدولار", "url": "https://a.example/1", "snippet": "مقتطف"}]
 
 
-def test_live_check_marker_searches_again_and_answers_in_a_second_call(rifai):
+def test_live_check_marker_searches_again_and_answers_in_a_second_call(emma):
     model = FakeModel([NEEDS_LIVE_INFO, "سعر الدولار النهاردة 48.5 جنيه من الموقع."])
     client = MagicMock()
     client.models = model
     result = {"sources": {}, "browsed": False, "tried": False}
     contents = [types.Content(role="user", parts=[types.Part.from_text(text="سعر الدولار كام؟")])]
-    with patch.object(rifai, "search_and_read",
+    with patch.object(emma, "search_and_read",
                       return_value=("نتايج البحث", list(SEARCH_ROWS), [])):
-        text = "".join(rifai.browse_answer(client, contents, "سعر الدولار كام؟", result))
+        text = "".join(emma.browse_answer(client, contents, "سعر الدولار كام؟", result))
 
     # العلامة مش بتظهر للمستخدم، والرد جه في نداء تاني بعد ما التطبيق دوّر
     assert text == "سعر الدولار النهاردة 48.5 جنيه من الموقع."
@@ -1445,27 +1445,27 @@ def test_live_check_marker_with_no_search_results_uses_the_polite_message():
     assert NEEDS_LIVE_INFO not in [m.value for m in at.markdown]
 
 
-def test_marker_never_shows_up_while_the_answer_streams(rifai):
-    pieces = list(rifai.visible_stream(iter(["سعر ", "الذهب ", NEEDS_LIVE_INFO])))
+def test_marker_never_shows_up_while_the_answer_streams(emma):
+    pieces = list(emma.visible_stream(iter(["سعر ", "الذهب ", NEEDS_LIVE_INFO])))
     assert "".join(pieces) == "سعر الذهب "
     assert NEEDS_LIVE_INFO not in "".join(pieces)
 
 
-def test_ask_rifai_answers_from_knowledge_when_search_crashes(rifai, capsys):
+def test_ask_emma_answers_from_knowledge_when_search_crashes(emma, capsys):
     model = FakeModel(["مش متأكد من سعر النهارده، جرّب تسألني تاني."])
     client = MagicMock()
     client.models = model
     result = {"sources": {}, "browsed": False, "tried": False}
-    with patch.object(rifai, "st", SimpleNamespace(secrets={"GEMINI_API_KEY": "k"})), \
+    with patch.object(emma, "st", SimpleNamespace(secrets={"GEMINI_API_KEY": "k"})), \
             patch("google.genai.Client", return_value=client), \
-            patch.object(rifai, "web_search", side_effect=RuntimeError("dns down")):
-        text = "".join(rifai.ask_rifai("سعر الدولار النهارده كام؟", (), result))
+            patch.object(emma, "web_search", side_effect=RuntimeError("dns down")):
+        text = "".join(emma.ask_emma("سعر الدولار النهارده كام؟", (), result))
 
     assert text == "مش متأكد من سعر النهارده، جرّب تسألني تاني."
     assert model.call_count == 1
     # الملاحظة اللي بتظهر للمستخدم: الإجابة من غير بحث
     assert result["without_search"] is True
-    assert "[rifai:search_failed] RuntimeError: dns down" in capsys.readouterr().err
+    assert "[emma:search_failed] RuntimeError: dns down" in capsys.readouterr().err
 
 
 # ===== الشاشات الأولى: الترحيب والأهداف =====
@@ -1493,7 +1493,7 @@ def test_first_visit_opens_on_the_intro_screen():
     assert [b.label for b in at.button] == ["ابدأ المحادثة"]
     page = page_text(at)
     assert "مساعد ذكي للطلبة" in page
-    assert "رفاعي" in page
+    assert "إيما" in page
     assert "مساعدك الذكي في المذاكرة" in page
     assert "وبيدوّر في المواقع بنفسه" in page
     assert "إياد عثمان سيد" in page
@@ -1508,7 +1508,7 @@ def test_intro_button_moves_to_the_objectives_screen():
     assert len(at.chat_input) == 0
     page = page_text(at)
     assert "الأهداف" in page
-    assert "إيه اللي هتاخده" in page and "من رفاعي؟" in page
+    assert "إيه اللي هتاخده" in page and "من إيما؟" in page
     assert "خمس حاجات بتفرق معاك في يومك الدراسي" in page
     for title in ("تفهم الدرس بسهولة", "ترتّب وقتك", "تاخد نصيحة صادقة",
                   "تلاقي المعلومة الجديدة", "تكمّل للأخر"):
@@ -1525,7 +1525,7 @@ def test_continue_button_opens_the_chat_with_the_notice():
     notes = [m.value for m in at.markdown if 'class="chat-note"' in m.value]
     assert len(notes) == 1 and "المحادثة بتتحفظ لمراجعة الأخطاء وتحسين الخدمة." in notes[0]
     assert "🗑️ مسح" in [b.label for b in at.button]
-    # عنوان "جرب تسأل رفاعي عن" اتشال في تصميم الأورورا، ومكانه بقى السؤالين
+    # عنوان "جرب تسأل إيما عن" اتشال في تصميم الأورورا، ومكانه بقى السؤالين
     pool = set(chip_pool())
     chips = [b.label for b in at.button if b.label in pool]
     assert len(chips) == 2 and chips[0] != chips[1]
@@ -1541,7 +1541,7 @@ def test_brand_header_has_no_stray_markup_on_the_chat_screen():
         assert not re.search(r"\n[ \t]*\n", html)
         assert html.count("<div") == html.count("</div>")
         assert ("owner-line" in html) is show_owner
-        assert "رفاعي" in html
+        assert "إيما" in html
 
 
 def test_screens_show_once_per_visit():
@@ -1565,7 +1565,7 @@ def test_buttons_switch_the_screen_without_an_extra_rerun():
 
 
 def test_chat_still_answers_after_the_screens():
-    api, patched = fake_api("أهلاً يا صاحبي، أنا رفاعي.")
+    api, patched = fake_api("أهلاً يا صاحبي، أنا إيما.")
     at = first_visit()
     with patched:
         at.button[0].click().run()
@@ -1573,7 +1573,7 @@ def test_chat_still_answers_after_the_screens():
         at.chat_input[0].set_value("اشرحلي الجاذبية").run()
     check_no_error(at)
     assert at.session_state["view"] == "chat"
-    assert at.chat_message[-1].markdown[-1].value == "أهلاً يا صاحبي، أنا رفاعي."
+    assert at.chat_message[-1].markdown[-1].value == "أهلاً يا صاحبي، أنا إيما."
 
 
 # ===== الملفات اللي الطالب بيبعتها =====
@@ -1695,10 +1695,10 @@ def test_a_text_file_is_read_here_and_sent_as_text():
     assert [b for b in at.get("download_button") if "نزّل الرد" in b.label]
 
 
-def test_a_text_pdf_is_read_here_instead_of_being_uploaded(rifai):
+def test_a_text_pdf_is_read_here_instead_of_being_uploaded(emma):
     data = pdf_bytes(text="Chapter one: the cell is the unit of life. "
                           "Cells are the building blocks of every living thing.")
-    item, error = rifai.read_upload(FakeUpload("notes.pdf", data))
+    item, error = emma.read_upload(FakeUpload("notes.pdf", data))
     assert error is None
     assert "Chapter one" in item["text"]
     # مش بنحتفظ ببايتات الملف لما نقدر نقرا نصه
@@ -1706,8 +1706,8 @@ def test_a_text_pdf_is_read_here_instead_of_being_uploaded(rifai):
     assert item["scanned"] is False
 
 
-def test_a_word_file_is_read_here(rifai):
-    item, error = rifai.read_upload(FakeUpload("lesson.docx", docx_bytes()))
+def test_a_word_file_is_read_here(emma):
+    item, error = emma.read_upload(FakeUpload("lesson.docx", docx_bytes()))
     assert error is None
     assert "الخلية وحدة بناء الكائن الحي" in item["text"]
     assert item["data"] is None
@@ -1728,9 +1728,9 @@ def test_a_photo_is_sent_to_the_model_as_a_picture():
     assert inline[0].inline_data.data == photo
 
 
-def test_a_scanned_pdf_goes_as_pictures(rifai):
+def test_a_scanned_pdf_goes_as_pictures(emma):
     data = pdf_bytes(pages=2, text="")
-    item, error = rifai.read_upload(FakeUpload("scan.pdf", data))
+    item, error = emma.read_upload(FakeUpload("scan.pdf", data))
     assert error is None
     assert item["scanned"] is True
     assert item["data"] == data
@@ -1742,28 +1742,28 @@ def test_a_scanned_pdf_goes_as_pictures(rifai):
     ("old.doc", "MSG_FILE_OLD_WORD"),
     ("photo.heic", "MSG_FILE_HEIC"),
 ])
-def test_unsupported_files_get_a_clear_message(rifai, name, message):
-    item, error = rifai.read_upload(FakeUpload(name, b"x" * 100))
+def test_unsupported_files_get_a_clear_message(emma, name, message):
+    item, error = emma.read_upload(FakeUpload(name, b"x" * 100))
     assert item is None
-    assert error == getattr(rifai, message)
+    assert error == getattr(emma, message)
     # والرسالة بتقول للطالب يبعت إيه بدل كده
     if message == "MSG_FILE_TYPE":
         assert "PDF" in error
 
 
-def test_a_file_over_ten_megabytes_is_refused(rifai):
-    item, error = rifai.read_upload(FakeUpload("big.pdf", b"x" * (11 * 1024 * 1024)))
+def test_a_file_over_ten_megabytes_is_refused(emma):
+    item, error = emma.read_upload(FakeUpload("big.pdf", b"x" * (11 * 1024 * 1024)))
     assert item is None
-    assert error == rifai.MSG_FILE_BIG
+    assert error == emma.MSG_FILE_BIG
 
 
-def test_a_pdf_over_fifty_pages_is_refused(rifai):
-    item, error = rifai.read_upload(FakeUpload("book.pdf", pdf_bytes(pages=51)))
+def test_a_pdf_over_fifty_pages_is_refused(emma):
+    item, error = emma.read_upload(FakeUpload("book.pdf", pdf_bytes(pages=51)))
     assert item is None
-    assert error == rifai.MSG_FILE_PAGES
+    assert error == emma.MSG_FILE_PAGES
 
 
-def test_a_password_protected_pdf_asks_to_remove_the_password(rifai):
+def test_a_password_protected_pdf_asks_to_remove_the_password(emma):
     from pypdf import PdfWriter
 
     writer = PdfWriter()
@@ -1772,16 +1772,16 @@ def test_a_password_protected_pdf_asks_to_remove_the_password(rifai):
     out = io.BytesIO()
     writer.write(out)
 
-    item, error = rifai.read_upload(FakeUpload("locked.pdf", out.getvalue()))
+    item, error = emma.read_upload(FakeUpload("locked.pdf", out.getvalue()))
     assert item is None
-    assert error == rifai.MSG_FILE_LOCKED
+    assert error == emma.MSG_FILE_LOCKED
 
 
-def test_more_than_three_files_is_refused(rifai):
-    files, errors = rifai.collect_files(
+def test_more_than_three_files_is_refused(emma):
+    files, errors = emma.collect_files(
         [FakeUpload(f"note{index}.txt", b"hello") for index in range(4)], [])
     assert len(files) == 3
-    assert errors == [rifai.MSG_FILE_MANY]
+    assert errors == [emma.MSG_FILE_MANY]
 
 
 def test_a_file_turn_does_not_search_the_web():
@@ -1856,19 +1856,19 @@ def test_the_app_is_closed_for_visitors_by_default():
     at.run()
 
     text = page_text(at)
-    assert "رفاعي مش متاح دلوقتي" in text
+    assert "إيما مش متاح دلوقتي" in text
     assert "إياد بيظبط فيه" in text
     assert "٨ بالليل" in text
     assert len(at.chat_input) == 0
     assert "ابدأ المحادثة" not in text
 
 
-def test_the_preview_token_is_the_only_way_in(rifai):
-    assert rifai.MAINTENANCE is True
-    assert rifai.token_matches(rifai.PREVIEW_TOKEN)
-    assert not rifai.token_matches("")
-    assert not rifai.token_matches("wrong")
-    assert not rifai.token_matches(None)
+def test_the_preview_token_is_the_only_way_in(emma):
+    assert emma.MAINTENANCE is True
+    assert emma.token_matches(emma.PREVIEW_TOKEN)
+    assert not emma.token_matches("")
+    assert not emma.token_matches("wrong")
+    assert not emma.token_matches(None)
 
 
 def test_the_preview_session_gets_past_the_maintenance_screen():
@@ -1881,7 +1881,7 @@ def test_the_preview_session_gets_past_the_maintenance_screen():
     at.run()
 
     assert len(at.chat_input) == 1
-    assert "رفاعي مش متاح دلوقتي" not in page_text(at)
+    assert "إيما مش متاح دلوقتي" not in page_text(at)
 
 
 # ===== بنك الإجابات المحلي =====
@@ -1937,7 +1937,7 @@ def test_bank_has_no_dated_or_live_content():
 def test_bank_question_is_answered_locally_without_the_model():
     api, mock = fake_api()   # مفيش ردود: أي نداء للموديل يفشل الاختبار
     with mock, fake_web():
-        at = start("ازيك يا رفاعي")
+        at = start("ازيك يا إيما")
     check_no_error(at)
     assert api.call_count == 0
     assert "الحمد لله" in at.chat_message[1].markdown[1].value
@@ -1959,8 +1959,8 @@ def test_front_question_gives_a_different_answer_each_time():
 def test_bank_answer_is_not_cached_and_has_no_date_below_it():
     api, mock = fake_api()
     with mock, fake_web():
-        at = start("ازيك يا رفاعي")
-        at = repeat(at, "ازيك يا رفاعي")
+        at = start("ازيك يا إيما")
+        at = repeat(at, "ازيك يا إيما")
     check_no_error(at)
     assert api.call_count == 0
     assert not at.session_state["messages"][1]["from_cache"]
@@ -1970,7 +1970,7 @@ def test_bank_answer_is_not_cached_and_has_no_date_below_it():
 def test_typing_indicator_is_css_only_and_cleared_in_every_path():
     source = open(APP, encoding="utf-8").read()
     # مؤشر بيكتب: تلات نقط بـ CSS بس، ومفيش سبينر ستريمليت اللي كان بيظهر وقت الانتظار
-    assert "t-dot" in source and "رفاعي بيكتب" in source
+    assert "t-dot" in source and "إيما بيكتب" in source
     assert "st.spinner(" not in source
     # بيتشال في كل مسار (البحث الحي، المنصب، الموديل، وفي الآخر قبل حفظ الرد)
     assert source.count("clear_typing(typing)") >= 4
@@ -2354,7 +2354,7 @@ def test_answer_gets_a_pdf_download_button():
 
 
 def test_short_answer_has_no_pdf_button():
-    api, mock = fake_api("أهلاً! أنا رفاعي.")
+    api, mock = fake_api("أهلاً! أنا إيما.")
     with mock, fake_web():
         at = start("السلام عليكم")
 
@@ -2434,7 +2434,7 @@ def test_pdf_filename_comes_from_the_question():
     import pdf_export
 
     name = pdf_export.pdf_filename("إزاي تذاكر أقل وتفتكر أكتر؟")
-    assert name.startswith("رفاعي - ") and name.endswith(".pdf")
+    assert name.startswith("إيما - ") and name.endswith(".pdf")
     assert "/" not in pdf_export.pdf_filename("سؤال/ فيه شرطة / ورموز")
 
 
@@ -2466,11 +2466,11 @@ def test_pdf_button_stays_off_for_greetings_and_small_talk():
     import app as app_module
 
     greeting = (
-        "وعليكم السلام ورحمة الله وبركاته يا صاحبي 🌟 أنا رفاعي، موجود معاك. "
+        "وعليكم السلام ورحمة الله وبركاته يا صاحبي 🌟 أنا إيما، موجود معاك. "
         "اسألني في أي حاجة في المذاكرة أو في يومك وأنا هساعدك على قد ما أقدر."
     )
     assert app_module.answer_needs_pdf("السلام عليكم", greeting) is False
-    assert app_module.answer_needs_pdf("عامل ايه يا رفاعي", greeting) is False
+    assert app_module.answer_needs_pdf("عامل ايه يا إيما", greeting) is False
     assert app_module.answer_needs_pdf("ازيك", "أنا تمام، الحمد لله. إنت عامل إيه؟") is False
     # سؤال فيه كلمة "عامل" جوه "اتعامل" مش تحية
     assert app_module._is_greeting("ازاي اتعامل مع اهلي") is False
