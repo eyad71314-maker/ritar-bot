@@ -499,3 +499,28 @@ def test_dialect_does_not_rewrite_a_word_the_user_quoted():
 def test_dialect_still_fixes_outside_the_quotes():
     fixed = guard.fix_dialect('كلمة «أيضاً» بتعني زيادة، وفهمت الدرس أيضاً.')
     assert fixed == 'كلمة «أيضاً» بتعني زيادة، وفهمت الدرس كمان.'
+
+
+def test_persian_yeh_inside_an_arabic_word_is_repaired():
+    assert guard.fix_script_mixing("وب\u06ccنعكس الضوء") == "وبينعكس الضوء"
+
+
+def test_persian_kaf_inside_an_arabic_word_is_repaired():
+    assert guard.fix_script_mixing("كلمة \u06a9بيرة") == "كلمة كبيرة"
+
+
+def test_urdu_heh_inside_an_arabic_word_is_repaired():
+    assert guard.fix_script_mixing("\u06beنا") == "هنا"
+
+
+def test_urdu_yeh_barree_is_repaired():
+    assert guard.fix_script_mixing("جاء\u06d2") == "جاءي"
+
+
+def test_persian_digits_become_arabic_digits():
+    assert guard.fix_script_mixing("العدد ۱۲۳") == "العدد ١٢٣"
+
+
+def test_correct_arabic_with_diacritics_is_untouched():
+    text = "العلمُ نورٌ والجهلُ ظلامٌ"
+    assert guard.fix_script_mixing(text) == text
