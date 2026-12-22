@@ -141,7 +141,7 @@ def looks_truncated(text):
 _LIST_SHIELD = "\u200c"
 _BULLET_LINE = re.compile(r"^[ \t]*[-*+•][ \t]+(?=\S)", re.M)
 _NUMBER_LINE = re.compile(r"^([ \t]*)(\d{1,2})([.)])[ \t]+(?=\S)", re.M)
-_INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+[*•][ \t]+")
+_INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+(?:[*•]|-)[ \t]+")
 _EMPH_OPEN = re.compile(r"\*\*[ \t]+([^*\n]{1,80}?)\*\*")
 _EMPH_CLOSE = re.compile(r"\*\*([^*\n]{1,80}?)[ \t]+\*\*")
 
@@ -295,16 +295,25 @@ _PAIRED_MATH = re.compile(r"\$\$[^$\n]{1,300}\$\$")
 _LATEX_SYMBOLS = (
     ("\\times", "×"), ("\\div", "÷"), ("\\cdot", "·"), ("\\approx", "≈"),
     ("\\leq", "≤"), ("\\le", "≤"), ("\\geq", "≥"), ("\\ge", "≥"),
-    ("\\neq", "≠"), ("\\pm", "±"), ("\\pi", "π"), ("\\left", ""),
-    ("\\right", ""),
+    ("\\neq", "≠"), ("\\pm", "±"), ("\\pi", "π"), ("\\alpha", "α"),
+    ("\\beta", "β"), ("\\theta", "θ"), ("\\lambda", "λ"), ("\\mu", "μ"),
+    ("\\Delta", "Δ"), ("\\delta", "δ"), ("\\omega", "ω"), ("\\infty", "∞"),
+    ("\\left", ""), ("\\right", ""),
 )
+_SUPERS = {"0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
+           "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "n": "ⁿ"}
+_SUBS = {"0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅",
+         "6": "₆", "7": "₇", "8": "₈", "9": "₉", "n": "ₙ"}
+_SUPER_RUN = re.compile(r"\^\{?([0-9+\-n]{1,3})\}?")
+_SUB_RUN = re.compile(r"_\{?([0-9n]{1,3})\}?")
+_TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
 _FRAC = re.compile(r"\\frac\{([^{}]{1,40})\}\{([^{}]{1,40})\}")
 
 
 def fix_math_text(text):
     """بتشيل علامات الدولار الزيادة وبتترجم أوامر لاتكس الشائعة لرموز مفهومة."""
-    if not text or ("$" not in text and "\\" not in text):
+    if not text or not any(mark in text for mark in ("$", "\\", "^", "_")):
         return text
     keep = []
 
@@ -315,6 +324,11 @@ def fix_math_text(text):
     fixed = _PAIRED_MATH.sub(hold, text)
     fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
     fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
+    fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
+    fixed = _SUPER_RUN.sub(
+        lambda m: "".join(_SUPERS.get(ch, ch) for ch in m.group(1)), fixed)
+    fixed = _SUB_RUN.sub(
+        lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
     for word, symbol in _LATEX_SYMBOLS:
         fixed = fixed.replace(word, symbol)
     fixed = fixed.replace("$", "")

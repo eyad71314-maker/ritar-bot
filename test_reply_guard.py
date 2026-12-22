@@ -235,3 +235,20 @@ def test_latex_commands_become_readable_symbols():
 
 def test_plain_text_without_math_is_unchanged():
     assert guard.fix_math_text("كلام عادي من غير رياضة.") == "كلام عادي من غير رياضة."
+
+def test_superscript_is_converted():
+    assert guard.fix_math_text("م/ث^2") == "م/ث²"
+
+
+def test_subscript_is_converted():
+    assert guard.fix_math_text("H_2O") == "H₂O"
+
+
+def test_latex_text_wrapper_is_removed():
+    assert guard.fix_math_text("\\text{القوة} = m") == "القوة = m"
+
+
+def test_inline_dash_bullet_goes_on_its_own_line():
+    text = "الجلسة الأولى: 50 دقيقة. - الجلسة الثانية: 50 دقيقة."
+    fixed = guard.fix_lists(text)
+    assert "\n\n\u200c• الجلسة الثانية" in fixed
