@@ -422,3 +422,43 @@ def test_isolate_keeps_parentheses_outside_the_marked_run():
 def test_isolate_leaves_pure_arabic_alone():
     text = "اتنين زائد اتنين يساوي أربعة"
     assert guard.isolate_formulas(text) == text
+
+
+def test_latex_arrow_does_not_reach_the_screen_as_the_word_arrow():
+    fixed = guard.fix_math_text("CH₄ + 2O₂ \\rightarrow CO₂ + 2H₂O")
+    assert "→" in fixed and "arrow" not in fixed
+
+
+def test_latex_to_and_left_arrows_are_mapped():
+    assert "→" in guard.fix_math_text("2H₂ + O₂ \\to 2H₂O")
+    assert "←" in guard.fix_math_text("x \\leftarrow 5")
+    assert "⇌" in guard.fix_math_text("A + B \\rightleftharpoons C")
+
+
+def test_latex_greek_letters_are_mapped():
+    fixed = guard.fix_math_text("\\alpha + \\beta = \\gamma")
+    assert fixed == "α + β = γ"
+
+
+def test_latex_degree_and_infinity_are_mapped():
+    assert guard.fix_math_text("الزاوية 90\\degree") .endswith("90°")
+    assert "∞" in guard.fix_math_text("المالانهاية \\infty")
+
+
+def test_an_unknown_latex_command_is_dropped_not_spelled_out():
+    fixed = guard.fix_math_text("\\foo{bar} + 3")
+    assert "foo" not in fixed and "bar" in fixed
+
+
+def test_a_formula_split_over_two_lines_is_joined():
+    assert guard.join_split_formulas("Δ\n= b² - 4ac") == "Δ = b² - 4ac"
+
+
+def test_a_formula_cut_after_a_root_is_joined_without_a_space():
+    fixed = guard.join_split_formulas("x = (-b ± √\nΔ))/(2a)")
+    assert fixed == "x = (-b ± √Δ))/(2a)"
+
+
+def test_arabic_lines_are_never_joined():
+    text = "• الحل الأول بالموجب:\nx = 3"
+    assert guard.join_split_formulas(text) == text

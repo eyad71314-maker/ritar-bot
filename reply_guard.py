@@ -301,13 +301,34 @@ _PAIRED_MATH = re.compile(r"\$\$[^$\n]{1,300}\$\$")
 # اللي بيكسر الرسم جوه معادلة: حروف عربي أو أوامر \text وأخواتها.
 _MATH_RISKY = re.compile(r"[\u0621-\u064A]|\\text|\\mathrm|\\mathbf")
 _LATEX_SYMBOLS = (
-    ("\\times", "×"), ("\\div", "÷"), ("\\cdot", "·"), ("\\approx", "≈"),
+    # الأسهم
+    ("\\rightarrow", "→"), ("\\to", "→"), ("\\leftarrow", "←"),
+    ("\\leftrightarrow", "↔"), ("\\Rightarrow", "⇒"), ("\\Leftarrow", "⇐"),
+    ("\\Leftrightarrow", "⇔"), ("\\rightleftharpoons", "⇌"),
+    ("\\uparrow", "↑"), ("\\downarrow", "↓"),
+    # الحروف اليونانية
+    ("\\alpha", "α"), ("\\beta", "β"), ("\\gamma", "γ"), ("\\Gamma", "Γ"),
+    ("\\delta", "δ"), ("\\Delta", "Δ"), ("\\epsilon", "ε"),
+    ("\\theta", "θ"), ("\\Theta", "Θ"), ("\\lambda", "λ"), ("\\Lambda", "Λ"),
+    ("\\mu", "μ"), ("\\nu", "ν"), ("\\pi", "π"), ("\\Pi", "Π"),
+    ("\\rho", "ρ"), ("\\sigma", "σ"), ("\\Sigma", "Σ"), ("\\tau", "τ"),
+    ("\\phi", "φ"), ("\\Phi", "Φ"), ("\\psi", "ψ"), ("\\omega", "ω"),
+    ("\\Omega", "Ω"),
+    # العمليات والعلاقات
+    ("\\times", "×"), ("\\div", "÷"), ("\\cdot", "·"), ("\\pm", "±"),
+    ("\\mp", "∓"), ("\\approx", "≈"), ("\\neq", "≠"), ("\\ne", "≠"),
     ("\\leq", "≤"), ("\\le", "≤"), ("\\geq", "≥"), ("\\ge", "≥"),
-    ("\\neq", "≠"), ("\\pm", "±"), ("\\pi", "π"), ("\\alpha", "α"),
-    ("\\beta", "β"), ("\\theta", "θ"), ("\\lambda", "λ"), ("\\mu", "μ"),
-    ("\\Delta", "Δ"), ("\\delta", "δ"), ("\\omega", "ω"), ("\\infty", "∞"),
-    ("\\left", ""), ("\\right", ""),
+    ("\\equiv", "≡"), ("\\propto", "∝"), ("\\sim", "∼"),
+    ("^{\\circ}", "°"), ("^\\circ", "°"),
+    ("\\degree", "°"), ("\\circ", "°"), ("\\infty", "∞"),
+    ("\\angle", "∠"), ("\\perp", "⊥"), ("\\parallel", "∥"),
+    ("\\therefore", "∴"), ("\\because", "∵"), ("\\int", "∫"),
+    ("\\sum", "Σ"), ("\\sqrt", "√"),
+    ("\\left", ""), ("\\right", ""), ("\\displaystyle", ""),
 )
+# أي أمر لاتكس فضل بعد الترتيب بيتشال بالكامل، عشان ما يوصلش للطالب كلمة
+# إنجليزي غريبة وسط المعادلة زي «arrow» أو «alpha».
+_LATEX_LEFTOVER = re.compile(r"\\[A-Za-z]{2,}(?![A-Za-z])")
 _SUPERS = {"0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
            "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "n": "ⁿ"}
 _SUBS = {"0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅",
@@ -357,8 +378,12 @@ def fix_math_text(text):
         lambda m: "".join(_SUPERS.get(ch, ch) for ch in m.group(1)), fixed)
     fixed = _SUB_RUN.sub(
         lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
-    for word, symbol in _LATEX_SYMBOLS:
+    # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
+    # «arrow» لوحده في نص المعادلة.
+    for word, symbol in sorted(_LATEX_SYMBOLS, key=lambda pair: len(pair[0]), reverse=True):
         fixed = fixed.replace(word, symbol)
+    fixed = _LATEX_LEFTOVER.sub("", fixed)
+    fixed = fixed.replace("\\\\", " ")
     fixed = fixed.replace("$", "")
     for index, span in enumerate(keep):
         fixed = fixed.replace("\u0000%d\u0000" % index, span)
@@ -391,9 +416,40 @@ def fix_address(text):
     return fixed
 
 
+# الموديل ساعات بيكتب المعادلة على سطرين: «Δ» لوحده و«= b² - 4ac» في اللي بعده،
+# أو سطر طويل بيتقطع في نصه. الصفحة بترسم كل سطر فقرة لوحده، فالطالب يشوف
+# المعادلة مقطوعة. بنلزق السطرين تاني لو الأول معادلة والتاني مكمّل ليها.
+_FORMULA_TAIL = re.compile(
+    r"[=±∓√+\-−×÷·*/^<>≤≥≠≈∞Δπ∫Σ()\[\]0-9²³⁴⁵⁶⁷⁸⁹][ \t]*$")
+_FORMULA_HEAD = re.compile(
+    r"^[ \t]*(?:[=±∓√+\-−×÷·*/^<>≤≥≠≈∞Δπ∫Σ)\]}]|\\)")
+_ARABIC_ANY = re.compile(r"[\u0621-\u064A]")
+
+
+def join_split_formulas(text):
+    """بتلزق سطر معادلة مقطوع بالسطر اللي بعده."""
+    if not text or "\n" not in text:
+        return text
+    lines = text.split("\n")
+    out = []
+    for line in lines:
+        if out and line.strip():
+            prev = out[-1]
+            head = prev.strip()
+            if (head and not _ARABIC_ANY.search(head)
+                    and _FORMULA_TAIL.search(head)
+                    and _FORMULA_HEAD.match(line)):
+                glued = prev.rstrip()[-1:] in "√([{^/*"
+                out[-1] = prev.rstrip() + ("" if glued else " ") + line.strip()
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+
 _CHECKS = (
     ("script_mixing", lambda text, first, about: fix_script_mixing(text)),
     ("math_text", lambda text, first, about: fix_math_text(text)),
+    ("split_formula", lambda text, first, about: join_split_formulas(text)),
     ("address", lambda text, first, about: fix_address(text)),
     ("spelling", lambda text, first, about: fix_spelling(text)),
     ("emphasis", lambda text, first, about: fix_emphasis(text)),
@@ -438,6 +494,7 @@ def display_text(text):
     fixed = fix_script_mixing(text)
     fixed = fix_math_letters(fixed)
     fixed = fix_math_text(fixed)
+    fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
     return tidy_spacing(fixed)
 
