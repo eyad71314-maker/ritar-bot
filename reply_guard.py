@@ -308,6 +308,9 @@ def flatten_tables(text):
     """الجدول البايظ بيتحوّل سطور مقروءة، بدل ما الطالب يشوف خطوط | على الشاشة."""
     if not text or "|" not in text:
         return text
+    import warnings as _w
+    _i = text.find("|")
+    _w.warn("[rgdiag] pipe@" + str(_i) + " ctx=" + repr(text[max(0, _i - 12):_i + 18]))
     lines = text.split("\n")
     out = []
     index = 0
