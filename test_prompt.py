@@ -78,3 +78,17 @@ def test_banned_phrase_never_appears_in_her_prompt():
 def test_app_stays_under_the_upload_limit():
     size = os.path.getsize(APP)
     assert size < 262144, f"app.py بقى {size} بايت، والحد 262144"
+
+
+def test_no_bare_vocative_like_ya_enta():
+    src = _src()
+    assert "«يا إنت»" in src
+
+
+def test_casual_talk_block_is_wired_and_opinionated():
+    src = _src()
+    assert "{PERSONA}{CONVERSATION}{CASUAL}" in src
+    assert "لو الكلام مش سؤال دراسي" in src
+    # لازم تختار رأي، وممنوع الهروب بحجة الدراسة
+    assert "ممنوع تهربي بحجة إنك للدراسة بس" in src
+    assert "الموضوع مفتوح للنقاش" in src

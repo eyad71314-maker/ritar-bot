@@ -432,8 +432,13 @@ _SPELLING_CONTEXT = (
 )
 
 
+# «بتزيد ولا بتقتل» طلعت في رد فيزياء (المفروض: ولا بتقل). القاعدة مقصورة على
+# التركيب ده بالظبط، عشان «قتل» كلمة حقيقية ومنفعش نغيّرها في أي سياق تاني.
+_UP_DOWN_SLIP = re.compile(r"(?<=بتزيد ولا )بتقتل")
+
+
 def _fix_context_spelling(text):
-    fixed = text
+    fixed = _UP_DOWN_SLIP.sub("بتقل", text)
     for wrong, right, followers in _SPELLING_CONTEXT:
         follow = "|".join(followers)
         pattern = "(?<![%s])([وفبلك]?)%s(\\s+)((?:ف|و|ب|ل)?)(%s)(?![%s])" % (

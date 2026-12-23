@@ -1123,3 +1123,15 @@ def test_pure_arabic_is_untouched_by_the_script_rule():
 def test_cjk_still_removed_next_to_arabic():
     fixed = guard.fix_script_mixing("الكلمة دي 中文 جوه جملة عربية")
     assert "中文" not in fixed
+
+
+def test_up_down_slip_fixed_in_the_speed_sentence():
+    text = "وطالما السرعة مش بتزيد ولا بتقتل، يبقى التسارع صفر."
+    fixed = guard.fix_spelling(text)
+    assert "ولا بتقل" in fixed
+    assert "بتقتل" not in fixed
+
+
+def test_the_word_kill_is_left_alone_elsewhere():
+    text = "القطة بتقتل الفار."
+    assert guard.fix_spelling(text) == text
