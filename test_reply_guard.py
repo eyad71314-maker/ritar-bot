@@ -796,3 +796,18 @@ def test_worked_example_keeps_its_steps_separate():
     out = guard.expand_equations(guard.display_text(text))
     assert out.count("\u200c.") == 3
     assert "10 2" not in out and "10) 3" not in out
+
+
+def test_two_arabic_labelled_equations_split_into_two_blocks():
+    out = guard.expand_equations(guard.display_text("الطاقة = 20 × 5 الطاقة = 100 J"))
+    assert out == "الطاقة = 20 × 5\n\nالطاقة = 100 J"
+
+
+def test_equation_with_equals_is_not_glued_to_a_previous_number():
+    out = guard.expand_equations(guard.display_text("الطاقة الحركية = 0.5 × 20 × 5^2 الطاقة الحركية = 250 J"))
+    assert out.count("\n\n") == 1
+
+
+def test_a_single_equation_chain_stays_on_one_line():
+    text = "المسافة = 5 م/ث × 4 ث = 20 م"
+    assert guard.expand_equations(guard.display_text(text)) == text

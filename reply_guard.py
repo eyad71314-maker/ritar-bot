@@ -961,6 +961,13 @@ def _expand_line(line):
     pieces = []
     for first, last in spans:
         before = line[cursor:first].strip(EDGE_CHARS)
+        span = line[first:last]
+        # «الطاقة = 20 × 5 الطاقة = 100»: الكلمة اللي قبل معادلة بادئة بـ= هي
+        # عنوانها، فبتلزق فيها بدل ما تتلزق في المعادلة اللي قبلها.
+        if before and span.lstrip().startswith(("=", "×", "÷", "±")):
+            pieces.append(before + " " + span)
+            cursor = last
+            continue
         if before:
             # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
             k = first - 1
@@ -994,7 +1001,9 @@ def _expand_line(line):
         if marker:
             final.append(marker + rest.strip())
             continue
-        if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
+        # قطعة فيها = دي معادلة كاملة، مش وحدة ملزوقة برقم: متتلزقش في اللي قبلها.
+        if (final and "=" not in piece and final[-1][-1:].isdigit()
+                and len(piece.split()[0]) <= 6):
             final[-1] += " " + piece
         else:
             final.append(piece)
