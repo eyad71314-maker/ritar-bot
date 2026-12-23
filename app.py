@@ -3075,6 +3075,8 @@ LIVE_WHEN_WORDS = (
     "هيمطر", "هتمطر", "today", "tomorrow", "now",
 )
 # سؤال شرح مش سؤال رقم: لو فيه واحدة من دي بنسيبها للبحث والموديل
+LIVE_NOT_SCORE_WORDS = ("حكم", "الحكم", "تذاكر", "تذكرة", "موعد", "تشكيل", "هداف",
+                        "قناة", "ملعب", "الملعب")
 LIVE_EXPLAIN_WORDS = (
     "ليه", "إزاي", "ازاي", "اشرح", "اشرحي", "يعني إيه", "يعني ايه", "الفرق بين",
     "قصة", "معلومات عن", "تاريخ الذهب", "why", "how to", "explain",
@@ -3128,6 +3130,10 @@ def live_kinds(question):
         return {"time"}
     # ماتش لفريق معروف، أو ترتيب الدوري
     if "sports" in kinds and not any(name in text for name in SPORTS_TEAMS):
+        kinds.discard("sports")
+    # سؤال عن الحكم أو الموعد أو التذاكر مش سؤال نتيجة: المصدر مش بيرجّعها،
+    # فكان بيرد بقايمة أرقام لآخر ماتش تاني بدل ما يقول إنه مش عارف.
+    if "sports" in kinds and any(word in text for word in LIVE_NOT_SCORE_WORDS):
         kinds.discard("sports")
     if "table" in kinds and not any(word in text for word in ("ترتيب", "جدول")):
         kinds.discard("table")

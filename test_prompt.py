@@ -105,3 +105,10 @@ def test_bank_ties_rotate_instead_of_always_first():
     # سؤال ليه أكتر من إجابة محفوظة كان بياخد أول واحدة دايمًا
     src = _src()
     assert 'pick = getattr(reply_guard, "rotate_tied", None)' in src
+
+
+def test_referee_and_ticket_questions_do_not_hit_the_score_path():
+    # سؤال عن حكم الماتش كان بيرد بقايمة أرقام لآخر ماتش تاني
+    src = _src()
+    assert "LIVE_NOT_SCORE_WORDS" in src
+    assert "LIVE_NOT_SCORE_WORDS)" in src
