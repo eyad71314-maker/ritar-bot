@@ -856,3 +856,11 @@ def test_stray_english_or_becomes_aw():
 
 def test_latin_word_next_to_arabic_gets_a_space():
     assert guard.display_text("بيدرس ExcelوPython") == "بيدرس Excel وPython"
+
+
+def test_truncated_taala_becomes_taala():
+    assert guard.display_text("تعل نتعرف على كل طريقة") == "تعالى نتعرف على كل طريقة"
+
+
+def test_taala_phrase_keeps_its_prefix():
+    assert guard.display_text("وتعل نتعرف على الفرق") == "وتعالى نتعرف على الفرق"

@@ -357,6 +357,9 @@ _SPELLING = (
     ("الأن", "الآن"),
     ("إنشاء الله", "إن شاء الله"),
     ("انشاء الله", "إن شاء الله"),
+    ("تعل نتعرف", "تعالى نتعرف"),
+    ("تعل نتكلم", "تعالى نتكلم"),
+    ("تعل نشوف", "تعالى نشوف"),
 )
 
 
@@ -747,6 +750,8 @@ def display_text(text):
     fixed = fix_math_letters(fixed)
     fixed = fix_math_text(fixed)
     fixed = fix_dialect(fixed)
+    # الإملاء كان بيتصلّح في الرد المحفوظ بس، فالشاشة كانت بتعرض الغلطة زي ما هي.
+    fixed = fix_spelling(fixed)
     fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
     fixed = strip_bidi_marks(fixed)
