@@ -864,3 +864,18 @@ def test_truncated_taala_becomes_taala():
 
 def test_taala_phrase_keeps_its_prefix():
     assert guard.display_text("وتعل نتعرف على الفرق") == "وتعالى نتعرف على الفرق"
+
+
+def test_value_in_brackets_stays_on_one_line():
+    out = guard.expand_equations("• المقاومة (R = 5) أوم.")
+    assert "\n\n" not in out and "R = 5" in out
+
+
+def test_bracketed_value_keeps_its_full_stop():
+    out = guard.expand_equations("• التيار (I = 3) أمبير.")
+    assert out.rstrip().endswith("أمبير.")
+
+
+def test_midline_numbered_step_still_splits():
+    out = guard.expand_equations("V = 10 2. طبق في القانون")
+    assert len(out.split("\n\n")) == 2

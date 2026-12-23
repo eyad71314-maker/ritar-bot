@@ -980,13 +980,33 @@ def expand_equations(text):
 
 
 _MID_LIST = re.compile(r"(?<=\s)(?=\d{1,2}[.)]\s)")
+_MID_LIST_AT = re.compile(r"\d{1,2}[.)]\s")
+
+
+def _split_mid_list(line):
+    """بيقسم السطر عند أرقام البنود اللي جواه، وبيسيب أي رقم جوه قوس مكانه.
+
+    «المقاومة (R = 5) أوم»: الرقم 5 ورا قوس فاتح مش بند في قايمة،
+    وكان بيتقطع لـ«(R =» و«5) أوم».
+    """
+    parts, start, level = [], 0, 0
+    for i, ch in enumerate(line):
+        if ch in "([{":
+            level += 1
+        elif ch in ")]}":
+            level = max(0, level - 1)
+        elif level == 0 and i > start and line[i - 1] == " " and _MID_LIST_AT.match(line, i):
+            parts.append(line[start:i])
+            start = i
+    parts.append(line[start:])
+    return parts
 
 
 def _expand_line(line):
     """بلوكات سطر واحد: بتفصل المعادلات عن الكلام العربي."""
     # «V = 10 2. طبق في القانون»: رقم البند اللي جوه السطر بيبدأ بلوك جديد،
     # وإلا بيتلزق في المعادلة ويبان «V = 10 2».
-    parts = _MID_LIST.split(line)
+    parts = _split_mid_list(line)
     if len(parts) > 1:
         out = []
         for part in parts:
@@ -1025,7 +1045,8 @@ def _expand_line(line):
             pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
         pieces.append(line[first:last])
         cursor = last
-    after = line[cursor:].strip(EDGE_CHARS)
+    # نقطة آخر الجملة بتاعة السطر بتفضل معاه: «(R = 5) أوم.» مكانتش تخسر النقطة.
+    after = line[cursor:].lstrip(EDGE_CHARS).rstrip()
     if after:
         pieces.append(after)
     # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
