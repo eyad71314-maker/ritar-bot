@@ -905,9 +905,32 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
     return _restore(tidy_spacing(fixed), spans), fired
 
 
+# التعريف بنفسها مسموح في أول رسالة بس، وبس لو كانت الرسالة تحية أو سؤال عنها.
+# إياد: «لو حد جه سأل سؤال على طول تجاوبه وتتفاعل معاه من غير ما تعرف نفسها».
+_GREETINGS = ("السلام عليكم", "سلام عليكم", "السلامو عليكم", "وعليكم السلام",
+              "ازيك", "إزيك", "ازايك", "إزايك", "عاملة ايه", "عامله ايه",
+              "اخبارك", "أخبارك", "صباح الخير", "مساء الخير", "هاي", "هالو",
+              "اهلا", "أهلا", "أهلاً", "اهلين", "أهلين", "hello", "hi")
+
+
+def wants_greeting(question):
+    """هل أول رسالة كانت تحية؟ (ساعتها بس تعرّف بنفسها)"""
+    text = (question or "").strip().lower()
+    if not text:
+        return False
+    if any(word in text for word in _GREETINGS):
+        return True
+    # «هاي» و«hi» ممكن يكونوا جزء من كلمة، فبنقبلهم لو الرسالة نفسها تحية قصيرة
+    return len(text) <= 12 and any(word == text for word in ("hi", "hello", "هاي"))
+
+
 def guard_answer(pieces, history, question):
-    """بيمشي الحارس على حتت الرد اللي اتجمّعت، وبيرجّع (النص، الفحوص)."""
-    return apply_guard("".join(pieces).strip(), not history, wants_self_info(question))
+    """بيمشي الحارس على حتت الرد اللي اتجمّعت، وبيرجّع (النص، الفحوص).
+
+    التعريف بنفسها بيتسيب بس في أول رسالة، وبس لو كانت تحية أو سؤال عنها.
+    """
+    intro_allowed = (not history) and (wants_greeting(question) or wants_self_info(question))
+    return apply_guard("".join(pieces).strip(), intro_allowed, wants_self_info(question))
 
 
 _NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي"})

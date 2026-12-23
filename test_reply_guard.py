@@ -1075,3 +1075,30 @@ def test_intro_is_not_injected_when_the_model_skipped_it():
     text = "بتحصل لخبطة في الأول، بس الفكرة إننا بنوازن عشان قانون بقاء الكتلة."
     fixed, _fired = guard.apply_guard(text, first_reply=True)
     assert "أنا إيما" not in fixed
+
+
+# التعريف مسموح في أول رسالة بس، وبس لو كانت تحية أو سؤال عنها
+def test_no_intro_when_the_first_message_is_a_direct_question():
+    answer = "أنا إيما، مساعدتك في المذاكرة. بنوازن عشان قانون حفظ الكتلة."
+    fixed, _fired = guard.guard_answer([answer], (), "مش فاهم ليه بنوازن المعادلة؟")
+    assert not fixed.startswith("أنا إيما")
+    assert "بنوازن عشان قانون حفظ الكتلة" in fixed
+
+
+def test_intro_kept_when_the_first_message_is_a_greeting():
+    answer = "أنا إيما، مساعدتك في المذاكرة. أهلاً بيك، نبدأ منين؟"
+    fixed, _fired = guard.guard_answer([answer], (), "السلام عليكم")
+    assert fixed.startswith("أنا إيما")
+
+
+def test_intro_kept_when_the_first_message_asks_who_she_is():
+    answer = "أنا إيما، مساعدتك في المذاكرة. اتعملت عشان أساعدك."
+    fixed, _fired = guard.guard_answer([answer], (), "انتي مين؟")
+    assert fixed.startswith("أنا إيما")
+
+
+def test_greeting_detector():
+    assert guard.wants_greeting("السلام عليكم")
+    assert guard.wants_greeting("إزيك يا إيما")
+    assert guard.wants_greeting("هاي")
+    assert not guard.wants_greeting("مش فاهم ليه بنوازن المعادلة؟")

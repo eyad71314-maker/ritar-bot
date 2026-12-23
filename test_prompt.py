@@ -50,9 +50,20 @@ def test_the_old_straight_to_the_point_rule_is_gone():
 def test_self_intro_is_first_reply_only():
     src = _src()
     # إياد: تعرّف بنفسها في أول مسج بس، وبعد كده لأ
-    assert "أول رد في المحادثة بس" in src
+    # التعريف مسموح في أول رسالة بس، وبس لو كانت تحية أو سؤال عنها
+    assert "لو أول رسالة سؤال مباشر" in src
+    assert "«السلام عليكم»، «إزيك»، «هاي»" in src
     assert "«أنا إيما، مساعدتك في المذاكرة»" in src
-    assert "في أي رد تاني ما تعرّفيش بنفسك" in src
+
+
+def test_opening_line_must_vary():
+    src = _src()
+    assert "ممنوع تكرري نفس الافتتاحية" in src
+
+
+def test_length_follows_the_question():
+    src = _src()
+    assert "قدّري طول الرد على قد السؤال" in src
 
 
 def test_banned_phrase_never_appears_in_her_prompt():
