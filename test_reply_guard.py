@@ -811,3 +811,32 @@ def test_equation_with_equals_is_not_glued_to_a_previous_number():
 def test_a_single_equation_chain_stays_on_one_line():
     text = "المسافة = 5 م/ث × 4 ث = 20 م"
     assert guard.expand_equations(guard.display_text(text)) == text
+
+
+def test_a_sentence_is_not_split_inside_parentheses():
+    text = "2. التعويض بالقيم المعطاة (الكتلة = 20 كجم، السرعة = 5 م/ث)"
+    out = guard.expand_equations(guard.display_text(text))
+    assert out.count("\n\n") == 0
+    assert "= 20 كجم" in out
+
+
+def test_three_latin_equations_split_after_a_superscript():
+    text = "KE = (1)/(2) m v² KE = (1)/(2) × 20 × 5² KE = 10 × 25"
+    out = guard.expand_equations(guard.display_text(text))
+    assert out.count("\n\n") == 2
+
+
+def test_worked_steps_separated_by_arrows_become_blocks():
+    text = "مثال: ٣ س - ٥ = ١٠ ← ٣ س = ١٥ ← س = ٥."
+    out = guard.expand_equations(guard.display_text(text))
+    assert out == "مثال: ٣ س - ٥ = ١٠\n\n٣ س = ١٥\n\nس = ٥."
+
+
+def test_chemistry_arrow_is_not_a_step_split():
+    text = "H₂ + O₂ → H₂O"
+    assert guard.expand_equations(guard.display_text(text)) == text
+
+
+def test_superscript_is_not_orphaned_from_its_letter():
+    out = guard.expand_equations(guard.display_text("a^m × a ⁿ = a^(m+n)"))
+    assert out.count("\n\n") == 0 and "ⁿ" in out

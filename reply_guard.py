@@ -875,9 +875,26 @@ EDGE_CHARS = " .,:،;"
 LIST_MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)]|[\u0660-\u0669]+[.)])\s+")
 
 
+def _paren_depth(line):
+    """عمق الأقواس عند كل حرف: بنستخدمه عشان منقطعش جملة جوه قوس."""
+    depth = []
+    level = 0
+    for ch in line:
+        if ch in "([{":
+            depth.append(level)
+            level += 1
+        elif ch in ")]}":
+            level = max(0, level - 1)
+            depth.append(level)
+        else:
+            depth.append(level)
+    return depth
+
+
 def _equation_spans(line):
     """بترجّع مكان كل معادلة حقيقية جوه السطر (بداية ونهاية)."""
     spans = []
+    depths = _paren_depth(line)
     index, size = 0, len(line)
     while index < size:
         if line[index] in MATH_CHARS:
@@ -890,8 +907,10 @@ def _equation_spans(line):
             while last > first and line[last - 1] in EDGE_CHARS:
                 last -= 1
             core = line[first:last]
+            inside = depths[first] > 0 if first < len(depths) else False
             if (len(core) >= 4 and any(ch in MATH_STRONG for ch in core)
-                    and (ISO_LATIN.search(core) or ISO_DIGIT.search(core))):
+                    and (ISO_LATIN.search(core) or ISO_DIGIT.search(core))
+                    and not inside):
                 spans.append((first, last))
             index = stop
         else:
@@ -993,6 +1012,14 @@ def _expand_line(line):
             merged[-1] = merged[-1] + " " + piece
         else:
             merged.append(piece)
+    # قطعة بتبدأ بأس علوي (a ⁿ) هي تكملة للكلمة اللي قبلها، مش بلوك جديد.
+    glued = []
+    for piece in merged:
+        if glued and piece[:1] in "²³¹⁰⁴⁵⁶⁷⁸⁹ⁿ":
+            glued[-1] = glued[-1].rstrip() + piece
+        else:
+            glued.append(piece)
+    merged = glued
     final = []
     for piece in merged:
         # نقطة قايمة («2. طبق في القانون») بعد معادلة بتنتهي برقم مش تكملة
@@ -1002,7 +1029,9 @@ def _expand_line(line):
             final.append(marker + rest.strip())
             continue
         # قطعة فيها = دي معادلة كاملة، مش وحدة ملزوقة برقم: متتلزقش في اللي قبلها.
-        if (final and "=" not in piece and final[-1][-1:].isdigit()
+        # «الطاقة = 100» معادلة كاملة؛ «كتلة مول = ...» جوه جملة طويلة مش معادلة.
+        eq = "=" in piece and len(piece.split("=")[0]) <= 20
+        if (final and not eq and final[-1][-1:].isdigit()
                 and len(piece.split()[0]) <= 6):
             final[-1] += " " + piece
         else:
@@ -1010,11 +1039,16 @@ def _expand_line(line):
     return final
 
 
-_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]])\s+(?=[A-Z][A-Za-z]?\s*=)")
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=)")
 
 
 def split_two_equations(line):
     """بترجّع حتتين لو السطر فيه معادلتين واضحتين، وإلا None."""
+    # سهم الخطوات («٣ س = ١٥ ← س = ٥»): كل خطوة بتبقى بلوك لوحدها.
+    if "←" in (line or ""):
+        steps = [part.strip() for part in (line or "").split("←") if part.strip()]
+        if len(steps) > 1:
+            return steps
     parts = _SPLIT_BOUNDARY.split(line or "")
     if len(parts) < 2:
         return None
