@@ -73,6 +73,9 @@ def _load_app():
 
 
 APP = _load_app()
+# الدوال الحيّة نفسها بقت في live_answers.py، والفيكستures لازم تتحقن هناك
+# مش في app.py، وإلا الفحص بيسيب الشبكة الحقيقية تشتغل من غير ما حد ياخد باله.
+LIVE = sys.modules["live_answers"]
 
 
 def _fake_sources():
@@ -112,16 +115,16 @@ def _fake_sources():
 def _ask(question, **patches):
     saved = {}
     for name, value in _fake_sources().items():
-        saved[name] = APP[name]
-        APP[name] = value
+        saved[name] = getattr(LIVE, name)
+        setattr(LIVE, name, value)
     for name, value in patches.items():
-        saved[name] = APP[name]
-        APP[name] = value
+        saved[name] = getattr(LIVE, name)
+        setattr(LIVE, name, value)
     try:
         return APP["live_numbers_answer"](question)
     finally:
         for name, value in saved.items():
-            APP[name] = value
+            setattr(LIVE, name, value)
 
 
 def _english(question):
@@ -163,19 +166,19 @@ def test_english_lines_stay_english_for_every_kind():
     الأنواع بتتحقن على طول عشان الفحص يبقى على شكل السطر، مش على كلمات المفتاح:
     "عدد سكان" و"آخر ماتش" و"ترتيب" لسه عربي، فسؤال إنجليزي عادي مش بيوصلهم.
     """
-    saved = APP["live_kinds"]
+    saved = LIVE.live_kinds
     cases = ((("population",), "What is the population of Egypt?", "Population of Egypt"),
              (("sports",), "What was the last Al Ahly match?", "Last match for Al Ahly"),
              (("table",), "Egyptian Premier League table", "table (top 5)"),
              (("cup",), "Champions League results", "Champions League results"))
     try:
         for kinds, question, expected in cases:
-            APP["live_kinds"] = lambda q, k=kinds: set(k)
+            LIVE.live_kinds = lambda q, k=kinds: set(k)
             text = _english(question)
             assert not ARABIC.search(text), (question, text)
             assert expected in text, (question, text)
     finally:
-        APP["live_kinds"] = saved
+        LIVE.live_kinds = saved
 
 
 def test_arabic_answers_stay_arabic_and_never_turn_english():
@@ -278,3 +281,17 @@ def test_an_english_city_name_is_not_answered_with_cairo():
 def test_an_arabic_weather_question_still_picks_the_arabic_city():
     city, coords = APP["pick_city"]("الطقس في اسكندرية بكرة؟")
     assert coords == APP["CITY_COORDS"]["الإسكندرية"], city
+
+def test_the_live_module_keeps_the_same_helpers_as_the_app():
+    """النسخة اللي في live_answers.py لازم تطابق اللي في app.py، وإلا الاتنين يفرقوا.
+
+    الدوال دي صغيرة ومتكررة في الملفين عشان الموديول يبقى مستقل؛ الفحص ده بيمسك
+    أي اختلاف بينهم قبل ما يبان في رد.
+    """
+    import datetime
+    when = datetime.datetime(2026, 12, 23, 21, 45)
+    assert LIVE.format_reply_time(when) == APP["format_reply_time"](when)
+    assert LIVE.format_reply_time(when, include_year=True) == APP["format_reply_time"](
+        when, include_year=True)
+    for text in ("hello", "ازيك", "PDF إنجليزي", ""):
+        assert LIVE.is_latin_text(text) == APP["is_latin_text"](text), text

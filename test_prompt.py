@@ -19,6 +19,12 @@ def _src():
         source = handle.read()
     with open(PROMPTS, encoding="utf-8") as handle:
         source += "\n" + handle.read()
+    # طبقة الأرقام الحيّة اتنقلت لملف لوحده، والفحوص اللي بتدور على كلماتها
+    # لازم تقرا الملف ده كمان وإلا بتدور في المكان الغلط.
+    live = os.path.join(HERE, "live_answers.py")
+    if os.path.exists(live):
+        with open(live, encoding="utf-8") as handle:
+            source += "\n" + handle.read()
     return source
 
 
@@ -112,3 +118,10 @@ def test_referee_and_ticket_questions_do_not_hit_the_score_path():
     src = _src()
     assert "LIVE_NOT_SCORE_WORDS" in src
     assert "LIVE_NOT_SCORE_WORDS)" in src
+
+def test_english_question_bubble_gets_its_own_ltr_marker():
+    """سؤال الطالب بالإنجليزي لازم يتقرا LTR من غير ما الأفاتار يتنقل."""
+    src = _src()
+    assert "msg-latin-user" in src
+    assert ':has(.msg-latin-user) p' in src
+    assert 'msg["role"] == "user" and is_latin_text' in src

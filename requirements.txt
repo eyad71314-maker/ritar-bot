@@ -21,3 +21,4 @@ fonttools
 # rebuild 2026-12-23 22:38 (language: live templates EN + user bubble LTR)
 # rebuild 2026-12-23 23:47 (live: english weather trigger + english city names)
 # rebuild 2026-12-24 00:47 (pdf gate: english weather words)
+# rebuild 2026-12-24 (structural: live layer moved to live_answers.py)
