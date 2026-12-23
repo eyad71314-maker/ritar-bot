@@ -50,9 +50,9 @@ def test_the_old_straight_to_the_point_rule_is_gone():
 def test_self_intro_is_first_reply_only():
     src = _src()
     # إياد: تعرّف بنفسها في أول مسج بس، وبعد كده لأ
-    assert "عرّفي بنفسك مرة واحدة بس، في أول رد في المحادثة" in src
-    assert "«أنا إيما»" in src
-    assert "من تاني رد ما تعرّفيش بنفسك" in src
+    assert "أول رد في المحادثة بس" in src
+    assert "«أنا إيما، مساعدتك في المذاكرة»" in src
+    assert "في أي رد تاني ما تعرّفيش بنفسك" in src
 
 
 def test_banned_phrase_never_appears_in_her_prompt():
