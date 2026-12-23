@@ -236,7 +236,11 @@ def fix_emphasis(text):
     if not text:
         return text
     fixed = _EMPH_OPEN.sub(r"**\1**", text)
-    return _EMPH_CLOSE.sub(_close_bold, fixed)
+    fixed = _EMPH_CLOSE.sub(_close_bold, fixed)
+    # علامات التغليظ كانت بتفضل ظاهرة للطالب («x - y = 2 **» و«الخطوة الأولى:**»)
+    # لما علامات العزل حوالين النص العربي تفصل بين الفتح والقفل. النص هو المهم،
+    # فالنجمتين بتتشالوا خالص.
+    return fixed.replace("**", "")
 
 
 def _close_bold(match):
@@ -817,6 +821,7 @@ def display_text(text):
     fixed = fix_math_letters(fixed)
     fixed = fix_math_text(fixed)
     fixed = fix_subscripts(fixed)
+    fixed = fix_emphasis(fixed)
     fixed = fix_dialect(fixed)
     # الإملاء كان بيتصلّح في الرد المحفوظ بس، فالشاشة كانت بتعرض الغلطة زي ما هي.
     fixed = fix_spelling(fixed)
@@ -1164,7 +1169,7 @@ def _expand_line(line):
     return final
 
 
-_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=)")
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=|[a-z]\s*=)")
 
 
 def split_two_equations(line):

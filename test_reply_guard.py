@@ -122,15 +122,15 @@ def test_apply_guard_reports_lists():
 
 
 def test_space_before_closing_bold_marker_is_moved_out():
-    assert guard.fix_emphasis("**السبت: ** المادة الأولى") == "**السبت:** المادة الأولى"
+    assert guard.fix_emphasis("**السبت: ** المادة الأولى") == "السبت: المادة الأولى"
 
 
 def test_space_after_opening_bold_marker_is_moved_out():
-    assert guard.fix_emphasis("** السبت:** المادة") == "**السبت:** المادة"
+    assert guard.fix_emphasis("** السبت:** المادة") == "السبت: المادة"
 
 
-def test_clean_bold_is_left_alone():
-    assert guard.fix_emphasis("**السبت:** المادة") == "**السبت:** المادة"
+def test_clean_bold_loses_its_markers():
+    assert guard.fix_emphasis("**السبت:** المادة") == "السبت: المادة"
 
 
 def test_line_breaks_survive_repeated_sentence_check():
@@ -988,3 +988,17 @@ def test_ionic_charge_signs_become_superscripts():
 def test_a_subscript_followed_by_a_superscript_still_converts():
     text, _ = guard.apply_guard("SO_4²⁻", first_reply=False)
     assert text == "SO₄²⁻"
+
+
+def test_bold_markers_never_reach_the_screen():
+    assert "**" not in guard.display_text("x - y = 2 **\n\nالخطوة الأولى:** هنجمع")
+
+
+def test_bold_markers_are_removed_from_the_saved_answer():
+    text, _ = guard.apply_guard("x - y = 2 **\n\nالخطوة الأولى:** هنجمع", first_reply=False)
+    assert "**" not in text
+
+
+def test_two_equations_with_a_lowercase_variable_split():
+    out = guard.isolate_formulas(guard.expand_equations(guard.apply_guard("x = (9)/(3) x = 3", first_reply=False)[0]))
+    assert out.count("\n\n") == 1
