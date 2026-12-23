@@ -1,0 +1,990 @@
+"""حارس الردود: فحص واحد بيمشي على كل رد قبل ما يظهر للمستخدم.
+
+كل فحص هنا مستقل، وبيرجّع النص بعد التصليح ومعاه اسمه لو اشتغل، عشان نقدر
+نراجع بعدين أي فحص بيضرب أكتر من التاني. مفيش أي نداء للموديل هنا: كله شغل
+نص محلي، مجاني وسريع.
+"""
+
+import re
+import unicodedata
+# بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
+print("[emma:rg] build r31 tables+htmlbreak")
+
+ARABIC = "\u0600-\u06FF\u0750-\u077F"
+FOREIGN = "\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF\u00C0-\u024F"
+
+# الحروف الأجنبية اللي بتشبه حرف عربي، وبنرجّعها لحرفها
+CONFUSABLES = {
+    "М": "م", "м": "م", "И": "ي", "и": "ي", "Й": "ي", "й": "ي",
+    "О": "و", "о": "و", "Н": "ه", "н": "ه", "Т": "ط", "т": "ط",
+    "В": "ب", "в": "ب", "К": "ك", "к": "ك", "С": "س", "с": "س",
+    "Р": "ر", "р": "ر", "Л": "ل", "л": "ل", "А": "ا", "а": "ا",
+    "Е": "ي", "е": "ي", "У": "ي", "у": "ي", "Х": "خ", "х": "خ",
+    "З": "ز", "з": "ز", "Б": "ب", "б": "ب", "Г": "غ", "г": "غ",
+    "Д": "د", "д": "د", "П": "ب", "п": "ب", "Ф": "ف", "ф": "ف",
+    "Ц": "ص", "ц": "ص", "Ч": "ج", "ч": "ج", "Ш": "ش", "ш": "ش",
+    "Щ": "ش", "щ": "ش", "Ж": "ج", "ж": "ج", "Э": "ي", "э": "ي",
+    "Я": "ي", "я": "ي", "Ю": "ي", "ю": "ي",
+    "α": "ا", "β": "ب", "γ": "غ", "δ": "د", "ε": "ي", "ζ": "ز",
+    "η": "ه", "θ": "ث", "ι": "ي", "κ": "ك", "λ": "ل", "μ": "م",
+    "ν": "ن", "ξ": "س", "ο": "و", "π": "ب", "ρ": "ر", "σ": "س",
+    "ς": "س", "τ": "ط", "υ": "ي", "φ": "ف", "χ": "خ", "ψ": "س",
+    "ω": "و",
+}
+
+# حروف عربية الشكل بس مش عربية: الفارسي والأوردو بيستخدموا نفس الشكل بحروف
+# تانية (ی ک ہ ے)، والموديل ساعات بيسرّبها وسط كلمة عربية فتبان غلط مطبعي.
+# بنرجّعها لحرفها العربي مهما كان موقعها، لأنها عمرها ما تكون صح في كلام مصري.
+ARABIC_LOOKALIKES = {
+    "\u067e": "ب",  # پ
+    "\u0686": "ج",  # چ
+    "\u0698": "ز",  # ژ
+    "\u06a9": "ك",  # ک
+    "\u06aa": "ك",  # ڪ
+    "\u06ab": "ك",  # ګ
+    "\u06af": "ك",  # گ
+    "\u0679": "ت",  # ٹ
+    "\u0688": "د",  # ڈ
+    "\u0691": "ر",  # ڑ
+    "\u06ba": "ن",  # ں
+    "\u06c1": "ه",  # ہ
+    "\u06be": "ه",  # ھ
+    "\u06d5": "ه",  # ە
+    "\u06c0": "ه",  # ۀ
+    "\u06c3": "ة",  # ۃ
+    "\u06cc": "ي",  # ی
+    "\u06d2": "ي",  # ے
+    "\u06d0": "ي",  # ې
+    "\u06cd": "ي",  # ۍ
+    "\u0671": "ا",  # ٱ
+    "\u0672": "ا",  # ٲ
+    "\u0673": "ا",  # ٳ
+    "\u06a4": "ف",  # ڤ
+    "\u06a8": "ق",  # ڨ
+    "\u06c6": "و",  # ۆ
+    "\u06c8": "و",  # ۈ
+    "\u06f0": "٠", "\u06f1": "١", "\u06f2": "٢", "\u06f3": "٣", "\u06f4": "٤",
+    "\u06f5": "٥", "\u06f6": "٦", "\u06f7": "٧", "\u06f8": "٨", "\u06f9": "٩",
+}
+_LOOKALIKE = re.compile("[%s]" % "".join(ARABIC_LOOKALIKES))
+
+
+def fix_arabic_lookalikes(text):
+    """بترجّع الحروف الفارسية/الأوردو اللي شكلها عربي لحرفها العربي."""
+    if not text or not _LOOKALIKE.search(text):
+        return text
+    return _LOOKALIKE.sub(lambda m: ARABIC_LOOKALIKES[m.group(0)], text)
+
+
+_RUN = re.compile("([%s]{1,6})(?=[%s])" % (FOREIGN, ARABIC))
+_HAS_ARABIC = re.compile("[%s]" % ARABIC)
+
+# علامة إن الرد كمل: نقطة أو علامة استفهام أو تعجب أو نقطتين أو قوس مقفول
+_END = ".:!?؟؛…،\"»)]"
+
+# الرد اللي اتقطع مرتين ورا بعض بنقوله للطالب بصراحة
+MSG_STREAM_BROKEN = "معلش، الرد اتقطع في النص. جرّب تسأل تاني وأنا أكمّل معاك."
+
+# علامة بتقول للصفحة تمسح اللي ظهر وتكتب الرد الجديد بدله
+STREAM_RESET = object()
+
+
+def fix_script_mixing(text):
+    """بيصلّح الكلمات العربية اللي فيها حروف أجنبية، وبيشيل اللي ميتصلحش."""
+    if not text:
+        return text
+    text = fix_arabic_lookalikes(text)
+
+    def repair(match):
+        run = match.group(1)
+        # الحروف الأجنبية الملزوقة في حرف عربي = كلمة عربية بايظة، بنصلّحها
+        return "".join(CONFUSABLES.get(char, "") for char in run)
+
+    return _RUN.sub(repair, text)
+
+
+def tidy_spacing(text):
+    """مسافات مكررة، مسافة قبل علامة ترقيم، وأقواس أو علامات اقتباس مفتوحة."""
+    if not text:
+        return text
+    fixed = re.sub(r"[ \t]{2,}", " ", text)
+    fixed = re.sub(r"[ \t]+([،.:!?؟؛…])", r"\1", fixed)
+    # مبنحطّش مسافة بعد الترقيم لو اللي بعده علامة تنسيق، وإلا التغليظ بيتكسر
+    # وعلامات النجمة بتظهر للمستخدم زي ما هي.
+    fixed = re.sub(r"([،.:!?؟؛…])(?=[^\s\d*•_`])", r"\1 ", fixed)
+    for opener, closer in (("(", ")"), ("[", "]"), ("«", "»"), ('"', '"')):
+        if fixed.count(opener) > fixed.count(closer):
+            fixed = fixed.rstrip() + closer
+    fixed = re.sub(r"\n{3,}", "\n\n", fixed)
+    return fixed
+
+
+def drop_repeated_sentences(text):
+    """جملة اتكررت مرتين ورا بعض أو في نفس الرد، بنسيب واحدة بس."""
+    if not text:
+        return text
+    # بنقسّم وبنسيب الفواصل زي ما هي (مسافات وأسطر جديدة)، عشان شكل الرد
+    # ميتغيّرش: لو جمعنا الحتت بمسافة واحدة، كل سطر جديد في الرد بيتلزق في اللي
+    # قبله والقوايم بتطلع كلام متواصل من غير أرقام ولا نقط.
+    tokens = re.split(r"(?<=[.!?؟])(\s+)", text)
+    seen = set()
+    kept = []
+    for token in tokens:
+        if not token.strip():
+            kept.append(token)
+            continue
+        key = re.sub(r"\s+", " ", token).strip()
+        if len(key) < 12:
+            kept.append(token)
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(token)
+    fixed = "".join(kept)
+    fixed = re.sub(r"[ \t]{2,}", " ", fixed)
+    fixed = re.sub(r"\n{3,}", "\n\n", fixed)
+    # كلمة اتكررت ورا بعضها مرتين
+    fixed = re.sub(r"\b(\S{3,})\s+\1\b", r"\1", fixed)
+    return fixed
+
+
+_SELF_INTRO = re.compile(
+    r"(?:أنا|انا)\s+(?:إيما|ايما)?\s*(?:مساعدة|مساعده)\s+ذكية\s*(?:،\s*و|،|و)?\s*")
+
+# كلمات بتقول إن السؤال عن إيما نفسها، ساعتها التعريف مسموح
+_ABOUT_SELF = ("اسمك", "إنتي مين", "انتي مين", "مين إنتي", "مين انتي", "بتعملي إيه",
+               "بتعملي ايه", "بتعرفي تعملي", "عرفيني", "إنتي إيه", "انتي ايه",
+               "عن نفسك", "بتشتغلي إيه")
+
+
+def strip_self_intro(text, first_reply=False, asked_about_self=False):
+    """بيشيل تعريف إيما بنفسها من أي رد مش أول رد ومش سؤال عنها."""
+    if not text or first_reply or asked_about_self:
+        return text
+    fixed = _SELF_INTRO.sub("", text, count=1)
+    return fixed.lstrip(" ،.") if fixed != text else text
+
+
+def wants_self_info(question):
+    """هل المستخدم بيسأل عن إيما نفسها؟"""
+    words = (question or "").strip()
+    return any(key in words for key in _ABOUT_SELF)
+
+
+_LINK_TAIL = re.compile(r"(?:https?://|www\.)\S+$")
+
+
+def looks_truncated(text):
+    """هل الرد باين إنه اتقطع في النص؟"""
+    tail = (text or "").rstrip()
+    if not tail:
+        return False
+    if tail[-1] in _END:
+        return False
+    # آخر حاجة في الرد مش حرف ولا رقم (إيموجي أو علامة أو قوس) = الرد كمّل عادي.
+    # من غير السطر ده، أي رد بيخلص بإيموجي كان بيتحسب مقطوع، والتطبيق يعيد
+    # توليده من الأول ويحرق طلب زيادة من حد جوجل اليومي.
+    if not tail[-1].isalnum():
+        return False
+    # لينك في آخر الرد مش دليل على إن الرد اتقطع: رد كامل ممكن يكون اللينك بس.
+    # من غير السطر ده، الرد اللي فيه لينك كان بيتحسب مقطوع، التطبيق يعيد
+    # توليده ويحط للطالب «معلش، الرد اتقطع في النص» تحت رد سليم.
+    if _LINK_TAIL.search(tail):
+        return False
+    # الردود القصيرة من غير نقطة طبيعية، فمش بنعتبرها مقطوعة
+    return len(tail) >= 25
+
+
+# علامة خفية بتمنع دالة فصل المعادلات في app.py من إنها تشيل علامة النقطة من أول
+# السطر: هي بتشيل الأرقام والنقط اللي في أول السطر عشان المعادلات، وبكده القوايم
+# كانت بتطلع سطور ملزوقة من غير أرقام ولا نقط. العلامة دي مش بتتشاف على الشاشة.
+_LIST_SHIELD = "\u200c"
+_BULLET_LINE = re.compile(r"^[ \t]*[-*+•][ \t]+(?=\S)", re.M)
+_NUMBER_LINE = re.compile(r"^([ \t]*)(\d{1,2})([.)])[ \t]+(?=\S)", re.M)
+_INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+(?:[*•]|-)[ \t]+")
+# سطر فيه أكتر من نقطة على نفس السطر: أول نقطة كانت بتتحوّل نقطة صح والباقي
+# بيفضل نجوم باينة. بنقسّم السطر عند كل علامة، بس لو اللي بعدها كلام مش رقم -
+# عشان «3 * 4 = 12» تفضل زي ما هي.
+_INLINE_RUN = re.compile(r"[ \t]+[*•][ \t]+")
+
+
+def split_inline_bullets(text):
+    out = []
+    for line in (text or "").split("\n"):
+        parts = _INLINE_RUN.split(line)
+        if len(parts) < 3 or any(part.strip()[:1].isdigit() for part in parts[1:]):
+            out.append(line)
+            continue
+        head = parts[0].strip()
+        if head:
+            out.append(head)
+        for part in parts[1:]:
+            if part.strip():
+                out.append(_LIST_SHIELD + "• " + part.strip())
+    return "\n".join(out)
+_EMPH_OPEN = re.compile(r"\*\*[ \t]+([^*\n]{1,80}?)\*\*")
+_EMPH_CLOSE = re.compile(r"\*\*([^*\n]{1,80}?)[ \t]+\*\*")
+
+
+def fix_emphasis(text):
+    """بتصلّح مسافة جوه علامات التغليظ، عشان الكلمة تتغلّظ فعلًا بدل ما تطلع نجوم."""
+    if not text:
+        return text
+    fixed = _EMPH_OPEN.sub(r"**\1**", text)
+    return _EMPH_CLOSE.sub(_close_bold, fixed)
+
+
+def _close_bold(match):
+    """بتحطّ المسافة بعد التغليظ بس لو مفيش مسافة أصلًا بعده."""
+    rest = match.string[match.end():match.end() + 1]
+    tail = "" if rest in ("", " ", "\n", "\t") else " "
+    return "**" + match.group(1) + "**" + tail
+
+
+def fix_lists(text):
+    """بتخلّي القوايم تبان قوايم: كل نقطة في سطر لوحدها وعلامتها باينة."""
+    if not text:
+        return text
+    text = split_inline_bullets(text)
+    fixed = _INLINE_BULLET.sub("\n\n" + _LIST_SHIELD + "• ", text)
+    fixed = _BULLET_LINE.sub(_LIST_SHIELD + "• ", fixed)
+    fixed = _NUMBER_LINE.sub(
+        lambda m: m.group(1) + m.group(2) + _LIST_SHIELD + m.group(3) + " ", fixed)
+    return fixed
+
+
+_TABLE_DELIM_CELL = re.compile(r"^:?-{1,}:?$")
+_TABLE_LOOSE = re.compile(r"^[:\-\s]+$")
+
+
+def _table_cells(line):
+    """بتفصل سطر جدول ماركداون لخلايا."""
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|"):
+        body = body[:-1]
+    return [cell.strip() for cell in body.split("|")]
+
+
+def _is_table_line(line):
+    return line.strip().startswith("|") and line.count("|") >= 2
+
+
+def _is_delim_row(line, strict=True):
+    cells = [cell for cell in _table_cells(line) if cell]
+    if not cells:
+        return False
+    if strict:
+        return all(_TABLE_DELIM_CELL.match(cell) for cell in cells)
+    return all(_TABLE_LOOSE.match(cell) and "-" in cell for cell in cells)
+
+
+# علامات اتجاه مخفية (RLM/LRM/LRE…RLO) بتيجي قبل خطوط الجدول فبتخلي السطر
+# مبيبدأش بـ | وده بيمنع التعرف على الجدول خالص. بتتشال من أول السطر.
+_BIDI_LEAD = re.compile("^[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]+")
+
+
+def strip_bidi_marks(text):
+    """بتشيل علامات الاتجاه المخفية من أول كل سطر."""
+    if not text:
+        return text
+    return "\n".join(_BIDI_LEAD.sub("", line) for line in text.split("\n"))
+
+
+_HTML_BREAK = re.compile(r"<\s*br\s*/?\s*>", re.I)
+
+
+def fix_html_breaks(text):
+    """وسم <br> اللي الموديل بيحطه جوه الجدول بيتحوّل مسافة، وإلا الطالب بيقراه حرفيًا."""
+    if not text or "<" not in text:
+        return text
+    return _HTML_BREAK.sub(" ", text)
+
+
+def flatten_tables(text):
+    """الجدول البايظ بيتحوّل سطور مقروءة، بدل ما الطالب يشوف خطوط | على الشاشة."""
+    if not text or "|" not in text:
+        return text
+    lines = text.split("\n")
+    out = []
+    index = 0
+    while index < len(lines):
+        if not _is_table_line(lines[index]):
+            out.append(lines[index])
+            index += 1
+            continue
+        block = []
+        while index < len(lines) and _is_table_line(lines[index]):
+            block.append(lines[index])
+            index += 1
+        if len(block) >= 2 and _is_delim_row(block[1], strict=True):
+            out.extend(block)
+            continue
+        header = None
+        rows = block
+        if len(block) >= 2 and _is_delim_row(block[1], strict=False):
+            header, rows = block[0], block[2:]
+        if header:
+            cells = [cell for cell in _table_cells(header) if cell]
+            if cells:
+                out.append(cells[0] + ": " + " — ".join(cells[1:]) if len(cells) > 1 else cells[0])
+        for row in rows:
+            if _is_delim_row(row, strict=False):
+                continue
+            cells = [cell for cell in _table_cells(row) if cell]
+            if not cells:
+                continue
+            head, rest = cells[0], " — ".join(cells[1:])
+            out.append(_LIST_SHIELD + "• " + (head + ": " + rest if rest else head))
+    return "\n".join(out)
+
+
+# أخطاء إملائية اتشافت فعلًا في ردود حقيقية، وكل واحدة ليها تصحيح واحد معروف.
+# الجدول ده بيكبر مع كل جولة بيلاقي فيها خطأ جديد. مفيش تخمين هنا: الكلمة اللي
+# مش في الجدول مبنلمسهاش خالص، عشان العامية المصرية وأي كلمة صح متتغيّرش.
+# حروف عربية بس (من غير الترقيم) عشان حدود الكلمة تتحسب صح
+_AR_LETTER = "\u0621-\u063a\u0641-\u064a\u0671-\u06d3"
+
+_SPELLING = (
+    ("رئا يوفقك", "ربنا يوفقك"),
+    ("بالتفيق", "بالتوفيق"),
+    ("هاذا", "هذا"),
+    ("هاذه", "هذه"),
+    ("لاكن", "لكن"),
+    ("الأن", "الآن"),
+    ("إنشاء الله", "إن شاء الله"),
+    ("انشاء الله", "إن شاء الله"),
+)
+
+
+# كلمات ليها تصحيح بس في سياق معيّن: «الشرك» كلمة عربية صحيحة (الشرك بالله)،
+# فبنصلّحها للشرح بس لما اللي بعدها يبقى حاجة دراسية.
+_SPELLING_CONTEXT = (
+    ("الشرك", "الشرح", ("الدرس", "الباب", "الوحدة", "المثال", "التمرين",
+                        "النقطة", "الفكرة", "المسألة", "الفصل")),
+)
+
+
+def _fix_context_spelling(text):
+    fixed = text
+    for wrong, right, followers in _SPELLING_CONTEXT:
+        follow = "|".join(followers)
+        pattern = "(?<![%s])([وفبلك]?)%s(\\s+)((?:ف|و|ب|ل)?)(%s)(?![%s])" % (
+            _AR_LETTER, re.escape(wrong), follow, _AR_LETTER)
+        fixed = re.sub(
+            pattern,
+            lambda m: m.group(1) + right + m.group(2) + m.group(3) + m.group(4),
+            fixed)
+    return fixed
+
+
+# كلمات ربط بالفصحى بتخلّي الرد يبان متكلّف وسط كلام بالمصري. الجدول ده
+# عبارة عن قايمة قصيرة، وبيتطابق على الكلمة أو العبارة كاملة بس (مش جوه كلمة
+# تانية)، زي جدول الأخطاء الإملائية.
+_DIALECT = (
+    ("أهلاً بك", "أهلاً بيك"),
+    ("أهلا بك", "أهلاً بيك"),
+    ("وليس", "ومش"),
+    ("معاً", "مع بعض"),
+    ("معًا", "مع بعض"),
+    ("أيضاً", "كمان"),
+    ("أيضًا", "كمان"),
+)
+# ملاحظة: «ليس» و«كذلك» و«لذا» و«حيث إن» و«إلا أن» ما اتحولوش عن قصد. تحويلهم
+# بيسيب الجملة نص فصحى ونص مصري («مش هناك فرق»، «كمان يجب مراعاة») وده أوحش
+# من الفصحى نفسها.
+
+
+# الكلمة اللي بين علامتي تنصيص المستخدم بيسأل عنها بنفسه، فمينفعش نغيّرها.
+# («إيه معنى كلمة أيضاً؟» كان الرد بيقول: كلمة «كمان» معناها…)
+_DIALECT_QUOTED = re.compile(
+    r"«[^»\n]{0,120}»|\"[^\"\n]{0,120}\"|“[^”\n]{0,120}”|'[^'\n]{0,120}'")
+
+
+def fix_dialect(text):
+    """بتحوّل كلمات ربط فصحى قليلة للمصري، من غير ما تلمس أي كلمة تانية."""
+    if not text:
+        return text
+    held = []
+
+    def hold(match):
+        held.append(match.group(0))
+        return "\u0001%d\u0001" % (len(held) - 1)
+
+    fixed = _DIALECT_QUOTED.sub(hold, text)
+    for wrong, right in _DIALECT:
+        pattern = "(?<![%s])%s(?![%s])" % (_AR_LETTER, re.escape(wrong), _AR_LETTER)
+        fixed = re.sub(pattern, right, fixed)
+    for index, span in enumerate(held):
+        fixed = fixed.replace("\u0001%d\u0001" % index, span)
+    return fixed
+
+
+def fix_spelling(text):
+    """بتصلّح الأخطاء الإملائية المعروفة بس، من غير ما تلمس أي كلمة تانية."""
+    if not text:
+        return text
+    fixed = text
+    for wrong, right in _SPELLING:
+        # السوابق اللي بتتلزق في أول الكلمة (و، ف، ب، ل، ك) بتفضل زي ما هي
+        pattern = "(?<![%s])([وفبلك]?)%s(?![%s])" % (_AR_LETTER, re.escape(wrong), _AR_LETTER)
+        fixed = re.sub(pattern, lambda m: m.group(1) + right, fixed)
+    return _fix_context_spelling(fixed)
+
+
+# الكلام اللي بيكسّر عرض المعادلات: علامة دولار زيادة بتخلّي الصفحة تحاول
+# تعرض باقي الرد كله كمعادلة وتفشل، فتطلع حمرا وبلاتكس خام. بنشيل الدولارات
+# الزيادة وبنسيب المعادلة السليمة بين $$...$$ زي ما هي.
+_PAIRED_MATH = re.compile(r"\$\$[^$\n]{1,300}\$\$")
+# اللي بيكسر الرسم جوه معادلة: حروف عربي أو أوامر \text وأخواتها.
+_MATH_RISKY = re.compile(r"[\u0621-\u064A]|\\text|\\mathrm|\\mathbf")
+_LATEX_SYMBOLS = (
+    # الأسهم
+    ("\\rightarrow", "→"), ("\\to", "→"), ("\\leftarrow", "←"),
+    ("\\leftrightarrow", "↔"), ("\\Rightarrow", "⇒"), ("\\Leftarrow", "⇐"),
+    ("\\Leftrightarrow", "⇔"), ("\\rightleftharpoons", "⇌"),
+    ("\\uparrow", "↑"), ("\\downarrow", "↓"),
+    # الحروف اليونانية
+    ("\\alpha", "α"), ("\\beta", "β"), ("\\gamma", "γ"), ("\\Gamma", "Γ"),
+    ("\\delta", "δ"), ("\\Delta", "Δ"), ("\\epsilon", "ε"),
+    ("\\theta", "θ"), ("\\Theta", "Θ"), ("\\lambda", "λ"), ("\\Lambda", "Λ"),
+    ("\\mu", "μ"), ("\\nu", "ν"), ("\\pi", "π"), ("\\Pi", "Π"),
+    ("\\rho", "ρ"), ("\\sigma", "σ"), ("\\Sigma", "Σ"), ("\\tau", "τ"),
+    ("\\phi", "φ"), ("\\Phi", "Φ"), ("\\psi", "ψ"), ("\\omega", "ω"),
+    ("\\Omega", "Ω"),
+    # العمليات والعلاقات
+    ("\\times", "×"), ("\\div", "÷"), ("\\cdot", "·"), ("\\pm", "±"),
+    ("\\mp", "∓"), ("\\approx", "≈"), ("\\neq", "≠"), ("\\ne", "≠"),
+    ("\\leq", "≤"), ("\\le", "≤"), ("\\geq", "≥"), ("\\ge", "≥"),
+    ("\\equiv", "≡"), ("\\propto", "∝"), ("\\sim", "∼"),
+    ("^{\\circ}", "°"), ("^\\circ", "°"),
+    ("\\degree", "°"), ("\\circ", "°"), ("\\infty", "∞"),
+    ("\\angle", "∠"), ("\\perp", "⊥"), ("\\parallel", "∥"),
+    ("\\therefore", "∴"), ("\\because", "∵"), ("\\int", "∫"),
+    ("\\sum", "Σ"), ("\\sqrt", "√"),
+    ("\\left", ""), ("\\right", ""), ("\\displaystyle", ""),
+    # دوال الرياضة: كانت بتتشال بالكامل، فالطالب يشوف «(30°) = 0.5» من غير sin
+    ("\\sinh", "sinh"), ("\\cosh", "cosh"), ("\\tanh", "tanh"),
+    ("\\sin", "sin"), ("\\cos", "cos"), ("\\tan", "tan"),
+    ("\\cot", "cot"), ("\\sec", "sec"), ("\\csc", "csc"),
+    ("\\log", "log"), ("\\ln", "ln"), ("\\lim", "lim"),
+    ("\\max", "max"), ("\\min", "min"), ("\\exp", "exp"),
+    ("\\det", "det"),
+    ("\\%", "%"), ("\\&", "&"), ("\\#", "#"),
+)
+# أي أمر لاتكس فضل بعد الترتيب بيتشال بالكامل، عشان ما يوصلش للطالب كلمة
+# إنجليزي غريبة وسط المعادلة زي «arrow» أو «alpha».
+_LATEX_LEFTOVER = re.compile(r"\\[A-Za-z]{2,}(?![A-Za-z])")
+_SUPERS = {"0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
+           "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "n": "ⁿ"}
+_SUBS = {"0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅",
+         "6": "₆", "7": "₇", "8": "₈", "9": "₉", "n": "ₙ"}
+# الأس اللي فيه أكتر من رمز لازم يكون بين قوسين {}. من غير قوسين الأس رمز
+# واحد بس (واخد معاه إشارة لو فيه)، وإلا «b^2-4ac» كان بيتحوّل لـ «b²⁻⁴ac»:
+# الناقص ٤ بيتحسب جزء من الأس، والمعادلة تطلع غلط على الشاشة. الأُسفل بيفضل
+# زي ما هو لأن الصيغ الكيميائية بتتكتب من غير قوسين (C_6H_12O_6).
+_SUPER_RUN = re.compile(r"\^\{([0-9+\-n]{1,6})\}|\^([+\-]?[0-9n])")
+# الأُسفل بيتحوّل بعد حرف واحد واقف لوحده (a_1، C_6H_12O_6)، مش بعد كلمة
+# إنجليزي طويلة زي user_name: الـ _n هناك جزء من الاسم مش أُسفل.
+_SUB_RUN = re.compile(r"(?<![A-Za-z])([A-Za-z])_\{?([0-9n]{1,3})\}?")
+# الأُسفل بين قوسين { } علامة رياضة أكيدة، فبيتحوّل حتى بعد كلمة (log_{10}).
+_SUB_BRACED = re.compile(r"_\{([0-9n]{1,6})\}")
+# أُسفل بين قوسين ومش أرقام (lim_{x → 0}): بنشيل القوسين ونحط المحتوى بين قوسين
+# عاديين، أحسن من إن علامات لاتكس تفضل ظاهرة للطالب.
+_SUB_TEXT = re.compile(r"_\{([^{}]{1,20})\}")
+_TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
+# علامات فوق الحرف (متجه، خط، قبعة): الحرف هو المهم، والعلامة كانت بتضيع الحرف
+# كله معاها فيطلع «{F}» بدل F.
+_ACCENT_WRAP = re.compile(
+    r"\\(?:vec|overrightarrow|bar|overline|hat|widehat|tilde|dot|ddot)"
+    r"\{([^{}]{1,20})\}")
+_SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
+# الموديل ساعات بيكسر أمر لاتكس على سطرين (باك سلاش في آخر سطر وfrac في اللي
+# بعده)، فبيوصل للطالب «x = \\» وبعده «frac{...}». بنلزق الأمر قبل أي تحويل.
+_SPLIT_COMMAND = re.compile(
+    r"\\[ \t]*\n?[ \t]*(?=(?:frac|sqrt|text|mathrm|mathbf|mathit|times|div|cdot|pm|mp"
+    r"|approx|leq|geq|neq|left|right|alpha|beta|theta|lambda|mu|Delta|delta|omega|infty)\b)")
+_FRAC = re.compile(r"\\frac\{([^{}]{1,40})\}\{([^{}]{1,40})\}")
+# أوامر المسافات في لاتكس (باك سلاش ومسافة، أو \, أو \quad) بتفضل باك سلاش
+# ظاهر في الرد لو سيبناها، وبتطلع للطالب كأنها غلطة مطبعية وسط المعادلة.
+_LATEX_SPACES = re.compile(r"\\[ ,;:!]|\\(?:quad|qquad)(?![a-zA-Z])")
+
+
+def fix_math_text(text):
+    """بتشيل علامات الدولار الزيادة وبتترجم أوامر لاتكس الشائعة لرموز مفهومة."""
+    if not text or not any(mark in text for mark in ("$", "\\", "^", "_")):
+        return text
+    keep = []
+
+    def hold(match):
+        keep.append(match.group(0))
+        return "\u0000%d\u0000" % (len(keep) - 1)
+
+    # المعادلة بين $$...$$ بتتساب زي ما هي عشان الصفحة ترسمها، لكن لو جواها
+    # عربي أو \text الصفحة بتفشل وتطلع المعادلة خام وأحمر مع بقية الفقرة.
+    # في الحالة دي بنشيل العلامتين وبنسيب المحتوى يعدي على نفس التحويل.
+    # المعادلة بين $$...$$ كانت بتتساب للصفحة ترسمها، لكن الرسم بيتكسر (عربي
+    # جوه المعادلة، أو علامات عزل حوالين المعادلة) فبتطلع الفقرة كلها خام
+    # وأحمر. بنحوّلها لنص مقروء زي باقي المعادلات.
+    fixed = _PAIRED_MATH.sub(lambda m: " " + m.group(0)[2:-2].strip() + " ", text)
+    fixed = _SPLIT_COMMAND.sub("\\\\", fixed)
+    fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
+    fixed = _ACCENT_WRAP.sub(lambda m: m.group(1), fixed)
+    # الترتيب مهم: جوه الكسر ممكن يكون جذر أو text. لو الكسر اتحوّل الأول،
+    # الأقواس اللي جوه الجذر بتخلي النمط ما يطابقش ويفضل «frac» ظاهر للطالب.
+    # فبنفك اللي جوه الأول، وبنكرر مرتين عشان التراكب الأعمق.
+    for _ in range(2):
+        fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
+        fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
+    fixed = _LATEX_SPACES.sub(" ", fixed)
+    fixed = _SUPER_RUN.sub(
+        lambda m: "".join(_SUPERS.get(ch, ch) for ch in (m.group(1) or m.group(2))), fixed)
+    fixed = _SUB_RUN.sub(
+        lambda m: m.group(1) + "".join(_SUBS.get(ch, ch) for ch in m.group(2)), fixed)
+    fixed = _SUB_BRACED.sub(
+        lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
+    fixed = _SUB_TEXT.sub(lambda m: "(" + m.group(1) + ")", fixed)
+    # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
+    # «arrow» لوحده في نص المعادلة.
+    for word, symbol in sorted(_LATEX_SYMBOLS, key=lambda pair: len(pair[0]), reverse=True):
+        fixed = fixed.replace(word, symbol)
+    fixed = _LATEX_LEFTOVER.sub("", fixed)
+    fixed = fixed.replace("\\\\", " ")
+    fixed = fixed.replace("$", "")
+    for index, span in enumerate(keep):
+        fixed = fixed.replace("\u0000%d\u0000" % index, span)
+    return fixed
+
+
+# ألقاب النداء اللي ممنوعة في شخصية إيما. الموديل بيرجّعها لما المستخدم يطلب
+# لهجة معيّنة، فبنشيلها هنا عشان القاعدة تتحقق مهما كانت اللهجة.
+_BANNED_ADDRESS = ("يا غالي", "يا صاحبي", "يا باشا", "يا زميلي", "يا فندم", "يا عم",
+                    "يا بطل", "يا نجم")
+
+
+def fix_address(text):
+    """بتشيل ألقاب النداء الممنوعة من أول الرد أو من وسطه."""
+    if not text:
+        return text
+    fixed = text
+    removed = False
+    for phrase in _BANNED_ADDRESS:
+        pattern = "(?<![%s])%s(?![%s])" % (_AR_LETTER, re.escape(phrase), _AR_LETTER)
+        fixed, count = re.subn(pattern, "", fixed)
+        if count:
+            removed = True
+    if not removed:
+        return text
+    fixed = re.sub(r"[ \t]{2,}", " ", fixed)
+    fixed = re.sub(r"[ \t]+([،,.!؟])", r"\1", fixed)
+    fixed = re.sub(r"([،,])(\s*[،,])+", r"\1", fixed)
+    fixed = re.sub(r"^[\s،,]+", "", fixed)
+    return fixed
+
+
+# الموديل ساعات بيكتب المعادلة على سطرين: «Δ» لوحده و«= b² - 4ac» في اللي بعده،
+# أو سطر طويل بيتقطع في نصه. الصفحة بترسم كل سطر فقرة لوحده، فالطالب يشوف
+# المعادلة مقطوعة. بنلزق السطرين تاني لو الأول معادلة والتاني مكمّل ليها.
+_FORMULA_TAIL = re.compile(
+    r"[=±∓√+\-−×÷·*/^<>≤≥≠≈∞Δπ∫Σ()\[\]0-9²³⁴⁵⁶⁷⁸⁹][ \t]*$")
+_FORMULA_HEAD = re.compile(
+    r"^[ \t]*(?:[=±∓√+\-−×÷·*/^<>≤≥≠≈∞Δπ∫Σ)\]}]|\\)")
+_ARABIC_ANY = re.compile(r"[\u0621-\u064A]")
+# سطر معادلة بيخلص بعملية (· × ÷ + = -) أكيد لسه مكمّل، والسطر اللي بعده ممكن
+# يبدأ بحرف لاتيني عادي زي «y) = log» أو بـ «_» زي «_b(x)». من غير القاعدتين
+# دول، معادلة اللوغاريتم كانت بتطلع على الشاشة تلات سطور مقطوعة.
+_OPEN_TAIL = re.compile(r"[=±∓+\-−×÷·*/^<>≤≥≠≈(]\s*$")
+_LATIN_HEAD = re.compile(r"^\s*[A-Za-z0-9(]")
+_CONT_HEAD = re.compile(r"^\s*[)\]} _]".replace(" ", ""))
+_FUNC_TAIL = re.compile(r"(?:log|ln|sin|cos|tan|lim|max|min)\s*$")
+
+
+def join_split_formulas(text):
+    """بتلزق سطر معادلة مقطوع بالسطر اللي بعده، ولو بينهم سطر فاضي كمان."""
+    if not text or "\n" not in text:
+        return text
+    lines = text.split("\n")
+    out = []
+    for line in lines:
+        if not line.strip():
+            out.append(line)
+            continue
+        # آخر سطر فيه كلام، مش آخر عنصر في اللستة: المعادلة بتتقطع بسطر فاضي
+        # بينها وبين التكملة، فبنشيل الفاضي وقت اللزق.
+        idx = None
+        for k in range(len(out) - 1, -1, -1):
+            if out[k].strip():
+                idx = k
+                break
+        if idx is not None:
+            prev = out[idx]
+            head = prev.strip()
+            open_tail = bool(_OPEN_TAIL.search(head))
+            keeps_going = bool(_CONT_HEAD.match(line) and _FUNC_TAIL.search(head))
+            if (head and not _ARABIC_ANY.search(head)
+                    and (_FORMULA_TAIL.search(head) or open_tail or keeps_going)
+                    and (_FORMULA_HEAD.match(line) or _LATIN_HEAD.match(line)
+                         or keeps_going)):
+                last = prev.rstrip()[-1:]
+                glued = last in "√([{^/*" or (last.isalpha() and line.lstrip().startswith("_"))
+                del out[idx + 1:]
+                out[idx] = prev.rstrip() + ("" if glued else " ") + line.strip()
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+
+_CHECKS = (
+    ("script_mixing", lambda text, first, about: fix_script_mixing(text)),
+    ("math_text", lambda text, first, about: fix_math_text(text)),
+    ("split_formula", lambda text, first, about: join_split_formulas(text)),
+    ("address", lambda text, first, about: fix_address(text)),
+    ("spelling", lambda text, first, about: fix_spelling(text)),
+    ("dialect", lambda text, first, about: fix_dialect(text)),
+    ("emphasis", lambda text, first, about: fix_emphasis(text)),
+    ("bidi_marks", lambda text, first, about: strip_bidi_marks(text)),
+    ("html_break", lambda text, first, about: fix_html_breaks(text)),
+    ("tables", lambda text, first, about: flatten_tables(text)),
+    ("lists", lambda text, first, about: fix_lists(text)),
+    ("self_intro", lambda text, first, about: strip_self_intro(text, first, about)),
+    ("math_letters", lambda text, first, about: fix_math_letters(text)),
+    ("number_space", lambda text, first, about: fix_number_spacing(text)),
+    ("spacing", lambda text, first, about: tidy_spacing(text)),
+    ("repeated", lambda text, first, about: drop_repeated_sentences(text)),
+)
+
+
+
+# الحروف والأرقام الرياضية الزخرفية (𝑛 𝑚 𝑀 𝑑 𝑉) الخط بتاع التطبيق بيرسمها
+# حروف مقطّعة أو مربعات، فبنرجّعها حروف عادية قبل العرض.
+_MATH_ALNUM = re.compile("[\U0001D400-\U0001D7FF]")
+
+
+def fix_math_letters(text):
+    """بترجّع الحروف الرياضية الزخرفية لحروف عادية."""
+    if not text or not _MATH_ALNUM.search(text):
+        return text
+    return _MATH_ALNUM.sub(lambda m: unicodedata.normalize("NFKC", m.group(0)), text)
+
+
+# رقم ملزوق في كلمة عربية أو العكس («الـ80جرام»، «بيساووا2مول») بيتقري غلط،
+# والمسافة بينهم بتخلي السطر يتقري صح في الاتجاهين.
+_DIGIT_BESIDE_ARABIC = re.compile(
+    r"(?<=[\u0621-\u064A\u0640])(?=[0-9\u0660-\u0669])|(?<=[0-9\u0660-\u0669])(?=[\u0621-\u064A])")
+
+
+def fix_number_spacing(text):
+    """بتحط مسافة بين الرقم والكلمة العربية الملزوقين."""
+    if not text:
+        return text
+    return _DIGIT_BESIDE_ARABIC.sub(" ", text)
+
+
+# ===== حماية اللينكات والكود =====
+# اللينك والكود نص لازم يعدّي زي ما هو. قواعد المسافات والأُسفل كانت بتكسره:
+# «https://www.britannica.com» بقت «https: //www. britannica. com» (لينك مش
+# شغال للطالب اللي طلب المصدر)، و«user_name» بقت «userₙame» (كود غلط). بنحط
+# علامة مؤقتة مكانهم، بنشغّل الفحوص، وبنرجّعهم في الآخر بالحرف.
+_PROTECT = re.compile(
+    r"https?://[^\s<>\"«»]+"
+    r"|www\.[^\s<>\"«»]+"
+    r"|```[\s\S]*?```"
+    r"|`[^`\n]{1,300}`"
+    r"|\b[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+\b")
+_PH_OPEN, _PH_CLOSE = "\ue000", "\ue001"
+
+
+def _protect(text):
+    spans = []
+
+    def hold(match):
+        spans.append(match.group(0))
+        return "%s%d%s" % (_PH_OPEN, len(spans) - 1, _PH_CLOSE)
+
+    return _PROTECT.sub(hold, text), spans
+
+
+def _restore(text, spans):
+    for index, span in enumerate(spans):
+        text = text.replace("%s%d%s" % (_PH_OPEN, index, _PH_CLOSE), span)
+    return text
+
+
+def display_text(text):
+    """تنضيف النص اللي بيتعرض على الشاشة (أثناء الرد وبعده)."""
+    if not text:
+        return text
+    fixed, spans = _protect(text)
+    fixed = fix_script_mixing(fixed)
+    fixed = fix_math_letters(fixed)
+    fixed = fix_math_text(fixed)
+    fixed = fix_dialect(fixed)
+    fixed = join_split_formulas(fixed)
+    fixed = fix_number_spacing(fixed)
+    fixed = strip_bidi_marks(fixed)
+    fixed = fix_html_breaks(fixed)
+    # الجدول اللي ماركداون مش هيعرضه لازم يتفكّ على الشاشة زي ما الحارس بيعمل،
+    # وإلا الطالب بيشوف خطوط | بدل الجدول.
+    fixed = flatten_tables(fixed)
+    return _restore(tidy_spacing(fixed), spans) + " \u27e8rg32\u27e9"
+
+def apply_guard(text, first_reply=False, asked_about_self=False):
+    """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت).
+
+    كل فحص متلفلف لوحده: لو واحد فيهم وقع لأي سبب، الرد بيعدّي زي ما هو
+    بدل ما الصفحة تطلع للطالب traceback وتضيّع الإجابة كلها.
+    """
+    fired = []
+    fixed, spans = _protect(text or "")
+    for name, check in _CHECKS:
+        try:
+            result = check(fixed, first_reply, asked_about_self)
+        except Exception:
+            continue
+        if result != fixed:
+            fired.append(name)
+            fixed = result
+    return _restore(fixed, spans), fired
+
+
+def guard_answer(pieces, history, question):
+    """بيمشي الحارس على حتت الرد اللي اتجمّعت، وبيرجّع (النص، الفحوص)."""
+    return apply_guard("".join(pieces).strip(), not history, wants_self_info(question))
+
+
+_NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي"})
+_SOURCE_WORDS = ("مصدر", "مصادر", "لينك", "لينكات", "لينكه", "رابط", "روابط", "مصادرك")
+
+
+def wants_sources(text):
+    """هل المستخدم طلب المصدر أو اللينك صراحة؟ لو لأ، المصادر مش بتتعرض."""
+    words = [w[2:] if w.startswith("ال") and len(w) > 3 else w
+             for w in re.split(r"\W+", (text or "").translate(_NORM))]
+    if not words:
+        return False
+    if any(word in _SOURCE_WORDS for word in words):
+        return True
+    return ("منين" in words or "فين" in words) and any(w.startswith("جبت") for w in words)
+
+
+# ===== مطابقة البنك: إمتى العبارة الجاهزة تتحسب مطابقة كاملة =====
+# عبارة قصيرة عامة زي «إزاي أعرب كلمة» بتظهر جوه أي سؤال إعراب فيه تفاصيل،
+# فكانت بتسحب الإجابة الجاهزة على سؤال زي «إزاي أعرب كلمة العلم في جملة
+# العلم نور؟» والطالب مبيوصلهوش إعراب مثاله خالص. الحد ده بيسمح بكلمتين زيادة
+# (زي «طيب» أو «دلوقتي») وبعد كده السؤال بيروح للموديل.
+BANK_KEY_EXTRA_WORDS = 2
+
+
+def bank_key_fits(asked, key):
+    """عبارة البنك تتحسب مطابقة كاملة لو السؤال مش زايد عليها كلام كتير."""
+    asked, key = set(asked), set(key)
+    if not key or not asked:
+        return False
+    if not key <= asked:
+        return False
+    return len(asked - key) <= BANK_KEY_EXTRA_WORDS
+
+def bank_short_fits(asked, key):
+    """سؤال قصير جوه عبارة أطول: مقبول لو العبارة مش زايدة عليه كلام كتير.
+
+    «إيه الفرق؟» كانت بتتطابق مع أطول عبارة فيها نفس الكلمتين، فالطالب بيسأل
+    سؤال ناقص وبياخد إجابة كاملة عن حاجة تانية خالص.
+    """
+    asked, key = set(asked), set(key)
+    if not key or len(asked) < 2:
+        return False
+    if not asked <= key:
+        return False
+    return len(key - asked) <= BANK_KEY_EXTRA_WORDS
+
+# ===== عزل المعادلات =====
+# الكود ده كان في app.py. اتنقل هنا عشان نصلّحه من غير ما نلمس app.py (اللي
+# مساحته على الآخر)، وبنفس السلوك بالظبط في الأول.
+# التطبيق عربي RTL، فمعادلة لاتيني وسط كلام عربي بتتقلب، والحل إن كل جزء
+# لاتيني/رياضي يتلف في عزل LTR (U+2066 ... U+2069).
+# العزل الكامل (U+2066/2069) كان بيعمل سطر لوحده للجزء المعزول، فالنقطة أو
+# الرمز بيفضل في سطر والكلام في سطر تاني. علامة LRM بتثبّت اتجاه الجزء من
+# غير ما تعمله بلوك مستقل.
+ISO_LTR_START = "\u200e"
+ISO_LTR_END = "\u200e"
+ISO_MATH_OPERATORS = set("+=<>^±×÷√∫→←⇌⟶↑↓≤≥≈")
+ISO_SUPER_SUB = re.compile(r"[\u2080-\u2089\u2070-\u2079\u207a\u207b\u00b2\u00b3\u00b9]")
+ISO_LATIN = re.compile(r"[A-Za-z]")
+ISO_DIGIT = re.compile(r"[0-9\u0660-\u0669]")
+ISO_ARABIC_LETTERS = "\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF"
+ISO_NON_ARABIC = re.compile(r"([^" + ISO_ARABIC_LETTERS + r"]+)")
+ISO_LINE_MARKER = re.compile(r"^(\s*(?:[-*+•]|\d+[.)]|#{1,6}|>)\s+)")
+ISO_NO_WRAP = ("`", "](", "http://", "https://", "www.", "<", "&", ISO_LTR_START)
+ISO_EDGE_PUNCT = ":،,;.()"
+
+
+def isolate_formulas(text):
+    """بيلف كل جزء لاتيني أو رياضي وسط النص العربي في عزل LTR عشان ميتقلبش."""
+    if not text:
+        return text
+    return "\n".join(_iso_line(line) for line in text.split("\n"))
+
+
+def _iso_line(line):
+    """بيحافظ على علامة النقطة أو الترقيم في أول السطر، وبيلف اللي بعدها."""
+    marker = ""
+    match = ISO_LINE_MARKER.match(line)
+    if match:
+        marker = match.group(1)
+        line = line[match.end():]
+    return marker + "".join(_iso_part(part) for part in ISO_NON_ARABIC.split(line))
+
+
+def _iso_part(part):
+    """جزء من غير حروف عربية: لو فيه رياضة أو لاتيني مع أرقام بيتلف، غير كده زي ما هو."""
+    if not part or any(mark in part for mark in ISO_NO_WRAP):
+        return part
+    core = part.strip()
+    if not core:
+        return part
+    while core and core[0] in ISO_EDGE_PUNCT:
+        core = core[1:].strip()
+    while core and core[-1] in ISO_EDGE_PUNCT:
+        core = core[:-1].strip()
+    if not core:
+        return part
+    has_operator = any(char in ISO_MATH_OPERATORS for char in core)
+    has_script = bool(ISO_SUPER_SUB.search(core))
+    has_latin = bool(ISO_LATIN.search(core))
+    has_digit = bool(ISO_DIGIT.search(core))
+    if not (has_operator or has_script or (has_latin and has_digit)):
+        return part
+    start = part.index(core)
+    lead = part[:start]
+    tail = part[start + len(core):]
+    return lead + ISO_LTR_START + core + ISO_LTR_END + tail
+
+
+# ===== تقسيم الإجابة بلوكات =====
+# الكود ده كان في app.py. اتنقل هنا عشان app.py كان على الآخر في المساحة
+# (262144 بايت)، وأي إصلاح جديد فيه كان هيتزنق. نفس السلوك بالظبط.
+MATH_CHARS = set("0123456789٠١٢٣٤٥٦٧٨٩ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                 "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_·$ ")
+MATH_STRONG = set("=×÷√±^<>→←⇌⟶≤≥≈")
+ARABIC_LETTER_ONE = re.compile(r"[\u0600-\u06FF]")
+EDGE_CHARS = " .,:،;"
+# علامات الترقيم اللي بتبدأ بيها العناصر في البنك: ١. / 1) / - / • ...
+LIST_MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)]|[\u0660-\u0669]+[.)])\s+")
+
+
+def _equation_spans(line):
+    """بترجّع مكان كل معادلة حقيقية جوه السطر (بداية ونهاية)."""
+    spans = []
+    index, size = 0, len(line)
+    while index < size:
+        if line[index] in MATH_CHARS:
+            stop = index
+            while stop < size and line[stop] in MATH_CHARS:
+                stop += 1
+            first, last = index, stop
+            while first < last and line[first] in EDGE_CHARS:
+                first += 1
+            while last > first and line[last - 1] in EDGE_CHARS:
+                last -= 1
+            core = line[first:last]
+            if (len(core) >= 4 and any(ch in MATH_STRONG for ch in core)
+                    and (ISO_LATIN.search(core) or ISO_DIGIT.search(core))):
+                spans.append((first, last))
+            index = stop
+        else:
+            index += 1
+    return spans
+
+
+_NUM_MARKER = re.compile(r"^\s*(\d+)([.)])\s+")
+_BUL_MARKER = re.compile(r"^\s*([-*+\u2022])\s+")
+
+
+def _keep_list_marker(raw):
+    """بتفصل علامة القايمة عن السطر وترجّعها مقفولة، عشان الرقم يبان ومتحولش لقايمة ماركداون."""
+    m = _NUM_MARKER.match(raw)
+    if m:
+        return m.group(1) + _LIST_SHIELD + m.group(2) + " ", raw[m.end():]
+    m = _BUL_MARKER.match(raw)
+    if m:
+        return _LIST_SHIELD + "\u2022 ", raw[m.end():]
+    return "", raw
+
+
+def expand_equations(text):
+    """كل معادلة في بلوك لوحدها، وكل كلام عربي في بلوك لوحده، وبينهم سطر فاضي."""
+    if not text:
+        return text
+    blocks = []
+    for raw in text.split("\n"):
+        marker, rest = _keep_list_marker(raw)
+        start = len(blocks)
+        line = rest.strip()
+        if line:
+            blocks.extend(_expand_line(line))
+        if marker and len(blocks) > start:
+            blocks[start] = marker + blocks[start]
+    return "\n\n".join(blocks)
+
+
+def _expand_line(line):
+    """بلوكات سطر واحد: بتفصل المعادلات عن الكلام العربي."""
+    two = split_two_equations(line)
+    if two:
+        return two
+    # سطر من غير حرف عربي هو معادلة أو كود: بيتساب بلوك واحد زي ما هو.
+    # تقطيعه عند الرموز كان بيطلّع معادلة اللوغاريتم تلات قطع على الشاشة.
+    if not ARABIC_LETTER_ONE.search(line):
+        return [line]
+    spans = _equation_spans(line)
+    if not spans:
+        return [line]
+    cursor = 0
+    pieces = []
+    for first, last in spans:
+        before = line[cursor:first].strip(EDGE_CHARS)
+        if before:
+            # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
+            k = first - 1
+            while k >= 0 and line[k] == " ":
+                k -= 1
+            pieces.append(before + (":" if k >= 0 and line[k] == ":" else ""))
+        pieces.append(line[first:last])
+        cursor = last
+    after = line[cursor:].strip(EDGE_CHARS)
+    if after:
+        pieces.append(after)
+    # قطعة قصيرة من غير رياضة (كلمة عربي أو وحدة زي «متر») ملهاش لازمة في
+    # سطر لوحدها: بتتلزق بالمعادلة اللي جنبها.
+    merged = []
+    for piece in pieces:
+        short = len(piece) < 12 and not any(ch in MATH_STRONG for ch in piece)
+        prev_plain = bool(merged) and not any(ch in MATH_STRONG for ch in merged[-1]) and len(merged[-1]) < 30
+        if short and merged and any(ch in MATH_STRONG for ch in merged[-1]):
+            merged[-1] = merged[-1] + " " + piece
+        elif (merged and (len(merged[-1]) < 12 or prev_plain)
+                and not any(ch in MATH_STRONG for ch in merged[-1])
+                and any(ch in MATH_STRONG for ch in piece)):
+            merged[-1] = merged[-1] + " " + piece
+        else:
+            merged.append(piece)
+    final = []
+    for piece in merged:
+        if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
+            final[-1] += " " + piece
+        else:
+            final.append(piece)
+    return final
+
+
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]])\s+(?=[A-Z][A-Za-z]?\s*=)")
+
+
+def split_two_equations(line):
+    """بترجّع حتتين لو السطر فيه معادلتين واضحتين، وإلا None."""
+    parts = _SPLIT_BOUNDARY.split(line or "")
+    if len(parts) < 2:
+        return None
+    return [part.strip() for part in parts if part.strip()]
