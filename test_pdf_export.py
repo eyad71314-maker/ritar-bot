@@ -50,3 +50,71 @@ def test_pdf_renders_with_a_number_run():
     data = P.build_answer_pdf("سؤال", "الفترة 1990 - 2001 مهمة.")
     assert data[:4] == b"%PDF"
     assert len(data) > 1000
+
+
+def test_safe_build_returns_the_file():
+    data, error = P.build_answer_pdf_safe("سؤال", "الفترة 1990 - 2001 مهمة.")
+    assert error is None
+    assert data[:4] == b"%PDF"
+
+
+def test_safe_build_swallows_a_failing_builder():
+    # لو التوليد وقع، لازم يرجع العطل بدل ما يرمي ويخفي الزرار في صمت
+    def boom(question, answer):
+        raise RuntimeError("توليد واقع")
+
+    data, error = P.build_answer_pdf_safe("سؤال", "إجابة", builder=boom)
+    assert data is None
+    assert isinstance(error, RuntimeError)
+
+
+def _load_pdf_download():
+    """بياخد دالة pdf_download من app.py نفسه، عشان الاختبار يشوف الكود اللي بيتشحن."""
+    import sys as _sys
+    import textwrap
+
+    source = open("app.py", encoding="utf-8").read()
+    start = source.index("    def pdf_download(question, answer, key):")
+    stop = source.index('\n\n', source.index('mime="application/pdf"', start))
+    block = textwrap.dedent(source[start:stop])
+    seen = []
+
+    class FakeSt:
+        def caption(self, text):
+            seen.append(("caption", text))
+
+        def download_button(self, *args, **kwargs):
+            seen.append(("button", args[0] if args else kwargs.get("label")))
+
+    namespace = {
+        "st": FakeSt(),
+        "sys": _sys,
+        "log_error": lambda tag, error: seen.append(("log", tag, str(error))),
+        "PDF_FAILED_NOTE": "معلش، مقدرتش أجهّز الملف دلوقتي. جرّب تاني.",
+        "answer_pdf_name": lambda question: "إجابة-إيما.pdf",
+    }
+    exec(block, namespace)
+    return namespace["pdf_download"], seen
+
+
+def test_pdf_button_still_appears_when_building_works():
+    def fine(question, answer):
+        return b"%PDF-1.4 ok"
+
+    download, seen = _load_pdf_download()
+    download.__globals__["answer_pdf_bytes"] = fine
+    download("سؤال", "إجابة", "k1")
+    assert any(kind == "button" for kind, *_ in seen)
+    assert not any(kind == "caption" for kind, *_ in seen)
+
+
+def test_failed_build_shows_a_line_and_logs_the_question():
+    def boom(question, answer):
+        raise RuntimeError("توليد واقع")
+
+    download, seen = _load_pdf_download()
+    download.__globals__["answer_pdf_bytes"] = boom
+    download("كام ساعة نوم محتاج المراهق؟", "إجابة", "k2")
+    assert ("caption", "معلش، مقدرتش أجهّز الملف دلوقتي. جرّب تاني.") in seen
+    assert any(kind == "log" for kind, *_ in seen)
+    assert not any(kind == "button" for kind, *_ in seen)

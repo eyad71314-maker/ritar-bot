@@ -618,6 +618,18 @@ def build_answer_pdf(question, answer):
     return buffer.getvalue()
 
 
+def build_answer_pdf_safe(question, answer, builder=None):
+    """زي build_answer_pdf بس مبيرميش: بيرجع (الملف، None) أو (None، العطل).
+
+    اللي بيستخدمه بيعرض بديل للمستخدم ويسجّل العطل بدل ما الزرار يختفي في صمت.
+    """
+    build = builder or build_answer_pdf
+    try:
+        return build(question, answer), None
+    except Exception as error:  # العطل بيرجع لصاحبه، مش بيتخفي هنا
+        return None, error
+
+
 def pdf_filename(question):
     """اسم الملف من السؤال نفسه، منظّف من الرموز اللي بتكسر أسماء الملفات."""
     text = clean_text(question).strip()

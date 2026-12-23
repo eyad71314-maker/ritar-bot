@@ -1257,6 +1257,9 @@ MSG_VOICE_OFF = "🎙️ معلش، الريكوردات مش متاحة دلو�
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NOTE_NO_SEARCH = "الإجابة دي من غير بحث على النت."
 
+# بندل الزرار بجملة قصيرة بدل ما يختفي من غير سبب
+PDF_FAILED_NOTE = "معلش، مقدرتش أجهّز الملف دلوقتي. جرّب تاني."
+
 # ===== عزل المعادلات =====
 # التطبيق عربي RTL، فمعادلة لاتيني وسط كلام عربي بتتقلب: المتصفح بيقري حدود
 # المعادلة من اليمين لليسار فـ 2CH₄ + 2O₂ → CO₂ + 2H₂O بتطلع 2H₂O + ₂CO → ₂2O + ₄CH.
@@ -4890,11 +4893,18 @@ def render_chat():
         return ""
 
     def pdf_download(question, answer, key):
-        """زرار تنزيل الإجابة كـPDF. لو التوليد وقع، الزرار مبيظهرش ومفيش إزعاج."""
-        try:
-            data = answer_pdf_bytes(question, answer)
-        except Exception as error:
+        """زرار تنزيل الإجابة كـPDF. لو التوليد وقع، بيقول للمستخدم ويسجّل السؤال."""
+        from pdf_export import build_answer_pdf_safe
+
+        data, error = build_answer_pdf_safe(question, answer, answer_pdf_bytes)
+        if error is not None:
             log_error("pdf_failed", error)
+            try:
+                print(f"[emma:pdf_failed_q] {question[:160]!r}",
+                      file=sys.stderr, flush=True)
+            except Exception:
+                pass
+            st.caption(PDF_FAILED_NOTE)
             return
         st.download_button(
             "📄 نزّل الإجابة PDF",
