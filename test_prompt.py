@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""فحوص على نص التعليمات في app.py: إن إيما بقت تكمّل على كلام الطالب.
+
+التعليمات دي هي اللي بتحدد شكل الرد، فأي تعديل فيها لازم يفضل موصول بالرد
+وإلا التطبيق بيرجع يرد ردود جاهزة من غير ما حد ياخد باله.
+"""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.join(HERE, "app.py")
+
+
+def _src():
+    with open(APP, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def test_conversation_block_is_wired_into_system_instruction():
+    src = _src()
+    assert 'CONVERSATION = """' in src
+    # البلوك لازم يتحط جوه التعليمات نفسها، مش يتعرّف وخلاص
+    assert "{PERSONA}{CONVERSATION}" in src
+
+
+def test_follow_ups_are_told_to_continue_the_last_turn():
+    src = _src()
+    for phrase in ("طب ليه؟", "والمثال؟", "طيب في الفيزيا؟"):
+        assert phrase in src
+
+
+def test_one_clarifying_question_when_truly_ambiguous():
+    src = _src()
+    assert "سؤال توضيحي واحد" in src
+    assert "ما تسأليش أكتر من سؤال واحد في الرد" in src
+
+
+def test_answers_are_told_not_to_share_one_shape():
+    src = _src()
+    assert "ما تخليش كل الردود بنفس الشكل" in src
+    assert "الرد القصير يفضل قصير" in src
+
+
+def test_the_old_straight_to_the_point_rule_is_gone():
+    src = _src()
+    # القاعدة القديمة كانت بتمنع أي جملة تفاعل قبل الإجابة
+    assert "وادخلي في الموضوع على طول" not in src
+    assert "ابدي الرد على طول من غير مقدمة" not in src
+
+
+def test_self_intro_is_first_reply_only():
+    src = _src()
+    # إياد: تعرّف بنفسها في أول مسج بس، وبعد كده لأ
+    assert "عرّفي بنفسك مرة واحدة بس، في أول رد في المحادثة" in src
+    assert "«أنا إيما»" in src
+    assert "من تاني رد ما تعرّفيش بنفسك" in src
+
+
+def test_banned_phrase_never_appears_in_her_prompt():
+    src = _src()
+    start = src.index('PERSONA = """')
+    end = src.index('BROWSE_INSTRUCTION = """')
+    # الكلمتين ممنوعين في كلامها. لسه مسموحين في نسخة الصفحة الأولى
+    # («مساعدة ذكية للطلبة») لأن دي واجهة، مش كلام إيما.
+    assert "مساعدة ذكية" not in src[start:end]
+
+
+def test_app_stays_under_the_upload_limit():
+    size = os.path.getsize(APP)
+    assert size < 262144, f"app.py بقى {size} بايت، والحد 262144"

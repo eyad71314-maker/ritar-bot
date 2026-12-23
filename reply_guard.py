@@ -161,6 +161,22 @@ def drop_repeated_sentences(text):
 _SELF_INTRO = re.compile(
     r"(?:أنا|انا)\s+(?:إيما|ايما)?\s*(?:مساعدة|مساعده)\s+ذكية\s*(?:،\s*و|،|و)?\s*")
 
+# «مساعدة ذكية» ممنوعة في كلام إيما خالص (إياد طلب كده): التعريف بيبقى «أنا إيما».
+# بنستبدل الجملة الافتتاحية بس، مش أي ورود في نص الرد، عشان ما نلخبطش معنى جملة.
+_BANNED_INTRO = re.compile(
+    r"^\s*(?:أنا|انا)\s+(?:إيما|ايما)?\s*[،,]?\s*(?:مساعدة|مساعده)\s+ذكية\s*[،,]?\s*")
+
+# تعريف بصيغة «أنا إيما، ...»: في أول رد مسموح، وبعد كده بيتشال.
+_SELF_INTRO_NAME = re.compile(
+    r"^\s*(?:أنا|انا)\s+(?:إيما|ايما)\b[^.!?\n]{0,90}[.!?]\s*")
+
+
+def fix_intro_name(text):
+    """بتغيّر تعريف إيما الممنوع («أنا مساعدة ذكية») لصيغة «أنا إيما»."""
+    if not text or not _BANNED_INTRO.match(text):
+        return text
+    return _BANNED_INTRO.sub("أنا إيما، ", text, count=1).replace("أنا إيما، ،", "أنا إيما، ")
+
 # كلمات بتقول إن السؤال عن إيما نفسها، ساعتها التعريف مسموح
 _ABOUT_SELF = ("اسمك", "إنتي مين", "انتي مين", "مين إنتي", "مين انتي", "بتعملي إيه",
                "بتعملي ايه", "بتعرفي تعملي", "عرفيني", "إنتي إيه", "انتي ايه",
@@ -168,11 +184,18 @@ _ABOUT_SELF = ("اسمك", "إنتي مين", "انتي مين", "مين إنت�
 
 
 def strip_self_intro(text, first_reply=False, asked_about_self=False):
-    """بيشيل تعريف إيما بنفسها من أي رد مش أول رد ومش سؤال عنها."""
+    """بيشيل تعريف إيما بنفسها من أي رد مش أول رد ومش سؤال عنها.
+
+    أول رد في المحادثة بيسيب التعريف زي ما هو (إياد عايزها تعرّف نفسها مرة
+    واحدة بس في أول مسج)، وأي رد بعده بيتشال منه التعريف.
+    """
     if not text or first_reply or asked_about_self:
         return text
     fixed = _SELF_INTRO.sub("", text, count=1)
-    return fixed.lstrip(" ،.") if fixed != text else text
+    if fixed != text:
+        return fixed.lstrip(" ،.")
+    named = _SELF_INTRO_NAME.sub("", text, count=1)
+    return named.lstrip(" ،.") if named != text else text
 
 
 def wants_self_info(question):
@@ -731,6 +754,7 @@ _CHECKS = (
     ("html_break", lambda text, first, about: fix_html_breaks(text)),
     ("tables", lambda text, first, about: flatten_tables(text)),
     ("lists", lambda text, first, about: fix_lists(text)),
+    ("intro_name", lambda text, first, about: fix_intro_name(text)),
     ("self_intro", lambda text, first, about: strip_self_intro(text, first, about)),
     ("math_letters", lambda text, first, about: fix_math_letters(text)),
     ("number_space", lambda text, first, about: fix_number_spacing(text)),
