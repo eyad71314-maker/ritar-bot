@@ -320,9 +320,9 @@ def flatten_tables(text):
         while index < len(lines) and _is_table_line(lines[index]):
             block.append(lines[index])
             index += 1
-        if len(block) >= 2 and _is_delim_row(block[1], strict=True):
-            out.extend(block)
-            continue
+        # الجدول الصح ماركداون برضه بيتفكّ: السطر اللي بعده في العرض بيحط
+        # سطر فاضي بين كل صف، فالجدول بيتكسر والطالب بيشوف خطوط |.
+
         header = None
         rows = block
         if len(block) >= 2 and _is_delim_row(block[1], strict=False):
@@ -919,25 +919,14 @@ def expand_equations(text):
     if not text:
         return text
     blocks = []
-    run = []
     for raw in text.split("\n"):
         marker, rest = _keep_list_marker(raw)
-        line = rest.strip()
-        # سطور الجدول لازم تفضل ملزوقة في بلوك واحد: السطر الفاضي بينهم بيكسر
-        # الجدول وبيخلي الطالب يشوف خطوط | بدل ما يشوف جدول.
-        if line.startswith("|") and line.count("|") >= 2:
-            run.append(line)
-            continue
-        if run:
-            blocks.append("\n".join(run))
-            run = []
         start = len(blocks)
+        line = rest.strip()
         if line:
             blocks.extend(_expand_line(line))
         if marker and len(blocks) > start:
             blocks[start] = marker + blocks[start]
-    if run:
-        blocks.append("\n".join(run))
     return "\n\n".join(blocks)
 
 
