@@ -930,8 +930,23 @@ def expand_equations(text):
     return "\n\n".join(blocks)
 
 
+_MID_LIST = re.compile(r"(?<=\s)(?=\d{1,2}[.)]\s)")
+
+
 def _expand_line(line):
     """بلوكات سطر واحد: بتفصل المعادلات عن الكلام العربي."""
+    # «V = 10 2. طبق في القانون»: رقم البند اللي جوه السطر بيبدأ بلوك جديد،
+    # وإلا بيتلزق في المعادلة ويبان «V = 10 2».
+    parts = _MID_LIST.split(line)
+    if len(parts) > 1:
+        out = []
+        for part in parts:
+            marker, rest = _keep_list_marker(part.strip())
+            sub = _expand_line(rest.strip()) if rest.strip() else []
+            if marker and sub:
+                sub[0] = marker + sub[0]
+            out.extend(sub)
+        return out
     two = split_two_equations(line)
     if two:
         return two
@@ -973,6 +988,12 @@ def _expand_line(line):
             merged.append(piece)
     final = []
     for piece in merged:
+        # نقطة قايمة («2. طبق في القانون») بعد معادلة بتنتهي برقم مش تكملة
+        # للمعادلة: بتفضل بند لوحده، وإلا الرقم بيتلزق في المعادلة.
+        marker, rest = _keep_list_marker(piece)
+        if marker:
+            final.append(marker + rest.strip())
+            continue
         if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
             final[-1] += " " + piece
         else:

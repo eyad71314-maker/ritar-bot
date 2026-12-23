@@ -780,3 +780,19 @@ def test_well_formed_table_is_also_flattened():
     out = guard.expand_equations(guard.display_text(text))
     assert "|" not in out
     assert "وجه: أ — ب" in out
+
+
+def test_list_number_inside_a_formula_line_starts_its_own_block():
+    out = guard.expand_equations("V = 10 2. طبق في قانون الكثافة:")
+    blocks = out.split("\n\n")
+    assert "V = 10" in blocks
+    assert any(b.startswith("2\u200c.") for b in blocks)
+    assert "V = 10 2" not in out
+
+
+def test_worked_example_keeps_its_steps_separate():
+    text = ("1. حدد الكتلة والحجم:\n\nm = 78\n\nV = 10 2. طبق في قانون الكثافة:\n\n"
+            "ρ = (78)/(10) 3. الناتج النهائي\n\nρ = 7.8 g/cm³")
+    out = guard.expand_equations(guard.display_text(text))
+    assert out.count("\u200c.") == 3
+    assert "10 2" not in out and "10) 3" not in out
