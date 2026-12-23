@@ -97,4 +97,4 @@ def test_casual_talk_block_is_wired_and_opinionated():
 def test_bank_ties_rotate_instead_of_always_first():
     # سؤال ليه أكتر من إجابة محفوظة كان بياخد أول واحدة دايمًا
     src = _src()
-    assert 'reply_guard.rotate_tied("bank:" + best[0]["topic"], best)' in src
+    assert 'pick = getattr(reply_guard, "rotate_tied", None)' in src

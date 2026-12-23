@@ -2985,22 +2985,9 @@ def load_answer_bank(stamp=None):
 # العدّاد في @st.cache_resource، يعني محفوظ على مستوى السيرفر ومش بيضيع مع
 # كل إعادة تشغيل للسكريبت (ستريمليت بيعيد تنفيذ الملف مع كل تفاعل)، ولا هو
 # مربوط بجلسة زائر واحد. فكل دوسة أو زيارة تاخد الإجابة اللي بعدها.
-@st.cache_resource(show_spinner=False)
-def rotation_state():
-    return {"lock": threading.Lock(), "next": {}}
-
-
 def next_variant(slot, options):
-    """بيختار البديل اللي دوره المرة دي، ويلف على الأول تاني بعد آخر واحد."""
-    if not options:
-        return ""
-    if len(options) == 1:
-        return options[0]
-    state = rotation_state()
-    with state["lock"]:
-        index = state["next"].get(slot, 0) % len(options)
-        state["next"][slot] = index + 1
-    return options[index]
+    """بيختار البديل اللي دوره المرة دي (الحالة محفوظة في reply_guard)."""
+    return reply_guard.next_variant(slot, options)
 
 
 def with_variant(entry):
@@ -3037,9 +3024,13 @@ def bank_match(question):
                 best.append(entry)
     if not best or best_score < BANK_MIN_SCORE:
         return None
-    if len(best) > 1 and best[0]["topic"] == "نكتة":
-        # النكت متعددة عمدًا: كل مرة نكتة مختلفة
-        return with_variant(random.choice(best))
+    if len(best) > 1:
+        # فيه أكتر من إجابة محفوظة بنفس القوة (تحية/شكر/اعتذار/نكتة): بنلف
+        # بينها بدل ما أول واحدة تاخد كل الزوار بنفس الصياغة. النداء بـ getattr
+        # عشان لو الحارس المتشغّل لسه نسخة قديمة الرد يفضل شغال بدل ما يقع.
+        pick = getattr(reply_guard, "rotate_tied", None)
+        if pick:
+            return with_variant(pick("bank:" + best[0]["topic"], best))
     return with_variant(best[0])
 
 
