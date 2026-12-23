@@ -171,6 +171,23 @@ _SELF_INTRO_NAME = re.compile(
     r"^\s*(?:أنا|انا)\s+(?:إيما|ايما)\b[^.!?\n]{0,90}[.!?]\s*")
 
 
+# التعريف في أول رد جملة ثابتة من التطبيق مش من الموديل: إياد طلب صيغة واحدة
+# («أنا إيما»)، فبنكتبها بنفسنا بدل ما نسيب الموديل يخترع صيغة كل مرة.
+INTRO_LINE = "أنا إيما، مساعدتك في المذاكرة."
+
+
+def fix_intro_canonical(text, first_reply=False):
+    """بيوحّد جملة التعريف في أول رد بس، ويسيب باقي الرد زي ما هو."""
+    if not text or not first_reply:
+        return text
+    match = _SELF_INTRO_NAME.match(text)
+    if not match:
+        return text
+    if text[:match.end()].strip() == INTRO_LINE:
+        return text
+    return INTRO_LINE + " " + text[match.end():].lstrip()
+
+
 def fix_intro_name(text):
     """بتغيّر تعريف إيما الممنوع («أنا مساعدة ذكية») لصيغة «أنا إيما»."""
     if not text or not _BANNED_INTRO.match(text):
@@ -755,6 +772,7 @@ _CHECKS = (
     ("tables", lambda text, first, about: flatten_tables(text)),
     ("lists", lambda text, first, about: fix_lists(text)),
     ("intro_name", lambda text, first, about: fix_intro_name(text)),
+    ("intro_canonical", lambda text, first, about: fix_intro_canonical(text, first)),
     ("self_intro", lambda text, first, about: strip_self_intro(text, first, about)),
     ("math_letters", lambda text, first, about: fix_math_letters(text)),
     ("number_space", lambda text, first, about: fix_number_spacing(text)),

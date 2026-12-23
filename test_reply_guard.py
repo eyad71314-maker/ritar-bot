@@ -1022,3 +1022,56 @@ def test_a_standalone_foreign_word_is_left_alone():
 def test_a_coefficient_term_after_a_number_starts_a_new_equation():
     out = guard.isolate_formulas(guard.expand_equations(guard.apply_guard("(2x + x) + (y - y) = 7 + 2 3x = 9", first_reply=False)[0]))
     assert out.count("\n\n") == 1 and "3x = 9" in out
+
+
+# ===== تعريف إيما بنفسها بعد قرار إياد (٢٣ ديسمبر) =====
+# «أنا مساعدة ذكية» ممنوعة، والتعريف بيبقى «أنا إيما» في أول رد بس.
+
+
+def test_banned_intro_becomes_ana_ema_on_first_reply():
+    text = "أنا مساعدة ذكية، وجاهزة أساعدك. خلينا نبدأ بالمعادلة."
+    fixed, _fired = guard.apply_guard(text, first_reply=True)
+    assert fixed.startswith("أنا إيما، مساعدتك في المذاكرة.")
+    assert "مساعدة ذكية" not in fixed
+    assert "خلينا نبدأ بالمعادلة" in fixed
+
+
+def test_named_intro_kept_on_first_reply():
+    text = "أنا إيما، مساعدتك في المذاكرة. خلينا نمسكها من الأول."
+    fixed, _fired = guard.apply_guard(text, first_reply=True)
+    assert fixed.startswith("أنا إيما")
+    assert "خلينا نمسكها من الأول" in fixed
+
+
+def test_named_intro_stripped_after_first_reply():
+    text = "أنا إيما، مساعدتك في المذاكرة. خلينا نمسكها من الأول."
+    fixed, _fired = guard.apply_guard(text, first_reply=False)
+    assert not fixed.startswith("أنا إيما")
+    assert fixed.startswith("خلينا نمسكها من الأول")
+
+
+def test_named_intro_kept_when_asked_about_herself():
+    text = "أنا إيما، مساعدتك في المذاكرة. اتعملت عشان أساعدك."
+    fixed, _fired = guard.apply_guard(text, first_reply=False, asked_about_self=True)
+    assert fixed.startswith("أنا إيما")
+
+
+# جملة التعريف في أول رد ثابتة من التطبيق، مش من الموديل
+def test_first_reply_intro_is_canonical():
+    text = "أنا إيما، مساعدتك في والمذاكرة. إنت بتسأل سؤال مهم."
+    fixed, _fired = guard.apply_guard(text, first_reply=True)
+    assert fixed.startswith("أنا إيما، مساعدتك في المذاكرة.")
+    assert "إنت بتسأل سؤال مهم" in fixed
+
+
+def test_first_reply_intro_untouched_when_already_canonical():
+    text = "أنا إيما، مساعدتك في المذاكرة. إنت بتسأل سؤال مهم."
+    fixed, _fired = guard.apply_guard(text, first_reply=True)
+    assert fixed == text
+
+
+def test_intro_is_not_injected_when_the_model_skipped_it():
+    # لو الموديل مدخلش تعريف، مش بنلزق تعريف في نص الإجابة
+    text = "بتحصل لخبطة في الأول، بس الفكرة إننا بنوازن عشان قانون بقاء الكتلة."
+    fixed, _fired = guard.apply_guard(text, first_reply=True)
+    assert "أنا إيما" not in fixed
