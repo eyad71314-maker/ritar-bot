@@ -15,3 +15,4 @@ fonttools
 # rebuild 2026-12-23 h (pdf: number run LTR)
 # rebuild 2026-12-23 i (pdf: failure notice)
 # rebuild 2026-12-23 j (bank: variants + procedures)
+# rebuild 2026-12-23 k (prompt: language mirror + heat arrow)
