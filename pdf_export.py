@@ -89,7 +89,7 @@ SPACES = {
 
 
 def _read_group(text, index):
-    """بيقرا اللي جوه {..} (بيدعم التداخل) أو محرف واحد بعد \frac و\sqrt."""
+    r"""بيقرا اللي جوه {..} (بيدعم التداخل) أو محرف واحد بعد \frac و\sqrt."""
     while index < len(text) and text[index] == " ":
         index += 1
     if index >= len(text):
