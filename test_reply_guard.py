@@ -935,3 +935,28 @@ def test_colon_glued_to_a_word_is_spaced_in_the_saved_answer():
 def test_a_time_is_not_split_after_its_colon():
     text, _ = guard.apply_guard("الساعة 12:30 دلوقتي", first_reply=False)
     assert "12:30" in text
+
+
+def test_dash_bullets_are_not_glued_into_one_line():
+    text, _ = guard.apply_guard("• لوغاريتم الواحد\n- log_b(1) = 0\n- log_b(b) = 1", first_reply=False)
+    assert text.count("\n") == 2 and text.count("•") == 3
+
+
+def test_a_real_continuation_line_still_joins():
+    text, _ = guard.apply_guard("b²\n- 4ac", first_reply=False)
+    assert text == "b² - 4ac"
+
+
+def test_braced_exponent_with_a_function_becomes_readable():
+    text, _ = guard.apply_guard("b^{log_b(x)} = x", first_reply=False)
+    assert text == "b^(log_b(x)) = x"
+
+
+def test_numeric_braced_exponent_still_becomes_a_superscript():
+    text, _ = guard.apply_guard("10^{-3}", first_reply=False)
+    assert text == "10⁻³"
+
+
+def test_two_dash_bullets_in_a_row_stay_separate():
+    text, _ = guard.apply_guard("- log_b(1) = 0\n- log_b(b) = 1", first_reply=False)
+    assert text.count("\n") == 1 and text.count("•") == 2

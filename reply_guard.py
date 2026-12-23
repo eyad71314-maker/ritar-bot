@@ -498,6 +498,9 @@ _SUB_BRACED = re.compile(r"_\{([0-9n]{1,6})\}")
 # أُسفل بين قوسين ومش أرقام (lim_{x → 0}): بنشيل القوسين ونحط المحتوى بين قوسين
 # عاديين، أحسن من إن علامات لاتكس تفضل ظاهرة للطالب.
 _SUB_TEXT = re.compile(r"_\{([^{}]{1,20})\}")
+# أس فيه كلمة أو دالة جوه الأقواس (b^{log_b(x)}، e^{iπ}): مش أرقام فمفيش شكل
+# أُس علوي ليه، وكان بيطلع للطالب بأقواس لاتكس زي ما هو.
+_SUPER_TEXT = re.compile(r"\^\{([^{}]{1,20})\}")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 # علامات فوق الحرف (متجه، خط، قبعة): الحرف هو المهم، والعلامة كانت بتضيع الحرف
 # كله معاها فيطلع «{F}» بدل F.
@@ -567,6 +570,7 @@ def fix_math_text(text):
     fixed = _SUB_BRACED.sub(
         lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
     fixed = _SUB_TEXT.sub(lambda m: "(" + m.group(1) + ")", fixed)
+    fixed = _SUPER_TEXT.sub(lambda m: "^(" + m.group(1) + ")", fixed)
     # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
     # «arrow» لوحده في نص المعادلة.
     for word, symbol in sorted(_LATEX_SYMBOLS, key=lambda pair: len(pair[0]), reverse=True):
@@ -622,6 +626,11 @@ _CONT_HEAD = re.compile(r"^\s*[)\]} _]".replace(" ", ""))
 _FUNC_TAIL = re.compile(r"(?:log|ln|sin|cos|tan|lim|max|min)\s*$")
 
 
+# بند قايمة بشرطة («- log_b(1) = 0») كان بيتلزق بالسطر اللي قبله على إنه
+# تكملة معادلة، فالبندين يبقوا سطر واحد والشرطة تطلع في آخر السطر.
+_DASH_BULLET = re.compile(r"^\s*-\s+[A-Za-z\u0600-\u06FF]")
+
+
 def join_split_formulas(text):
     """بتلزق سطر معادلة مقطوع بالسطر اللي بعده، ولو بينهم سطر فاضي كمان."""
     if not text or "\n" not in text:
@@ -639,7 +648,18 @@ def join_split_formulas(text):
             if out[k].strip():
                 idx = k
                 break
+        bullet_line = False
         if idx is not None:
+            prev_head = out[idx].strip()
+            # بند بشرطة («- log_b(1) = 0») مش تكملة معادلة: علامته حرف مش رقم،
+            # والسطر اللي قبله مش معادلة ناقصة. التكملة الحقيقية («- 4ac»،
+            # أو «y = 3x» وبعدها «- x = 1») بتفضل تتلزق.
+            bullet_line = bool(
+                _DASH_BULLET.match(line) and "=" in line
+                and (prev_head.endswith(":") or "=" not in prev_head
+                     or prev_head.startswith(("\u2022", "\u200c"))
+                     or bool(_DASH_BULLET.match(prev_head))))
+        if idx is not None and not bullet_line:
             prev = out[idx]
             head = prev.strip()
             open_tail = bool(_OPEN_TAIL.search(head))
