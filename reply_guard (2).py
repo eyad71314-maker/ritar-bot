@@ -9,6 +9,7 @@ import re
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
 print("[emma:rg] build r31 tables+htmlbreak")
+DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
 FOREIGN = "\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF\u00C0-\u024F"
@@ -283,7 +284,7 @@ def _is_delim_row(line, strict=True):
 
 # علامات اتجاه مخفية (RLM/LRM/LRE…RLO) بتيجي قبل خطوط الجدول فبتخلي السطر
 # مبيبدأش بـ | وده بيمنع التعرف على الجدول خالص. بتتشال من أول السطر.
-_BIDI_LEAD = re.compile("^[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]+")
+_BIDI_LEAD = re.compile("^[\u200b\u200c\u200d\u200e\u200f\u061c\u2060\ufeff\u202a-\u202e\u2066-\u2069]+")
 
 
 def strip_bidi_marks(text):
@@ -319,9 +320,9 @@ def flatten_tables(text):
         while index < len(lines) and _is_table_line(lines[index]):
             block.append(lines[index])
             index += 1
-        if len(block) >= 2 and _is_delim_row(block[1], strict=True):
-            out.extend(block)
-            continue
+        # الجدول الصح ماركداون برضه بيتفكّ: السطر اللي بعده في العرض بيحط
+        # سطر فاضي بين كل صف، فالجدول بيتكسر والطالب بيشوف خطوط |.
+
         header = None
         rows = block
         if len(block) >= 2 and _is_delim_row(block[1], strict=False):
@@ -728,7 +729,7 @@ def display_text(text):
     # الجدول اللي ماركداون مش هيعرضه لازم يتفكّ على الشاشة زي ما الحارس بيعمل،
     # وإلا الطالب بيشوف خطوط | بدل الجدول.
     fixed = flatten_tables(fixed)
-    return _restore(tidy_spacing(fixed), spans) + " \u27e8rg32\u27e9"
+    return _restore(tidy_spacing(fixed), spans)
 
 def apply_guard(text, first_reply=False, asked_about_self=False):
     """بيمشي كل الفحوص على النص، وبيرجّع (النص، الفحوص اللي اشتغلت).
@@ -874,9 +875,26 @@ EDGE_CHARS = " .,:،;"
 LIST_MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)]|[\u0660-\u0669]+[.)])\s+")
 
 
+def _paren_depth(line):
+    """عمق الأقواس عند كل حرف: بنستخدمه عشان منقطعش جملة جوه قوس."""
+    depth = []
+    level = 0
+    for ch in line:
+        if ch in "([{":
+            depth.append(level)
+            level += 1
+        elif ch in ")]}":
+            level = max(0, level - 1)
+            depth.append(level)
+        else:
+            depth.append(level)
+    return depth
+
+
 def _equation_spans(line):
     """بترجّع مكان كل معادلة حقيقية جوه السطر (بداية ونهاية)."""
     spans = []
+    depths = _paren_depth(line)
     index, size = 0, len(line)
     while index < size:
         if line[index] in MATH_CHARS:
@@ -889,8 +907,10 @@ def _equation_spans(line):
             while last > first and line[last - 1] in EDGE_CHARS:
                 last -= 1
             core = line[first:last]
+            inside = depths[first] > 0 if first < len(depths) else False
             if (len(core) >= 4 and any(ch in MATH_STRONG for ch in core)
-                    and (ISO_LATIN.search(core) or ISO_DIGIT.search(core))):
+                    and (ISO_LATIN.search(core) or ISO_DIGIT.search(core))
+                    and not inside):
                 spans.append((first, last))
             index = stop
         else:
@@ -929,8 +949,23 @@ def expand_equations(text):
     return "\n\n".join(blocks)
 
 
+_MID_LIST = re.compile(r"(?<=\s)(?=\d{1,2}[.)]\s)")
+
+
 def _expand_line(line):
     """بلوكات سطر واحد: بتفصل المعادلات عن الكلام العربي."""
+    # «V = 10 2. طبق في القانون»: رقم البند اللي جوه السطر بيبدأ بلوك جديد،
+    # وإلا بيتلزق في المعادلة ويبان «V = 10 2».
+    parts = _MID_LIST.split(line)
+    if len(parts) > 1:
+        out = []
+        for part in parts:
+            marker, rest = _keep_list_marker(part.strip())
+            sub = _expand_line(rest.strip()) if rest.strip() else []
+            if marker and sub:
+                sub[0] = marker + sub[0]
+            out.extend(sub)
+        return out
     two = split_two_equations(line)
     if two:
         return two
@@ -945,6 +980,13 @@ def _expand_line(line):
     pieces = []
     for first, last in spans:
         before = line[cursor:first].strip(EDGE_CHARS)
+        span = line[first:last]
+        # «الطاقة = 20 × 5 الطاقة = 100»: الكلمة اللي قبل معادلة بادئة بـ= هي
+        # عنوانها، فبتلزق فيها بدل ما تتلزق في المعادلة اللي قبلها.
+        if before and span.lstrip().startswith(("=", "×", "÷", "±")):
+            pieces.append(before + " " + span)
+            cursor = last
+            continue
         if before:
             # النقطتين قبل المعادلة («الحل: x = 5») بيفضلوا مع الكلمة
             k = first - 1
@@ -972,14 +1014,22 @@ def _expand_line(line):
             merged.append(piece)
     final = []
     for piece in merged:
-        if final and final[-1][-1:].isdigit() and len(piece.split()[0]) <= 6:
+        # نقطة قايمة («2. طبق في القانون») بعد معادلة بتنتهي برقم مش تكملة
+        # للمعادلة: بتفضل بند لوحده، وإلا الرقم بيتلزق في المعادلة.
+        marker, rest = _keep_list_marker(piece)
+        if marker:
+            final.append(marker + rest.strip())
+            continue
+        # قطعة فيها = دي معادلة كاملة، مش وحدة ملزوقة برقم: متتلزقش في اللي قبلها.
+        if (final and "=" not in piece and final[-1][-1:].isdigit()
+                and len(piece.split()[0]) <= 6):
             final[-1] += " " + piece
         else:
             final.append(piece)
     return final
 
 
-_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]])\s+(?=[A-Z][A-Za-z]?\s*=)")
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=)")
 
 
 def split_two_equations(line):
