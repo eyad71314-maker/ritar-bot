@@ -708,10 +708,13 @@ def fix_math_text(text):
         for word, symbol in _LATEX_SYMBOLS:
             label = label.replace(word, symbol)
         arrow = "←" if match.group(1) == "xleftarrow" else "→"
+        # شرط الحرارة بيتكتب بالكلام: «→ (حرارة)» أوضح لطالب من «→Δ»
+        if label in ("Δ", "δ"):
+            return arrow + " (حرارة)"
         return arrow + (label if len(label) <= 2 else "(" + label + ")")
 
     fixed = _XARROW.sub(_arrow, fixed)
-    fixed = _BARE_HEAT.sub("→Δ", fixed)
+    fixed = _BARE_HEAT.sub("→ (حرارة)", fixed)
     # الترتيب مهم: جوه الكسر ممكن يكون جذر أو text. لو الكسر اتحوّل الأول،
     # الأقواس اللي جوه الجذر بتخلي النمط ما يطابقش ويفضل «frac» ظاهر للطالب.
     # فبنفك اللي جوه الأول، وبنكرر مرتين عشان التراكب الأعمق.

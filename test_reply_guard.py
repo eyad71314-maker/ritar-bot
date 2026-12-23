@@ -904,12 +904,12 @@ def test_underscore_word_is_not_a_subscript():
 
 def test_heat_over_arrow_becomes_a_real_arrow():
     text, _ = guard.apply_guard(r"Cu(OH)_2 \xrightarrow{\Delta} CuO + H_2O", first_reply=False)
-    assert text == "Cu(OH)₂ →Δ CuO + H₂O"
+    assert text == "Cu(OH)₂ → (حرارة) CuO + H₂O"
 
 
 def test_bare_brace_heat_becomes_a_real_arrow():
     text, _ = guard.apply_guard("CaCO₃ {Δ} CaO + CO₂", first_reply=False)
-    assert text == "CaCO₃ →Δ CaO + CO₂"
+    assert text == "CaCO₃ → (حرارة) CaO + CO₂"
 
 
 def test_curly_set_is_not_turned_into_an_arrow():
@@ -1252,3 +1252,11 @@ def test_intro_in_the_middle_is_kept_on_a_greeting():
     text = "أهلاً بيك. أنا إيما، مساعدتك في المذاكرة. نورتني، تحب نبدأ بإيه؟"
     fixed, _fired = guard.guard_answer([text], (), "السلام عليكم")
     assert "أنا إيما، مساعدتك في المذاكرة." in fixed
+
+
+def test_heat_arrow_is_written_in_words():
+    # شرط الحرارة يتكتب «→ (حرارة)» بدل «→Δ»
+    assert guard.fix_math_text("A \\xrightarrow{\\Delta} B") == "A → (حرارة) B"
+    assert guard.fix_math_text("{\\Delta}") == "→ (حرارة)"
+    # السهم العادي من غير شرط زي ما هو
+    assert "→" in guard.fix_math_text("A \\xrightarrow{حرارة} B")
