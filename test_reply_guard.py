@@ -158,9 +158,11 @@ def test_broken_table_becomes_readable_lines():
     assert "• الأول: رياضة" in fixed
 
 
-def test_healthy_table_is_left_alone():
+def test_healthy_table_is_flattened_too():
+    # العرض بيحط سطر فاضي بين كل صف، فالجدول الصح بيتكسر برضه، فبنتعامل معاه زي البايظ.
     text = "| اليوم | المادة |\n| --- | --- |\n| الأول | رياضة |"
-    assert guard.flatten_tables(text) == text
+    out = guard.flatten_tables(text)
+    assert "|" not in out and "اليوم: المادة" in out
 
 
 def test_plain_text_without_table_is_unchanged():
@@ -718,9 +720,9 @@ def test_display_flattens_a_broken_table():
     assert "الحرارة — درجة الحرارة" in out
 
 
-def test_display_keeps_a_valid_table():
+def test_display_flattens_a_valid_table():
     text = "الجدول:\n\n| وجه المقارنة | الحرارة |\n| --- | --- |\n| التعريف | طاقة. |"
-    assert guard.display_text(text).count("|") == 9
+    assert guard.display_text(text).count("|") == 0
 
 
 def test_display_leaves_a_lone_pipe_alone():
@@ -771,3 +773,10 @@ def test_zero_width_joiner_before_a_table_row():
     text = ("مقارنة:\n\n" + mark + "| وجه | أ | ب |\n\n" + mark + "|: --- |: --- |: --- |\n\n"
             + mark + "| تعريف | س. | ص. |")
     assert "|" not in guard.display_text(text)
+
+
+def test_well_formed_table_is_also_flattened():
+    text = "مقارنة:\n\n| وجه | أ | ب |\n| --- | --- | --- |\n| تعريف | س. | ص. |"
+    out = guard.expand_equations(guard.display_text(text))
+    assert "|" not in out
+    assert "وجه: أ — ب" in out
