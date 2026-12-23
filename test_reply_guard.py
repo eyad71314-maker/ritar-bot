@@ -879,3 +879,24 @@ def test_bracketed_value_keeps_its_full_stop():
 def test_midline_numbered_step_still_splits():
     out = guard.expand_equations("V = 10 2. طبق في القانون")
     assert len(out.split("\n\n")) == 2
+
+
+def test_underscore_subscript_becomes_real_subscript():
+    assert guard.display_text("CaCO_3 → CaO + CO_2") == "CaCO₃ → CaO + CO₂"
+
+
+def test_braced_subscript_and_guard_path():
+    text, _fired = guard.apply_guard("H_2O و CO_{2}", first_reply=False)
+    assert text == "H₂O و CO₂"
+
+
+def test_subscript_at_the_end_of_a_formula_is_converted():
+    assert guard.display_text("CaCO_3") == "CaCO₃"
+
+
+def test_code_span_subscript_left_alone():
+    assert guard.display_text("`code_1` و CaCO_3") == "`code_1` و CaCO₃"
+
+
+def test_underscore_word_is_not_a_subscript():
+    assert guard.display_text("snake_case_name") == "snake_case_name"

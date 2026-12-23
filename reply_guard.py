@@ -640,9 +640,31 @@ def join_split_formulas(text):
     return "\n".join(out)
 
 
+_SUB_DIGITS = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
+_SUBSCRIPT = re.compile(r"(?<=[A-Za-z0-9)\]])(_\{?(\d{1,2})\}?)(?![\w])")
+
+
+def fix_subscripts(text):
+    """بيحوّل الكتابة بالشرطة السفلية (CaCO_3) لأسفل حقيقي (CaCO₃).
+
+    الموديل بيكتب المعادلات الكيميائية بـ«_3» و«_2»، والطالب بيشوفها كده
+    على الشاشة بدل ما تبان أسفل الرمز.
+    """
+    if not text or "_" not in text:
+        return text
+    out = []
+    for index, part in enumerate(text.split("`")):
+        if index % 2:
+            out.append(part)
+        else:
+            out.append(_SUBSCRIPT.sub(lambda m: m.group(2).translate(_SUB_DIGITS), part))
+    return "`".join(out)
+
+
 _CHECKS = (
     ("script_mixing", lambda text, first, about: fix_script_mixing(text)),
     ("math_text", lambda text, first, about: fix_math_text(text)),
+    ("subscripts", lambda text, first, about: fix_subscripts(text)),
     ("split_formula", lambda text, first, about: join_split_formulas(text)),
     ("address", lambda text, first, about: fix_address(text)),
     ("spelling", lambda text, first, about: fix_spelling(text)),
@@ -749,6 +771,7 @@ def display_text(text):
     fixed = fix_script_mixing(fixed)
     fixed = fix_math_letters(fixed)
     fixed = fix_math_text(fixed)
+    fixed = fix_subscripts(fixed)
     fixed = fix_dialect(fixed)
     # الإملاء كان بيتصلّح في الرد المحفوظ بس، فالشاشة كانت بتعرض الغلطة زي ما هي.
     fixed = fix_spelling(fixed)
