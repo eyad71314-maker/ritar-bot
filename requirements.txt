@@ -18,3 +18,4 @@ fonttools
 # rebuild 2026-12-23 k (prompt: language mirror + heat arrow)
 # rebuild 2026-12-23 l (chat bubble direction)
 # rebuild 2026-12-23 m (latin bubble css + no arabic intro)
+# rebuild 2026-12-23 22:38 (language: live templates EN + user bubble LTR)

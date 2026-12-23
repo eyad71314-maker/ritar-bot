@@ -1201,7 +1201,10 @@ with st.container(key="rf-inject-css"):
 
 # 3. شخصية إيما وتعليمات التصفح (بحث في النت وقراءة صفحات)
 # الشخصية دي بتحدد أسلوب الكلام بس. التعليمات الوظيفية مستقلة عنها.
-from prompts import BROWSE_INSTRUCTION, CASUAL, CONVERSATION, PERSONA
+from prompts import (BROWSE_INSTRUCTION, CASUAL, CONVERSATION, PERSONA,
+                     EN_MONTHS, EN_CITY, EN_COUNTRY, EN_CURRENCY,
+                     EN_CURRENCY_WORDS, EN_TEAM, EN_WEATHER, EN_WEEKDAYS,
+                     AR_DIGITS)
 
 
 
@@ -3112,7 +3115,7 @@ LIVE_EXPLAIN_WORDS = (
 )
 LIVE_PRICE_CUES = (
     "سعر", "أسعار", "اسعار", "بكام", "كام", "النهارده", "النهاردة", "دلوقتي",
-    "الآن", "الان", "حالا", "price", "rate", "cost",
+    "الآن", "الان", "حالا", "price", "rate", "cost", "how much",
 )
 CURRENCIES = ("EUR", "SAR", "AED", "GBP", "KWD", "QAR", "JOD")
 CURRENCY_LABELS = {
@@ -3502,13 +3505,61 @@ def weather_quote(question):
             "tomorrow": tomorrow}
 
 
+# ===== النسخة الإنجليزية من إجابات الأرقام =====
+def en_or(mapping, value):
+    """اسم جاي من المصدر بالعربي: بنترجمه لو معروف، وإلا بنسيبه زي ما جا."""
+    return mapping.get((value or "").strip(), value)
+
+
+def en_time(when, include_year=False):
+    """نفس وقت format_reply_time بالإنجليزي: December 23, 9:45 PM."""
+    day = f"{EN_MONTHS[when.month - 1]} {when.day}"
+    if include_year:
+        day += f", {when.year}"
+    hour = when.hour % 12 or 12
+    period = "AM" if when.hour < 12 else "PM"
+    return f"{day}, {hour}:{when.minute:02d} {period}"
+
+
+def en_date(value):
+    """2026-12-14 -> December 14, 2026."""
+    try:
+        found = datetime.strptime((value or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return (value or "")[:10]
+    return f"{EN_MONTHS[found.month - 1]} {found.day}, {found.year}"
+
+
+def en_stamp(stamp):
+    """تاريخ جاي من المصدر المصري بالعربي: بنترجم الشهور والأرقام والكلمتين حواليهم."""
+    out = str(stamp or "")
+    for arabic, english in zip(MONTHS, EN_MONTHS):
+        out = out.replace(arabic, english)
+    for arabic, english in EN_WEEKDAYS.items():
+        out = out.replace(arabic, english)
+    out = out.translate(AR_DIGITS)
+    for arabic, english in (("ساعات", " hours ago"), ("ساعة", " hour ago"),
+                            ("دقائق", " minutes ago"), ("دقيقة", " minute ago"),
+                            ("صباحًا", " AM"), ("مساءً", " PM"), ("منذ", "")):
+        out = out.replace(arabic, english)
+    return re.sub(r"\s+", " ", out.replace("،", ",")).strip()
+
+
 def live_numbers_answer(question):
     """إجابة فورية من مصادر بيانات مباشرة، أو None لو السؤال مش من النوع ده."""
     kinds = live_kinds(question)
     if not kinds:
         return None
+    en = is_latin_text(question)
+
+    def t(ar, english):
+        """سطر بلغتين: نفس الرقم ونفس المصدر، والكلام اللي حواليهم بس بيتغيّر."""
+        return english if en else ar
+
     if kinds == {"time"}:
         now = datetime.now(CAIRO)
+        if en:
+            return (f"The time now is {en_time(now, include_year=True)} Cairo time.", ())
         return (f"الساعة دلوقتي {format_reply_time(now, include_year=True)} بتوقيت القاهرة.",
                 ())
     data = {}
@@ -3548,118 +3599,176 @@ def live_numbers_answer(question):
         if egypt.get("k21") or egypt.get("k24"):
             bits = []
             if egypt.get("k21"):
-                bits.append(f"عيار 21 بـ {fmt_num(egypt['k21'][0])} جنيه للبيع "
-                            f"و{fmt_num(egypt['k21'][1])} للشراء")
+                bits.append(t(f"عيار 21 بـ {fmt_num(egypt['k21'][0])} جنيه للبيع "
+                              f"و{fmt_num(egypt['k21'][1])} للشراء",
+                              f"21K at {fmt_num(egypt['k21'][0])} EGP to sell, "
+                              f"{fmt_num(egypt['k21'][1])} to buy"))
             if egypt.get("k24"):
-                bits.append(f"عيار 24 بـ {fmt_num(egypt['k24'][0])} جنيه")
+                bits.append(t(f"عيار 24 بـ {fmt_num(egypt['k24'][0])} جنيه",
+                              f"24K at {fmt_num(egypt['k24'][0])} EGP"))
             if egypt.get("k18"):
-                bits.append(f"عيار 18 بـ {fmt_num(egypt['k18'][0])} جنيه")
+                bits.append(t(f"عيار 18 بـ {fmt_num(egypt['k18'][0])} جنيه",
+                              f"18K at {fmt_num(egypt['k18'][0])} EGP"))
             if egypt.get("pound"):
-                bits.append(f"الجنيه الذهب بـ {fmt_num(egypt['pound'][0])} جنيه")
-            lines.append("• في السوق المصري: " + "، و".join(bits) + ".")
+                bits.append(t(f"الجنيه الذهب بـ {fmt_num(egypt['pound'][0])} جنيه",
+                              f"the gold pound at {fmt_num(egypt['pound'][0])} EGP"))
+            lines.append(t("• في السوق المصري: " + "، و".join(bits) + ".",
+                           "• In the Egyptian market: " + ", and ".join(bits) + "."))
             if egypt.get("stamp"):
-                lines.append(f"• آخر تحديث من المصدر: {egypt['stamp']}.")
+                lines.append(t(f"• آخر تحديث من المصدر: {egypt['stamp']}.",
+                               f"• Last update from the source: {en_stamp(egypt['stamp'])}."))
             if gold:
-                lines.append(f"• الأونصة عالميًا {fmt_num(gold['usd_oz'], 2)} دولار "
-                             "(للسياق بس، مش أساس سعر الجرام في مصر).")
-            sources.append(("أسعار الذهب في السوق المصري (Gold Price Today)", EGYPT_GOLD_URL))
+                lines.append(t(f"• الأونصة عالميًا {fmt_num(gold['usd_oz'], 2)} دولار "
+                               "(للسياق بس، مش أساس سعر الجرام في مصر).",
+                               f"• The ounce globally is {fmt_num(gold['usd_oz'], 2)} dollars "
+                               "(for context only, not the basis for the gram price in Egypt)."))
+            sources.append(t(("أسعار الذهب في السوق المصري (Gold Price Today)", EGYPT_GOLD_URL),
+                             ("Egypt gold prices (Gold Price Today)", EGYPT_GOLD_URL)))
         elif gold:
             # من غير مصدر مصري: بنقول سعر الأونصة كسياق وبس، ومش بنحسب الجنيه
-            lines.append(f"• الذهب عالميًا: الأونصة {fmt_num(gold['usd_oz'], 2)} دولار.")
-            lines.append("• معرفتش أجيب سعر الجرام في السوق المصري دلوقتي، "
-                         "ومش هحسبه من الأونصة عشان مطلعش برقم غلط.")
-            sources.append(("سعر الذهب والفضة العالمي (Gold API)", "https://gold-api.com"))
+            lines.append(t(f"• الذهب عالميًا: الأونصة {fmt_num(gold['usd_oz'], 2)} دولار.",
+                           f"• Gold globally: the ounce is {fmt_num(gold['usd_oz'], 2)} dollars."))
+            lines.append(t("• معرفتش أجيب سعر الجرام في السوق المصري دلوقتي، "
+                           "ومش هحسبه من الأونصة عشان مطلعش برقم غلط.",
+                           "• I could not get the gram price in the Egyptian market right now, "
+                           "and I will not work it out from the ounce so I do not give you a "
+                           "wrong number."))
+            sources.append(t(("سعر الذهب والفضة العالمي (Gold API)", "https://gold-api.com"),
+                             ("Global gold and silver (Gold API)", "https://gold-api.com")))
     silver = data.get("silver")
     if silver:
-        lines.append(f"• الفضة عالميًا: الأونصة {fmt_num(silver, 2)} دولار.")
+        lines.append(t(f"• الفضة عالميًا: الأونصة {fmt_num(silver, 2)} دولار.",
+                       f"• Silver globally: the ounce is {fmt_num(silver, 2)} dollars."))
     if fx and "fx" in kinds:
         if egp:
-            lines.append(f"• الدولار: {fmt_num(egp, 2)} جنيه (سعر مرجعي، البنوك بتفرق حاجات بسيطة).")
+            lines.append(t(f"• الدولار: {fmt_num(egp, 2)} جنيه (سعر مرجعي، البنوك بتفرق حاجات بسيطة).",
+                           f"• The dollar: {fmt_num(egp, 2)} EGP (a reference rate, banks differ "
+                           "a little)."))
             # لو الطالب سمّى البلد ("الريال السعودي") نعرض العملة دي بس، ولو قال
             # "ريال" بس نعرض كل الريالات بدل ما نخمّن واحدة.
-            wanted = [code for code in CURRENCIES
-                      if code in fx and CURRENCY_LABELS[code] in question]
-            if not wanted:
+            if en:
+                words = question.lower()
+                wanted = [code for code in CURRENCIES if code in fx
+                          and any(word in words for word in EN_CURRENCY_WORDS.get(code, ()))]
+            else:
                 wanted = [code for code in CURRENCIES
-                          if code in fx and CURRENCY_LABELS[code].split()[0] in question]
+                          if code in fx and CURRENCY_LABELS[code] in question]
+                if not wanted:
+                    wanted = [code for code in CURRENCIES
+                              if code in fx and CURRENCY_LABELS[code].split()[0] in question]
             for code in wanted:
-                lines.append(f"• {CURRENCY_LABELS[code]}: {fmt_num(egp / fx[code], 2)} جنيه.")
-            sources.append(("أسعار العملات (ExchangeRate-API)", "https://www.exchangerate-api.com"))
+                lines.append(t(f"• {CURRENCY_LABELS[code]}: {fmt_num(egp / fx[code], 2)} جنيه.",
+                               f"• {en_or(EN_CURRENCY, CURRENCY_LABELS[code])}: "
+                               f"{fmt_num(egp / fx[code], 2)} EGP."))
+            sources.append(t(("أسعار العملات (ExchangeRate-API)", "https://www.exchangerate-api.com"),
+                             ("Exchange rates (ExchangeRate-API)", "https://www.exchangerate-api.com")))
     crypto = data.get("crypto") or {}
     if crypto.get("bitcoin") or crypto.get("ethereum"):
         text = question.lower()
         generic = any(word in text for word in ("عملة رقمية", "عملات رقمية", "crypto", "كوين"))
         if crypto.get("bitcoin") and (generic or "بيتكوين" in text or "بتكوين" in text
                                       or "btc" in text or "bitcoin" in text):
-            lines.append(f"• البيتكوين: {fmt_num(crypto['bitcoin']['usd'])} دولار.")
+            lines.append(t(f"• البيتكوين: {fmt_num(crypto['bitcoin']['usd'])} دولار.",
+                           f"• Bitcoin: {fmt_num(crypto['bitcoin']['usd'])} dollars."))
         if crypto.get("ethereum") and (generic or "ايثيريوم" in text or "إيثيريوم" in text
                                        or "eth" in text or "ethereum" in text):
-            lines.append(f"• الإيثيريوم: {fmt_num(crypto['ethereum']['usd'], 2)} دولار.")
-        sources.append(("أسعار العملات الرقمية (CoinGecko)", "https://www.coingecko.com"))
+            lines.append(t(f"• الإيثيريوم: {fmt_num(crypto['ethereum']['usd'], 2)} دولار.",
+                           f"• Ethereum: {fmt_num(crypto['ethereum']['usd'], 2)} dollars."))
+        sources.append(t(("أسعار العملات الرقمية (CoinGecko)", "https://www.coingecko.com"),
+                         ("Crypto prices (CoinGecko)", "https://www.coingecko.com")))
     population = data.get("population")
     if population:
         millions = population["value"] / 1_000_000
-        lines.append(f"• عدد سكان {population['label']}: حوالي {fmt_num(millions, 1)} مليون نسمة "
-                     f"(تقدير {population['year']}).")
-        sources.append(("عدد السكان (ويكيداتا)", "https://www.wikidata.org"))
+        lines.append(t(f"• عدد سكان {population['label']}: حوالي {fmt_num(millions, 1)} مليون نسمة "
+                       f"(تقدير {population['year']}).",
+                       f"• Population of {en_or(EN_COUNTRY, population['label'])}: about "
+                       f"{fmt_num(millions, 1)} million people ({population['year']} estimate)."))
+        sources.append(t(("عدد السكان (ويكيداتا)", "https://www.wikidata.org"),
+                         ("Population (Wikidata)", "https://www.wikidata.org")))
     sports = data.get("sports")
     if sports:
         event = sports["event"]
-        home = team_ar(event.get("strHomeTeam"))
-        away = team_ar(event.get("strAwayTeam"))
+        home = event.get("strHomeTeam") if en else team_ar(event.get("strHomeTeam"))
+        away = event.get("strAwayTeam") if en else team_ar(event.get("strAwayTeam"))
         home_score = event.get("intHomeScore")
         away_score = event.get("intAwayScore")
         played = (event.get("dateEvent") or "")[:10]
         league = event.get("strLeague") or ""
         if home_score is not None and away_score is not None:
-            line = f"• آخر ماتش {sports['team']}: {home} {home_score} - {away_score} {away}"
-            if league:
-                line += " — " + league_ar(league)
-            if played:
-                line += f"، يوم {date_ar(played)}"
+            if en:
+                line = (f"• Last match for {en_or(EN_TEAM, sports['team'])}: "
+                        f"{home} {home_score} - {away_score} {away}")
+                if league:
+                    line += " — " + league
+                if played:
+                    line += f", on {en_date(played)}"
+            else:
+                line = f"• آخر ماتش {sports['team']}: {home} {home_score} - {away_score} {away}"
+                if league:
+                    line += " — " + league_ar(league)
+                if played:
+                    line += f"، يوم {date_ar(played)}"
             lines.append(line + ".")
-        sources.append(("نتائج الماتشات (TheSportsDB)", "https://www.thesportsdb.com"))
+        sources.append(t(("نتائج الماتشات (TheSportsDB)", "https://www.thesportsdb.com"),
+                         ("Match results (TheSportsDB)", "https://www.thesportsdb.com")))
     table = data.get("table")
     if table:
-        rows = [f"{row.get('intRank')}. {team_ar(row.get('strTeam'))} — {row.get('intPoints')} نقطة"
+        rows = [t(f"{row.get('intRank')}. {team_ar(row.get('strTeam'))} — {row.get('intPoints')} نقطة",
+                  f"{row.get('intRank')}. {row.get('strTeam')} — {row.get('intPoints')} pts")
                 for row in table["rows"]]
         name = table["league"]["short"]
-        lines.append(f"• ترتيب {name} (أول ٥):\n" + "\n".join(rows))
-        sources.append((f"ترتيب {name} (TheSportsDB)", "https://www.thesportsdb.com"))
+        en_name = table["league"].get("source") or name
+        lines.append(t(f"• ترتيب {name} (أول ٥):\n" + "\n".join(rows),
+                       f"• {en_name} table (top 5):\n" + "\n".join(rows)))
+        sources.append((t(f"ترتيب {name} (TheSportsDB)",
+                          f"{en_name} table (TheSportsDB)"), "https://www.thesportsdb.com"))
     cup = data.get("cup")
     if cup:
         rows = []
         for event in cup:
-            home = team_ar(event.get("strHomeTeam"))
-            away = team_ar(event.get("strAwayTeam"))
+            home = event.get("strHomeTeam") if en else team_ar(event.get("strHomeTeam"))
+            away = event.get("strAwayTeam") if en else team_ar(event.get("strAwayTeam"))
             played = (event.get("dateEvent") or "")[:10]
             line = f"• {home} {event.get('intHomeScore')} - {event.get('intAwayScore')} {away}"
             if played:
-                line += f"، يوم {date_ar(played)}"
+                line += f", on {en_date(played)}" if en else f"، يوم {date_ar(played)}"
             rows.append(line)
-        lines.append("• آخر نتايج دوري أبطال أوروبا:\n" + "\n".join(rows))
-        sources.append(("نتايج دوري أبطال أوروبا (TheSportsDB)", "https://www.thesportsdb.com"))
+        lines.append(t("• آخر نتايج دوري أبطال أوروبا:\n" + "\n".join(rows),
+                       "• Latest Champions League results:\n" + "\n".join(rows)))
+        sources.append(t(("نتايج دوري أبطال أوروبا (TheSportsDB)", "https://www.thesportsdb.com"),
+                         ("Champions League results (TheSportsDB)", "https://www.thesportsdb.com")))
     weather = data.get("weather")
     if weather:
         current, daily = weather["current"], weather["daily"]
         tomorrow = bool(weather.get("tomorrow"))
         if not tomorrow:
             temp = current.get("temperature_2m")
-            desc = WEATHER_TEXT.get(int(current.get("weather_code") or 0), "")
-            line = f"• الطقس في {weather['city']} دلوقتي: {fmt_num(temp, 1)}°"
-            lines.append(line + (f"، {desc}." if desc else "."))
+            code = int(current.get("weather_code") or 0)
+            if en:
+                desc = EN_WEATHER.get(code, "")
+                line = (f"• Weather in {en_or(EN_CITY, weather['city'])} right now: "
+                        f"{fmt_num(temp, 1)}°C")
+                lines.append(line + (f", {desc}." if desc else "."))
+            else:
+                desc = WEATHER_TEXT.get(code, "")
+                line = f"• الطقس في {weather['city']} دلوقتي: {fmt_num(temp, 1)}°"
+                lines.append(line + (f"، {desc}." if desc else "."))
         index = 1 if tomorrow else 0
         highs = daily.get("temperature_2m_max") or []
         lows = daily.get("temperature_2m_min") or []
         if index < len(highs) and index < len(lows):
-            when = "بكرة" if tomorrow else "النهاردة"
-            lines.append(f"• {when}: من {fmt_num(lows[index])}° لـ {fmt_num(highs[index])}°.")
-        sources.append(("حالة الجو (Open-Meteo)", "https://open-meteo.com"))
+            when = ("Tomorrow" if tomorrow else "Today") if en else ("بكرة" if tomorrow else "النهاردة")
+            lines.append(t(f"• {when}: من {fmt_num(lows[index])}° لـ {fmt_num(highs[index])}°.",
+                           f"• {when}: from {fmt_num(lows[index])}°C to {fmt_num(highs[index])}°C."))
+        sources.append(t(("حالة الجو (Open-Meteo)", "https://open-meteo.com"),
+                         ("Weather (Open-Meteo)", "https://open-meteo.com")))
     if not lines:
         return None
-    stamp = format_reply_time(datetime.now(CAIRO))
-    head = f"دي الأرقام دلوقتي (آخر تحديث {stamp} بتوقيت القاهرة):\n\n"
-    tail = "\n\nلو عايز تفاصيل أكتر عن أي رقم، قول لي وأنا أكمّل معاك."
+    stamp = en_time(datetime.now(CAIRO)) if en else format_reply_time(datetime.now(CAIRO))
+    head = t(f"دي الأرقام دلوقتي (آخر تحديث {stamp} بتوقيت القاهرة):\n\n",
+             f"Here are the numbers right now (last updated {stamp} Cairo time):\n\n")
+    tail = t("\n\nلو عايز تفاصيل أكتر عن أي رقم، قول لي وأنا أكمّل معاك.",
+             "\n\nIf you want more detail on any of these, tell me and I'll go on.")
     return head + "\n".join(lines) + tail, tuple(sources)
 
 

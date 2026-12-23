@@ -65,3 +65,54 @@ BROWSE_INSTRUCTION = """
 - لو السؤال عام أو إجابته من معرفتك، جاوبي عادي من غير بحث.
 - ما تحكيش عن طريقة بحثك ولا تعملي مقدمة عنها؛ ابدأي من اللي الطالب قاله على طول.
 """
+
+
+# ===== النسخة الإنجليزية من إجابات الأرقام =====
+# الرقم والمصدر زي ما هما بالحرف؛ اللي بيتغيّر هو الكلام اللي حواليهم بس.
+EN_MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+             "August", "September", "October", "November", "December")
+EN_CITY = {
+    "القاهرة": "Cairo", "القاهره": "Cairo", "الجيزة": "Giza", "الجيزه": "Giza",
+    "الإسكندرية": "Alexandria", "الاسكندرية": "Alexandria", "اسكندرية": "Alexandria",
+    "المنصورة": "Mansoura", "طنطا": "Tanta", "المنيا": "Minya", "أسيوط": "Asyut",
+    "اسيوط": "Asyut", "أسوان": "Aswan", "اسوان": "Aswan", "الأقصر": "Luxor",
+    "الاقصر": "Luxor", "بورسعيد": "Port Said", "السويس": "Suez",
+    "الإسماعيلية": "Ismailia", "دمياط": "Damietta", "شرم الشيخ": "Sharm El Sheikh",
+    "الغردقة": "Hurghada", "مرسى مطروح": "Marsa Matruh",
+}
+EN_COUNTRY = {
+    "مصر": "Egypt", "السعودية": "Saudi Arabia", "الإمارات": "the UAE",
+    "الامارات": "the UAE", "أمريكا": "the US", "امريكا": "the US", "المغرب": "Morocco",
+    "الجزائر": "Algeria", "تونس": "Tunisia", "الأردن": "Jordan", "الكويت": "Kuwait",
+    "قطر": "Qatar", "تركيا": "Turkey", "فرنسا": "France", "ألمانيا": "Germany",
+    "بريطانيا": "Britain", "الهند": "India", "الصين": "China", "السودان": "Sudan",
+    "العراق": "Iraq",
+}
+EN_CURRENCY = {
+    "الدولار": "The dollar", "اليورو": "The euro", "الريال السعودي": "The Saudi riyal",
+    "الدرهم الإماراتي": "The UAE dirham", "الجنيه الاسترليني": "The British pound",
+    "الدينار الكويتي": "The Kuwaiti dinar", "الريال القطري": "The Qatari riyal",
+    "الدينار الأردني": "The Jordanian dinar",
+}
+# كلمات العملة بالإنجليزي، عشان سؤال إنجليزي يسمّي عملة يلاقيها زي العربي بالظبط
+EN_CURRENCY_WORDS = {
+    "EUR": ("euro",), "SAR": ("riyal",), "AED": ("dirham",), "GBP": ("pound",),
+    "KWD": ("kuwaiti dinar",), "QAR": ("qatari riyal",), "JOD": ("jordanian dinar",),
+}
+EN_TEAM = {"الأهلي": "Al Ahly", "الاهلي": "Al Ahly", "أهلي": "Al Ahly",
+           "الزمالك": "Zamalek", "زمالك": "Zamalek", "بيراميدز": "Pyramids"}
+EN_WEATHER = {
+    0: "clear sky", 1: "mostly clear", 2: "partly cloudy", 3: "cloudy",
+    45: "fog", 48: "freezing fog", 51: "light drizzle", 53: "drizzle",
+    55: "heavy drizzle", 61: "light rain", 63: "rain", 65: "heavy rain",
+    66: "freezing rain", 67: "heavy freezing rain", 71: "light snow", 73: "snow",
+    75: "heavy snow", 77: "snow grains", 80: "light rain showers", 81: "rain showers",
+    82: "heavy rain showers", 85: "snow showers", 86: "heavy snow showers",
+    95: "thunderstorm", 96: "thunderstorm with snow", 99: "severe thunderstorm",
+}
+AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+EN_WEEKDAYS = {
+    "الأحد": "Sunday", "الاثنين": "Monday", "الثلاثاء": "Tuesday",
+    "الأربعاء": "Wednesday", "الخميس": "Thursday", "الجمعة": "Friday",
+    "السبت": "Saturday",
+}
