@@ -900,3 +900,18 @@ def test_code_span_subscript_left_alone():
 
 def test_underscore_word_is_not_a_subscript():
     assert guard.display_text("snake_case_name") == "snake_case_name"
+
+
+def test_heat_over_arrow_becomes_a_real_arrow():
+    text, _ = guard.apply_guard(r"Cu(OH)_2 \xrightarrow{\Delta} CuO + H_2O", first_reply=False)
+    assert text == "Cu(OH)₂ →Δ CuO + H₂O"
+
+
+def test_bare_brace_heat_becomes_a_real_arrow():
+    text, _ = guard.apply_guard("CaCO₃ {Δ} CaO + CO₂", first_reply=False)
+    assert text == "CaCO₃ →Δ CaO + CO₂"
+
+
+def test_curly_set_is_not_turned_into_an_arrow():
+    text, _ = guard.apply_guard("مجموعة {1، 2، 3} أرقام", first_reply=False)
+    assert text == "مجموعة {1، 2، 3} أرقام"

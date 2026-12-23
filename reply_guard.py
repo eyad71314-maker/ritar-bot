@@ -504,6 +504,11 @@ _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 _ACCENT_WRAP = re.compile(
     r"\\(?:vec|overrightarrow|bar|overline|hat|widehat|tilde|dot|ddot)"
     r"\{([^{}]{1,20})\}")
+# سهم التفاعل بشرط فوقه: «\xrightarrow{\Delta}». الأمر ده مش في قايمة الرموز،
+# فكان بيتشال كله ويفضل القوسين والمحتوى: الطالب بيقرا «{Δ}» مكان السهم.
+_XARROW = re.compile(r"\\(xrightarrow|xleftarrow|xrightleftharpoons)\s*\{([^{}]{1,20})\}")
+# الردود اللي اتخزنت قبل الإصلح فيها «{Δ}» لوحدها مكان السهم.
+_BARE_HEAT = re.compile(r"\{\s*\\?(?:Delta|delta|Δ)\s*\}")
 _SQRT = re.compile(r"\\sqrt\{([^{}]{1,40})\}")
 # الموديل ساعات بيكسر أمر لاتكس على سطرين (باك سلاش في آخر سطر وfrac في اللي
 # بعده)، فبيوصل للطالب «x = \\» وبعده «frac{...}». بنلزق الأمر قبل أي تحويل.
@@ -518,7 +523,7 @@ _LATEX_SPACES = re.compile(r"\\[ ,;:!]|\\(?:quad|qquad)(?![a-zA-Z])")
 
 def fix_math_text(text):
     """بتشيل علامات الدولار الزيادة وبتترجم أوامر لاتكس الشائعة لرموز مفهومة."""
-    if not text or not any(mark in text for mark in ("$", "\\", "^", "_")):
+    if not text or not any(mark in text for mark in ("$", "\\", "^", "_", "{")):
         return text
     keep = []
 
@@ -536,6 +541,16 @@ def fix_math_text(text):
     fixed = _SPLIT_COMMAND.sub("\\\\", fixed)
     fixed = _TEXT_WRAP.sub(lambda m: m.group(1), fixed)
     fixed = _ACCENT_WRAP.sub(lambda m: m.group(1), fixed)
+    # سهم عليه شرط: بنحوّله لسهم حقيقي، والشرط بيتحط جنبه بدل ما يتشال.
+    def _arrow(match):
+        label = match.group(2)
+        for word, symbol in _LATEX_SYMBOLS:
+            label = label.replace(word, symbol)
+        arrow = "←" if match.group(1) == "xleftarrow" else "→"
+        return arrow + (label if len(label) <= 2 else "(" + label + ")")
+
+    fixed = _XARROW.sub(_arrow, fixed)
+    fixed = _BARE_HEAT.sub("→Δ", fixed)
     # الترتيب مهم: جوه الكسر ممكن يكون جذر أو text. لو الكسر اتحوّل الأول،
     # الأقواس اللي جوه الجذر بتخلي النمط ما يطابقش ويفضل «frac» ظاهر للطالب.
     # فبنفك اللي جوه الأول، وبنكرر مرتين عشان التراكب الأعمق.
