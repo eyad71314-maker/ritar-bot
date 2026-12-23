@@ -3092,7 +3092,10 @@ LIVE_KIND_WORDS = {
             "أبطال أوروبا", "ابطال اوروبا", "الشامبيونز ليج", "الشامبيونز",
             "champions league"),
     "weather": ("طقس", "الجو", "درجة الحرارة", "درجات الحرارة", "حرارة الجو",
-                "مطر", "أمطار", "امطار", "weather", "temperature"),
+                "مطر", "أمطار", "امطار", "weather", "temperature",
+                # كلمات إنجليزي زيها زي العربي: حد بيسأل "هتمطر بكرة؟" بالإنجليزي
+                "rain", "raining", "rainy", "sunny", "cloudy", "forecast",
+                "windy", "foggy"),
     "time": ("الساعة كام", "الساعه كام", "كام الساعة", "كام الساعه", "الوقت دلوقتي",
              "تاريخ النهارده", "تاريخ اليوم", "what time", "today's date"),
 }
@@ -3180,6 +3183,7 @@ def live_kinds(question):
     # سؤال الطقس لازم يقول مكان أو وقت، وإلا ممكن يكون أي كلام فيه "مطر"
     if "weather" in kinds and not (
             any(name in text for name in CITY_COORDS)
+            or any(name in text for name in EN_CITY_KEYS)
             or any(word in text for word in LIVE_WHEN_WORDS)):
         kinds.discard("weather")
     if not kinds:
@@ -3426,12 +3430,22 @@ def wants_tomorrow(question):
     return any(word in text for word in ("بكرة", "بكره", "غدا", "غدًا", "tomorrow"))
 
 
+# أسماء المدن بالإنجليزي بالعكس: عشان سؤال إنجليزي يقول "Alexandria" متتجاوبش
+# له القاهرة من غير ما حد ياخد باله.
+EN_CITY_KEYS = {english.lower(): arabic for arabic, english in EN_CITY.items()}
+
+
 def pick_city(question):
     """بيختار المدينة من السؤال، والقاهرة لو مفيش مدينة معروفة."""
     text = question or ""
     for name in sorted(CITY_COORDS, key=len, reverse=True):
         if name in text:
             return name, CITY_COORDS[name]
+    lowered = text.lower()
+    for english in sorted(EN_CITY_KEYS, key=len, reverse=True):
+        if english in lowered:
+            arabic = EN_CITY_KEYS[english]
+            return arabic, CITY_COORDS[arabic]
     return "القاهرة", CITY_COORDS["القاهرة"]
 
 

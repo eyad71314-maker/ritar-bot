@@ -19,3 +19,4 @@ fonttools
 # rebuild 2026-12-23 l (chat bubble direction)
 # rebuild 2026-12-23 m (latin bubble css + no arabic intro)
 # rebuild 2026-12-23 22:38 (language: live templates EN + user bubble LTR)
+# rebuild 2026-12-23 23:47 (live: english weather trigger + english city names)

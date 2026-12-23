@@ -254,3 +254,24 @@ def test_the_pdf_button_is_not_offered_on_a_live_question_in_either_language():
         assert APP["answer_needs_pdf"](question, answer) is False, question
     for question in ("اشرح لي عملية البناء الضوئي", "Explain photosynthesis to me"):
         assert APP["answer_needs_pdf"](question, answer) is True, question
+
+def test_an_english_weather_question_reaches_the_live_layer():
+    """«Is it going to rain…» سؤال طقس زي «هتمطر بكرة؟» بالظبط."""
+    for question in ("Is it going to rain in Cairo tomorrow?",
+                     "Will it rain tomorrow?", "Is it sunny in Giza today?"):
+        assert "weather" in APP["live_kinds"](question), question
+
+
+def test_an_english_city_name_is_not_answered_with_cairo():
+    """لو السؤال قال Alexandria، الإجابة لازم تقول Alexandria مش القاهرة."""
+    city, coords = APP["pick_city"]("Is it going to rain in Alexandria tomorrow?")
+    assert coords == APP["CITY_COORDS"]["الإسكندرية"], city
+    text = _english("Is it sunny in Alexandria today?")
+    assert "Weather in Alexandria" in text, text
+    assert "Weather in Cairo" not in text, text
+    assert not ARABIC.search(text), text
+
+
+def test_an_arabic_weather_question_still_picks_the_arabic_city():
+    city, coords = APP["pick_city"]("الطقس في اسكندرية بكرة؟")
+    assert coords == APP["CITY_COORDS"]["الإسكندرية"], city
