@@ -1218,3 +1218,19 @@ def test_bare_vocative_is_removed():
 
 def test_feminine_address_to_her_is_kept():
     assert guard.fix_address("يا إنتي فهمتي؟") == "يا إنتي فهمتي؟"
+
+
+# نداء بالاسم في أول الرد ممنوع، حتى لو المستخدم قال اسمه
+def test_leading_vocative_is_stripped():
+    text = "يا كريم، عشان تحل المعادلة دي هدفنا نخلي الرمز لوحده."
+    assert guard.strip_leading_vocative(text) == "عشان تحل المعادلة دي هدفنا نخلي الرمز لوحده."
+
+
+def test_vocative_inside_the_sentence_is_kept():
+    text = "خلاص يا كريم، هنكمل بكرة."
+    assert guard.strip_leading_vocative(text) == text
+
+
+def test_ya_tara_is_not_mistaken_for_a_vocative():
+    text = "يا ترى إيه السبب في كده؟"
+    assert guard.strip_leading_vocative(text) == text

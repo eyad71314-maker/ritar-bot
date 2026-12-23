@@ -736,6 +736,18 @@ _BANNED_ADDRESS = ("يا غالي", "يا صاحبي", "يا باشا", "يا ز
                     "يا بطل", "يا نجم", "يا إنت", "يا أنت", "يا انت")
 
 
+# نداء بالاسم في أول الرد («يا كريم، ...») ممنوع حتى لو المستخدم قال اسمه:
+# التعليمات بتقول ما تبدأيش رد بنداء. النداء في وسط الكلام بيتساب.
+_LEADING_VOCATIVE = re.compile(r"^\s*يا\s+[\u0621-\u064A]{2,}\s*[،,]\s*")
+
+
+def strip_leading_vocative(text):
+    """بتشيل النداء اللي في أول الرد بس، وتسيب أي «يا» جوّه الكلام."""
+    if not text:
+        return text
+    return _LEADING_VOCATIVE.sub("", text, count=1)
+
+
 def fix_address(text):
     """بتشيل ألقاب النداء الممنوعة من أول الرد أو من وسطه."""
     if not text:
@@ -865,6 +877,7 @@ _CHECKS = (
     ("number_space", lambda text, first, about: fix_number_spacing(text)),
     ("spacing", lambda text, first, about: tidy_spacing(text)),
     ("repeated", lambda text, first, about: drop_repeated_sentences(text)),
+    ("leading_vocative", lambda text, first, about: strip_leading_vocative(text)),
 )
 
 
