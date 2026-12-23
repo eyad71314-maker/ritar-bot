@@ -1208,3 +1208,13 @@ def test_deliberate_repetition_survives():
 def test_accidental_repetition_still_dropped():
     assert guard.drop_repeated_sentences("الانقسام الانقسام بيحصل في الخلية.") == \
         "الانقسام بيحصل في الخلية."
+
+
+# «يا إنت» نداء ممنوع (إياد طلبه) وكان بيرجع من الموديل رغم تعليمات النص
+def test_bare_vocative_is_removed():
+    text = "سلامتك ألف سلامة يا إنت، واضح إن اليوم كان طويل وصعب عليك."
+    assert guard.fix_address(text) == "سلامتك ألف سلامة، واضح إن اليوم كان طويل وصعب عليك."
+
+
+def test_feminine_address_to_her_is_kept():
+    assert guard.fix_address("يا إنتي فهمتي؟") == "يا إنتي فهمتي؟"

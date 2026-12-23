@@ -7,3 +7,4 @@ fonttools
 # rebuild 2026-12-20
 # rebuild 2026-12-23 (guard module reload)
 # rebuild 2026-12-23 b (prompt module reload)
+# rebuild 2026-12-23 c (guard: bare vocative)
