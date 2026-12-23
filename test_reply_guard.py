@@ -1260,3 +1260,10 @@ def test_heat_arrow_is_written_in_words():
     assert guard.fix_math_text("{\\Delta}") == "→ (حرارة)"
     # السهم العادي من غير شرط زي ما هو
     assert "→" in guard.fix_math_text("A \\xrightarrow{حرارة} B")
+
+
+def test_english_reply_gets_no_arabic_intro():
+    english = "Hiccups happen when your diaphragm gets irritated."
+    assert guard.ensure_intro(english, first_reply=True) == english
+    arabic = "صباح الخير."
+    assert guard.INTRO_LINE in guard.ensure_intro(arabic, first_reply=True)

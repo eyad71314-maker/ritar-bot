@@ -375,16 +375,20 @@ header[data-testid="stHeader"] { background: transparent; }
 [data-testid="stChatMessage"]:has(.msg-latin) {
     direction: ltr;
 }
-[data-testid="stChatMessage"]:has(.msg-latin) p,
-[data-testid="stChatMessage"]:has(.msg-latin) li,
+[data-testid="stChatMessage"]:has(.msg-latin) p {
+    direction: ltr !important;
+    text-align: left !important;
+}
+[data-testid="stChatMessage"]:has(.msg-latin) li {
+    direction: ltr !important;
+    text-align: left !important;
+}
 [data-testid="stChatMessage"]:has(.msg-latin) ul,
-[data-testid="stChatMessage"]:has(.msg-latin) ol,
-[data-testid="stChatMessage"]:has(.msg-latin) h1,
-[data-testid="stChatMessage"]:has(.msg-latin) h2,
-[data-testid="stChatMessage"]:has(.msg-latin) h3,
-[data-testid="stChatMessage"]:has(.msg-latin) h4 {
-    direction: ltr;
-    text-align: left;
+[data-testid="stChatMessage"]:has(.msg-latin) ol {
+    direction: ltr !important;
+    text-align: left !important;
+    padding-right: 0 !important;
+    padding-left: 20px !important;
 }
 [data-testid="stChatMessage"]:has(.msg-latin) ul,
 [data-testid="stChatMessage"]:has(.msg-latin) ol { padding-right: 0; padding-left: 20px; }

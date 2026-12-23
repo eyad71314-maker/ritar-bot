@@ -246,6 +246,15 @@ _GREET_BACK = re.compile(
     r"\s*[.،,!؟]?\s*")
 
 
+def mostly_latin(text):
+    """هل أغلب حروف النص لاتينية؟ (رد إنجليزي)."""
+    letters = [char for char in (text or "") if char.isalpha()]
+    if not letters:
+        return False
+    latin = sum(1 for char in letters if char.isascii())
+    return latin * 10 >= len(letters) * 6
+
+
 def ensure_intro(text, first_reply=False):
     """بيحط جملة التعريف في أول رد على تحية أو سؤال عنها لو الموديل نسيها.
 
@@ -255,6 +264,9 @@ def ensure_intro(text, first_reply=False):
     التعريف بييجي بعدها مش قبلها.
     """
     if not text or not first_reply:
+        return text
+    if mostly_latin(text):
+        # رد إنجليزي: مفيش تعريف عربي يتلزق فيه
         return text
     if INTRO_LINE in text or "أنا إيما" in text or "انا ايما" in text:
         return text
