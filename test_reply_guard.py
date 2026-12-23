@@ -915,3 +915,23 @@ def test_bare_brace_heat_becomes_a_real_arrow():
 def test_curly_set_is_not_turned_into_an_arrow():
     text, _ = guard.apply_guard("مجموعة {1، 2، 3} أرقام", first_reply=False)
     assert text == "مجموعة {1، 2، 3} أرقام"
+
+
+def test_braced_exponent_inside_a_fraction_still_divides():
+    text, _ = guard.apply_guard(r"x = \frac{-b \pm \sqrt{b^{2} - 4ac}}{2a}", first_reply=False)
+    assert text == "x = (-b ± √(b² - 4ac))/(2a)"
+
+
+def test_sqrt_with_braced_exponent():
+    text, _ = guard.apply_guard(r"\sqrt{x^{2}+y^{2}}", first_reply=False)
+    assert text == "√(x²+y²)"
+
+
+def test_colon_glued_to_a_word_is_spaced_in_the_saved_answer():
+    text, _ = guard.apply_guard("4. البطين الأيمن:لما بينقبض", first_reply=False)
+    assert "الأيمن: لما" in text
+
+
+def test_a_time_is_not_split_after_its_colon():
+    text, _ = guard.apply_guard("الساعة 12:30 دلوقتي", first_reply=False)
+    assert "12:30" in text

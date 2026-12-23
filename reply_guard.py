@@ -554,12 +554,14 @@ def fix_math_text(text):
     # الترتيب مهم: جوه الكسر ممكن يكون جذر أو text. لو الكسر اتحوّل الأول،
     # الأقواس اللي جوه الجذر بتخلي النمط ما يطابقش ويفضل «frac» ظاهر للطالب.
     # فبنفك اللي جوه الأول، وبنكرر مرتين عشان التراكب الأعمق.
+    # الأس بيتحوّل الأول: «b^{2}» جوه الكسر بيمنع نمط الكسر والجذر من إنه يطابق،
+    # فالقانون العام كان بيطلع للطالب «{-b ± √(b² - 4ac)}{2a» من غير قسمة.
+    fixed = _SUPER_RUN.sub(
+        lambda m: "".join(_SUPERS.get(ch, ch) for ch in (m.group(1) or m.group(2))), fixed)
     for _ in range(2):
         fixed = _SQRT.sub(lambda m: "√(" + m.group(1) + ")", fixed)
         fixed = _FRAC.sub(lambda m: "(" + m.group(1) + ")/(" + m.group(2) + ")", fixed)
     fixed = _LATEX_SPACES.sub(" ", fixed)
-    fixed = _SUPER_RUN.sub(
-        lambda m: "".join(_SUPERS.get(ch, ch) for ch in (m.group(1) or m.group(2))), fixed)
     fixed = _SUB_RUN.sub(
         lambda m: m.group(1) + "".join(_SUBS.get(ch, ch) for ch in m.group(2)), fixed)
     fixed = _SUB_BRACED.sub(
@@ -815,7 +817,9 @@ def apply_guard(text, first_reply=False, asked_about_self=False):
         if result != fixed:
             fired.append(name)
             fixed = result
-    return _restore(fixed, spans), fired
+    # المسافات كانت بتتنضّف على الشاشة بس، فالرد المحفوظ (والفقاعة اللي بتترسم
+    # منه) كان بيفضل فيه «الأيمن:لما» ملزوقة.
+    return _restore(tidy_spacing(fixed), spans), fired
 
 
 def guard_answer(pieces, history, question):
