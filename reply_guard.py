@@ -281,6 +281,18 @@ def _is_delim_row(line, strict=True):
     return all(_TABLE_LOOSE.match(cell) and "-" in cell for cell in cells)
 
 
+# علامات اتجاه مخفية (RLM/LRM/LRE…RLO) بتيجي قبل خطوط الجدول فبتخلي السطر
+# مبيبدأش بـ | وده بيمنع التعرف على الجدول خالص. بتتشال من أول السطر.
+_BIDI_LEAD = re.compile("^[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]+")
+
+
+def strip_bidi_marks(text):
+    """بتشيل علامات الاتجاه المخفية من أول كل سطر."""
+    if not text:
+        return text
+    return "\n".join(_BIDI_LEAD.sub("", line) for line in text.split("\n"))
+
+
 _HTML_BREAK = re.compile(r"<\s*br\s*/?\s*>", re.I)
 
 
@@ -632,6 +644,7 @@ _CHECKS = (
     ("spelling", lambda text, first, about: fix_spelling(text)),
     ("dialect", lambda text, first, about: fix_dialect(text)),
     ("emphasis", lambda text, first, about: fix_emphasis(text)),
+    ("bidi_marks", lambda text, first, about: strip_bidi_marks(text)),
     ("html_break", lambda text, first, about: fix_html_breaks(text)),
     ("tables", lambda text, first, about: flatten_tables(text)),
     ("lists", lambda text, first, about: fix_lists(text)),
@@ -710,6 +723,7 @@ def display_text(text):
     fixed = fix_dialect(fixed)
     fixed = join_split_formulas(fixed)
     fixed = fix_number_spacing(fixed)
+    fixed = strip_bidi_marks(fixed)
     fixed = fix_html_breaks(fixed)
     # الجدول اللي ماركداون مش هيعرضه لازم يتفكّ على الشاشة زي ما الحارس بيعمل،
     # وإلا الطالب بيشوف خطوط | بدل الجدول.
