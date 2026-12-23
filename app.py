@@ -4063,6 +4063,23 @@ def bank_match_near(question, cutoff=0.8):
     return None
 
 
+def language_note(question):
+    """لو السؤال مكتوب بحروف لاتينية، بنطلب من الموديل بالإنجليزي يرد بالإنجليزي.
+
+    التعليمة بتتحط جنب السؤال نفسه وقت النداء، مش جوّه الشخصية العربية، عشان
+    متتصادمش معاها. العربي بيفضل زي ما هو، والمخلوط بيتبع الأغلب.
+    """
+    letters = [char for char in (question or "") if char.isalpha()]
+    if not letters:
+        return ""
+    latin = sum(1 for char in letters if char.isascii())
+    if latin * 10 >= len(letters) * 6:
+        return ("IMPORTANT: the user wrote in English. Answer in English, "
+                "in the same warm, simple style, keeping the facts, steps and "
+                "numbers exactly as they would be in Arabic.")
+    return ""
+
+
 def ask_emma(question, history, result, attachments=()):
     """بيبعت رد إيما للصفحة حتة حتة أول بأول، وبيسيب باقي التفاصيل في result.
 
@@ -4079,7 +4096,8 @@ def ask_emma(question, history, result, attachments=()):
         result["files"] = tuple(item["name"] for item in attachments)
         parts.append(types.Part.from_text(text=attachments_header(attachments)))
         parts.extend(attachment_parts(attachments))
-    parts.append(types.Part.from_text(text=question))
+    note = language_note(question)
+    parts.append(types.Part.from_text(text=(note + "\n\n" + question) if note else question))
     contents.append(types.Content(role="user", parts=parts))
 
     def start_stream():

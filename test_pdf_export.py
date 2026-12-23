@@ -151,3 +151,32 @@ def test_empty_answer_gets_no_button():
     needs = _load_needs_pdf()
     assert needs("سؤال", "") is False
     assert needs("سؤال", "   ") is False
+
+
+def _load_language_note():
+    import textwrap
+
+    source = open("app.py", encoding="utf-8").read()
+    start = source.index("def language_note(question):")
+    stop = source.index("\n\n\ndef ask_emma", start)
+    namespace = {}
+    exec(textwrap.dedent(source[start:stop]), namespace)
+    return namespace["language_note"]
+
+
+def test_english_question_gets_an_english_instruction():
+    note = _load_language_note()
+    assert note("What is photosynthesis?").startswith("IMPORTANT")
+    assert note("Explain gravity in one short sentence.").startswith("IMPORTANT")
+
+
+def test_arabic_question_gets_no_instruction():
+    note = _load_language_note()
+    assert note("إيه هو قانون أوم؟") == ""
+    assert note("اشرح لي الجاذبية") == ""
+
+
+def test_mixed_question_follows_the_majority():
+    note = _load_language_note()
+    assert note("اشرح لي photosynthesis بالتفصيل") == ""
+    assert note("What is الجاذبية and why does it work like that") != ""
