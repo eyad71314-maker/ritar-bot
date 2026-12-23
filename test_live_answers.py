@@ -85,11 +85,11 @@ def _fake_sources():
         "silver_quote": lambda: 44.2,
         "fx_rates": lambda: {"EGP": 53.83, "EUR": 0.934, "SAR": 3.75},
         "crypto_quote": lambda: {"bitcoin": {"usd": 47051}, "ethereum": {"usd": 2100.5}},
-        "weather_quote": lambda question: {"city": "القاهرة",
+        "weather_quote": lambda question: {"city": APP["pick_city"](question)[0],
                                            "current": {"temperature_2m": 22.5, "weather_code": 0},
                                            "daily": {"temperature_2m_max": [27.0, 27.0],
                                                      "temperature_2m_min": [14.0, 14.0]},
-                                           "tomorrow": True},
+                                           "tomorrow": APP["wants_tomorrow"](question)},
         "sports_quote": lambda question: {"team": "الأهلي",
                                           "event": {"strHomeTeam": "Al Ahly",
                                                     "strAwayTeam": "Zamalek",
@@ -239,3 +239,18 @@ def test_a_sample_of_each_english_table():
     assert APP["EN_TEAM"]["الأهلي"] == "Al Ahly"
     assert APP["EN_WEEKDAYS"]["الأربعاء"] == "Wednesday"
     assert APP["EN_MONTHS"][11] == "December"
+
+
+def test_the_pdf_button_is_not_offered_on_a_live_question_in_either_language():
+    """السؤال اللحظي من غير زرار PDF، عربي كان أو إنجليزي.
+
+    الاستثناء كان مكتوب بكلمات عربي بس، فسؤال إنجليزي عن الدولار كان بياخد زرار
+    والأساس واحد: مفيش محتوى يتنزّل.
+    """
+    answer = "• The dollar: 53.83 EGP."
+    for question in ("سعر الدولار النهارده", "How much is the dollar today?",
+                     "What is the price of gold?", "سعر الذهب بكام؟",
+                     "What is the weather in Cairo tomorrow?"):
+        assert APP["answer_needs_pdf"](question, answer) is False, question
+    for question in ("اشرح لي عملية البناء الضوئي", "Explain photosynthesis to me"):
+        assert APP["answer_needs_pdf"](question, answer) is True, question
