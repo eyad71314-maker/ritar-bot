@@ -840,3 +840,19 @@ def test_chemistry_arrow_is_not_a_step_split():
 def test_superscript_is_not_orphaned_from_its_letter():
     out = guard.expand_equations(guard.display_text("a^m × a ⁿ = a^(m+n)"))
     assert out.count("\n\n") == 0 and "ⁿ" in out
+
+
+def test_english_word_glued_to_arabic_is_removed():
+    assert guard.display_text("ركز على الاستنتاجand والقوانين.") == "ركز على الاستنتاج والقوانين."
+
+
+def test_stray_english_and_becomes_waw():
+    assert guard.display_text("افهم القوانين and التطبيقات.") == "افهم القوانين والتطبيقات."
+
+
+def test_stray_english_or_becomes_aw():
+    assert guard.display_text("ده صح or غلط؟") == "ده صح أو غلط؟"
+
+
+def test_latin_word_next_to_arabic_gets_a_space():
+    assert guard.display_text("بيدرس ExcelوPython") == "بيدرس Excel وPython"

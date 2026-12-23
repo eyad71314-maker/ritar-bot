@@ -676,11 +676,36 @@ _DIGIT_BESIDE_ARABIC = re.compile(
     r"(?<=[\u0621-\u064A\u0640])(?=[0-9\u0660-\u0669])|(?<=[0-9\u0660-\u0669])(?=[\u0621-\u064A])")
 
 
+# كلمة إنجليزي ملزوقة في كلمة عربي («الاستنتاجand») بتتقرا كلمة واحدة بايظة.
+# واو العطف بتلزق في الكلمة اللي بعدها («وAB») وده صح، فمش بنحط مسافة بعدها.
+_LATIN_BESIDE_ARABIC = re.compile(
+    r"(?<=[\u0621-\u064A\u0640])(?<![و])(?=[A-Za-z])|(?<=[A-Za-z])(?=[\u0621-\u064A])")
+# أدوات إنجليزي سايبة وسط جملة عربي: بتتشال خالص بدل ما تتحوّل لكلمة غريبة.
+_STRAY_ENGLISH = re.compile(r"(?<=[\u0621-\u064A])\s+(and|or|the|is|are|to|of)\s+")
+_STRAY_MAP = {"and": "و", "or": "أو "}
+# أداة إنجليزي ملزوقة في كلمة عربي من غير مسافة: بتتشال زي ما هي.
+_GLUED_ENGLISH = re.compile(r"(?<=[\u0621-\u064A])(?:and|or|the)(?=\s|$|[\u060C.،])")
+
+
 def fix_number_spacing(text):
-    """بتحط مسافة بين الرقم والكلمة العربية الملزوقين."""
+    """بتحط مسافة بين الرقم أو الحرف اللاتيني والكلمة العربية الملزوقين."""
     if not text:
         return text
-    return _DIGIT_BESIDE_ARABIC.sub(" ", text)
+    fixed = _DIGIT_BESIDE_ARABIC.sub(" ", text)
+    fixed = _LATIN_BESIDE_ARABIC.sub(" ", fixed)
+    fixed = _GLUED_ENGLISH.sub("", fixed)
+    return _STRAY_ENGLISH.sub(_stray_repl, fixed)
+
+
+def _stray_repl(match):
+    """and بتبقى واو العطف، أو بتبقى «أو»، وباقي الأدوات بتتشال."""
+    word = match.group(1)
+    following = match.string[match.end():match.end() + 1]
+    if word == "and":
+        return " " if following == "و" else " و"
+    if word == "or":
+        return " أو "
+    return " "
 
 
 # ===== حماية اللينكات والكود =====
@@ -1045,7 +1070,7 @@ _SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-
 def split_two_equations(line):
     """بترجّع حتتين لو السطر فيه معادلتين واضحتين، وإلا None."""
     # سهم الخطوات («٣ س = ١٥ ← س = ٥»): كل خطوة بتبقى بلوك لوحدها.
-    if "←" in (line or ""):
+    if "←" in (line or "") and "=" in (line or ""):
         steps = [part.strip() for part in (line or "").split("←") if part.strip()]
         if len(steps) > 1:
             return steps
