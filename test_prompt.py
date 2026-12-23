@@ -92,3 +92,9 @@ def test_casual_talk_block_is_wired_and_opinionated():
     # لازم تختار رأي، وممنوع الهروب بحجة الدراسة
     assert "ممنوع تهربي بحجة إنك للدراسة بس" in src
     assert "الموضوع مفتوح للنقاش" in src
+
+
+def test_bank_ties_rotate_instead_of_always_first():
+    # سؤال ليه أكتر من إجابة محفوظة كان بياخد أول واحدة دايمًا
+    src = _src()
+    assert 'reply_guard.rotate_tied("bank:" + best[0]["topic"], best)' in src

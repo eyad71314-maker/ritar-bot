@@ -1135,3 +1135,76 @@ def test_up_down_slip_fixed_in_the_speed_sentence():
 def test_the_word_kill_is_left_alone_elsewhere():
     text = "القطة بتقتل الفار."
     assert guard.fix_spelling(text) == text
+
+
+# التعريف بيتحط من التطبيق نفسه لو الموديل نساه في أول رد على تحية
+def test_intro_is_added_when_the_model_skips_it_on_a_greeting():
+    fixed, fired = guard.guard_answer(["مساء النور. تحب نراجع حاجة؟"], (), "مساء الخير")
+    assert fixed == "مساء النور. أنا إيما، مساعدتك في المذاكرة. تحب نراجع حاجة؟"
+    assert "intro_ensure" in fired
+
+
+def test_intro_goes_after_the_greeting_back_not_before_it():
+    fixed, _fired = guard.guard_answer(["صباح النور. لو عندك سؤال دراسي أنا معاك."], (), "صباح الخير")
+    assert fixed.startswith("صباح النور. أنا إيما")
+    assert fixed.count("أنا إيما") == 1
+
+
+def test_intro_added_when_the_reply_is_only_a_greeting_back():
+    fixed, _fired = guard.guard_answer(["صباح النور"], (), "صباح الخير")
+    assert fixed == "صباح النور. أنا إيما، مساعدتك في المذاكرة."
+
+
+def test_no_second_intro_when_the_model_already_wrote_it():
+    answer = "أنا إيما، مساعدتك في المذاكرة. أهلاً بيك، نبدأ منين؟"
+    fixed, _fired = guard.guard_answer([answer], (), "السلام عليكم")
+    assert fixed.count("أنا إيما") == 1
+
+
+def test_no_intro_added_on_a_direct_question():
+    fixed, _fired = guard.guard_answer(["بنوازن عشان قانون حفظ الكتلة."], (), "مش فاهم ليه بنوازن المعادلة؟")
+    assert fixed == "بنوازن عشان قانون حفظ الكتلة."
+
+
+def test_no_intro_added_after_the_first_message():
+    fixed, _fired = guard.guard_answer(["مساء النور. تحب نراجع حاجة؟"], ("مساء الخير",), "مساء الخير")
+    assert "أنا إيما" not in fixed
+
+
+def test_intro_added_for_a_self_question_when_the_model_skipped_it():
+    fixed, _fired = guard.guard_answer(["اتعملت عشان أساعدك في المذاكرة."], (), "انتي مين؟")
+    assert fixed.startswith("أنا إيما، مساعدتك في المذاكرة.")
+
+
+# لفّ البدائل: نفس السؤال المحفوظ ما ياخدش نفس الصياغة كل مرة
+def test_variant_rotation_walks_all_options_then_wraps():
+    slot = "test:rotate:a"
+    got = [guard.next_variant(slot, ("one", "two", "three")) for _ in range(4)]
+    assert got == ["one", "two", "three", "one"]
+
+
+def test_single_option_never_rotates():
+    assert guard.next_variant("test:rotate:b", ("only",)) == "only"
+    assert guard.next_variant("test:rotate:b", ()) == ""
+
+
+def test_tied_bank_answers_alternate():
+    slot = "test:rotate:c"
+    items = ["first answer", "second answer"]
+    got = [guard.rotate_tied(slot, items) for _ in range(3)]
+    assert got == ["first answer", "second answer", "first answer"]
+
+
+def test_rotate_tied_with_no_items():
+    assert guard.rotate_tied("test:rotate:d", []) is None
+
+
+# التكرار المقصود في المصري مايتشالش («خطوة خطوة» مش غلطة كتابة)
+def test_deliberate_repetition_survives():
+    for text in ("خطوة خطوة هتوصل.", "شوية شوية والدنيا تحلو.", "جزء جزء من الدرس."):
+        assert guard.drop_repeated_sentences(text) == text
+
+
+def test_accidental_repetition_still_dropped():
+    assert guard.drop_repeated_sentences("الانقسام الانقسام بيحصل في الخلية.") == \
+        "الانقسام بيحصل في الخلية."

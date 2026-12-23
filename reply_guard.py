@@ -6,6 +6,7 @@
 """
 
 import re
+import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
 print("[emma:rg] build r31 tables+htmlbreak")
@@ -133,6 +134,23 @@ def tidy_spacing(text):
     return fixed
 
 
+# كلمات بتتقال مرتين على قصد في المصري («خطوة خطوة»، «شوية شوية»)، فلو
+# شيلنا التكرار بيروح معناها. اللي مش في القايمة بيتشال زي الأول.
+_TWICE_ON_PURPOSE = frozenset((
+    "خطوة", "خطوه", "جزء", "شوية", "شويه", "حبة", "حبه", "واحد", "نقطة", "نقطه",
+    "كلمة", "كلمه", "ساعة", "ساعه", "يوم", "مرة", "مره", "قليل", "قليلة",
+    "كبيرة", "صغيرة", "بالراحة", "بالراحه",
+))
+
+
+def _drop_repeat(match):
+    """بيشيل الكلمة المتكررة، ويسيبها لو التكرار مقصود."""
+    word = match.group(1)
+    if word in _TWICE_ON_PURPOSE:
+        return match.group(0)
+    return word
+
+
 def drop_repeated_sentences(text):
     """جملة اتكررت مرتين ورا بعض أو في نفس الرد، بنسيب واحدة بس."""
     if not text:
@@ -158,8 +176,8 @@ def drop_repeated_sentences(text):
     fixed = "".join(kept)
     fixed = re.sub(r"[ \t]{2,}", " ", fixed)
     fixed = re.sub(r"\n{3,}", "\n\n", fixed)
-    # كلمة اتكررت ورا بعضها مرتين
-    fixed = re.sub(r"\b(\S{3,})\s+\1\b", r"\1", fixed)
+    # كلمة اتكررت ورا بعضها مرتين (غلطة كتابة)، إلا لو التكرار مقصود
+    fixed = re.sub(r"\b(\S{3,})\s+\1\b", _drop_repeat, fixed)
     return fixed
 
 
@@ -178,6 +196,33 @@ _SELF_INTRO_NAME = re.compile(
 
 # التعريف في أول رد جملة ثابتة من التطبيق مش من الموديل: إياد طلب صيغة واحدة
 # («أنا إيما»)، فبنكتبها بنفسنا بدل ما نسيب الموديل يخترع صيغة كل مرة.
+# لفّ البدائل: البنك فيه أكتر من إجابة لنفس السؤال (تحية، شكر، اعتذار، نكتة)،
+# ولو كل الزوار خدوا أول واحدة الصياغة بتبقى واحدة للكل وتبان جدول بحث.
+_ROTATE_LOCK = threading.Lock()
+_ROTATE_TURN = {}
+
+
+def next_variant(slot, options):
+    """بيختار البديل اللي دوره المرة دي، ويلف على الأول تاني بعد آخر واحد."""
+    if not options:
+        return ""
+    if len(options) == 1:
+        return options[0]
+    with _ROTATE_LOCK:
+        index = _ROTATE_TURN.get(slot, 0) % len(options)
+        _ROTATE_TURN[slot] = index + 1
+    return options[index]
+
+
+def rotate_tied(slot, items):
+    """بيختار واحد من إجابات محفوظة متعادلة، بالدور مش بالأول دايمًا."""
+    if not items:
+        return None
+    if len(items) == 1:
+        return items[0]
+    return items[next_variant(slot, tuple(range(len(items))))]
+
+
 INTRO_LINE = "أنا إيما، مساعدتك في المذاكرة."
 
 
@@ -191,6 +236,38 @@ def fix_intro_canonical(text, first_reply=False):
     if text[:match.end()].strip() == INTRO_LINE:
         return text
     return INTRO_LINE + " " + text[match.end():].lstrip()
+
+
+# رد التحية في أول جملة: التعريف بيتحط بعدها عشان الرد يبدأ برد التحية
+_GREET_BACK = re.compile(
+    r"^\s*(?:صباح النور|صباح الفل|صباح الخير|مساء النور|مساء الخير|"
+    r"وعليكم السلام(?: ورحمة الله(?: وبركاته)?)?|"
+    r"أهلاً بيك|أهلا بيك|أهلاً وسهلاً|أهلا وسهلا|أهلاً|أهلا|أهلين|هلا|هاي)"
+    r"\s*[.،,!؟]?\s*")
+
+
+def ensure_intro(text, first_reply=False):
+    """بيحط جملة التعريف في أول رد على تحية أو سؤال عنها لو الموديل نسيها.
+
+    إياد طلب إنها تعرّف بنفسها مرة واحدة بس، وأول مسج لو كان تحية. الموديل
+    كان بيسيب التعريف في تحيات زي «صباح الخير» وبيكتبه في «السلام عليكم»،
+    فالصيغة الثابتة بقت بتتحط من التطبيق نفسه. لو الرد بيبدأ برد التحية،
+    التعريف بييجي بعدها مش قبلها.
+    """
+    if not text or not first_reply:
+        return text
+    if INTRO_LINE in text or "أنا إيما" in text or "انا ايما" in text:
+        return text
+    match = _GREET_BACK.match(text)
+    if match:
+        head = text[:match.end()].rstrip()
+        rest = text[match.end():].lstrip()
+        if head and head[-1] not in ".،,!؟":
+            head += "."
+        if not rest:
+            return head + " " + INTRO_LINE
+        return head + " " + INTRO_LINE + " " + rest
+    return INTRO_LINE + " " + text
 
 
 def fix_intro_name(text):
@@ -940,7 +1017,13 @@ def guard_answer(pieces, history, question):
     التعريف بنفسها بيتسيب بس في أول رسالة، وبس لو كانت تحية أو سؤال عنها.
     """
     intro_allowed = (not history) and (wants_greeting(question) or wants_self_info(question))
-    return apply_guard("".join(pieces).strip(), intro_allowed, wants_self_info(question))
+    text, fired = apply_guard("".join(pieces).strip(), intro_allowed, wants_self_info(question))
+    if intro_allowed:
+        with_intro = ensure_intro(text, True)
+        if with_intro != text:
+            fired.append("intro_ensure")
+            text = with_intro
+    return text, fired
 
 
 _NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي"})
