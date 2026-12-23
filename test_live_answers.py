@@ -250,7 +250,10 @@ def test_the_pdf_button_is_not_offered_on_a_live_question_in_either_language():
     answer = "• The dollar: 53.83 EGP."
     for question in ("سعر الدولار النهارده", "How much is the dollar today?",
                      "What is the price of gold?", "سعر الذهب بكام؟",
-                     "What is the weather in Cairo tomorrow?"):
+                     "What is the weather in Cairo tomorrow?",
+                     "Is it sunny in Alexandria today?",
+                     "Is it cloudy in Giza today?",
+                     "الجو مشمس في اسكندرية النهاردة؟"):
         assert APP["answer_needs_pdf"](question, answer) is False, question
     for question in ("اشرح لي عملية البناء الضوئي", "Explain photosynthesis to me"):
         assert APP["answer_needs_pdf"](question, answer) is True, question

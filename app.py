@@ -4662,6 +4662,7 @@ LIVE_TOPICS = (
     "gold", "silver", "dollar", "euro", "riyal", "dirham", "currency",
     "currencies", "weather", "rain", "match", "league", "bitcoin", "stock",
     "stocks", "ticket", "tickets", "temperature", "forecast",
+    "sunny", "cloudy", "windy", "foggy", "raining", "rainy",
 )
 LIVE_ASKS = (
     "سعر", "أسعار", "بكام", "كام", "دلوقتي", "النهاردة", "النهارده", "حاليا",
