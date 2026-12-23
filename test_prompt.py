@@ -10,9 +10,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "app.py")
 
 
+PROMPTS = os.path.join(HERE, "prompts.py")
+
+
 def _src():
+    """نص app.py + prompts.py: نصوص التعليمات اتنقلت لملف لوحدها."""
     with open(APP, encoding="utf-8") as handle:
-        return handle.read()
+        source = handle.read()
+    with open(PROMPTS, encoding="utf-8") as handle:
+        source += "\n" + handle.read()
+    return source
 
 
 def test_conversation_block_is_wired_into_system_instruction():
