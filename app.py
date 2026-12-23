@@ -2985,9 +2985,26 @@ def load_answer_bank(stamp=None):
 # العدّاد في @st.cache_resource، يعني محفوظ على مستوى السيرفر ومش بيضيع مع
 # كل إعادة تشغيل للسكريبت (ستريمليت بيعيد تنفيذ الملف مع كل تفاعل)، ولا هو
 # مربوط بجلسة زائر واحد. فكل دوسة أو زيارة تاخد الإجابة اللي بعدها.
+@st.cache_resource(show_spinner=False)
+def rotation_state():
+    return {"lock": threading.Lock(), "next": {}}
+
+
 def next_variant(slot, options):
-    """بيختار البديل اللي دوره المرة دي (الحالة محفوظة في reply_guard)."""
-    return reply_guard.next_variant(slot, options)
+    """بيختار البديل اللي دوره المرة دي، ويلف على الأول تاني بعد آخر واحد.
+
+    العدّاد هنا في التطبيق مش في reply_guard، عشان لو الحارس المتشغّل نسخة
+    قديمة الرد يفضل شغال.
+    """
+    if not options:
+        return ""
+    if len(options) == 1:
+        return options[0]
+    state = rotation_state()
+    with state["lock"]:
+        index = state["next"].get(slot, 0) % len(options)
+        state["next"][slot] = index + 1
+    return options[index]
 
 
 def with_variant(entry):
