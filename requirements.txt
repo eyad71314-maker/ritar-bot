@@ -11,3 +11,4 @@ fonttools
 # rebuild 2026-12-23 d (guard: leading vocative)
 # rebuild 2026-12-23 e (guard: no name anywhere)
 # rebuild 2026-12-23 f (guard: intro anywhere)
+# rebuild 2026-12-23 g (prompt: name opener)
