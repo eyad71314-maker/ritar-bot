@@ -9,6 +9,7 @@ import re
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
 print("[emma:rg] build r31 tables+htmlbreak")
+DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
 FOREIGN = "\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF\u00C0-\u024F"
