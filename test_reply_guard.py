@@ -757,3 +757,17 @@ def test_direction_mark_is_stripped_from_line_starts():
 def test_direction_mark_inside_a_line_is_kept():
     text = "قبل \u200f بعد"
     assert guard.strip_bidi_marks(text) == text
+
+
+def test_zero_width_space_before_a_table_row():
+    mark = "\u200b"
+    text = ("مقارنة:\n\n" + mark + "| وجه | أ | ب |\n\n" + mark + "|: --- |: --- |: --- |\n\n"
+            + mark + "| تعريف | س. | ص. |")
+    assert "|" not in guard.display_text(text)
+
+
+def test_zero_width_joiner_before_a_table_row():
+    mark = "\u200c"
+    text = ("مقارنة:\n\n" + mark + "| وجه | أ | ب |\n\n" + mark + "|: --- |: --- |: --- |\n\n"
+            + mark + "| تعريف | س. | ص. |")
+    assert "|" not in guard.display_text(text)

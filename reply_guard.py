@@ -284,7 +284,7 @@ def _is_delim_row(line, strict=True):
 
 # علامات اتجاه مخفية (RLM/LRM/LRE…RLO) بتيجي قبل خطوط الجدول فبتخلي السطر
 # مبيبدأش بـ | وده بيمنع التعرف على الجدول خالص. بتتشال من أول السطر.
-_BIDI_LEAD = re.compile("^[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]+")
+_BIDI_LEAD = re.compile("^[\u200b\u200c\u200d\u200e\u200f\u061c\u2060\ufeff\u202a-\u202e\u2066-\u2069]+")
 
 
 def strip_bidi_marks(text):
