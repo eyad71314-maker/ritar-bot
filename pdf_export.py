@@ -368,8 +368,8 @@ class AnswerPDF(FPDF):
         for line in _wrap_words(self, text, width):
             if self.get_y() + lead > self.h - self.b_margin:
                 self.add_page()
-            self.set_x(self.l_margin)
-            self.cell(width, lead, line, align="R")
+            draw_line(self, line, self.get_y(), lead,
+                      self.w - self.r_margin, self.l_margin)
             self.set_y(self.get_y() + lead)
         self._space(gap)
 
@@ -389,8 +389,7 @@ class AnswerPDF(FPDF):
             if index == 0:
                 self.set_xy(right - indent, top)
                 self.cell(indent, BODY_LEAD, clean_text(marker), align="R")
-            self.set_xy(self.l_margin, top)
-            self.cell(width, BODY_LEAD, line, align="R")
+            draw_line(self, line, top, BODY_LEAD, right - indent, self.l_margin)
             self.set_y(top + BODY_LEAD)
         self._space(1.2)
 
@@ -406,8 +405,8 @@ class AnswerPDF(FPDF):
         for line in _wrap_words(self, text, width):
             if self.get_y() + 8.4 > self.h - self.b_margin:
                 self.add_page()
-            self.set_x(self.l_margin)
-            self.cell(width, 8.4, line, align="R")
+            draw_line(self, line, self.get_y(), 8.4,
+                      self.w - self.r_margin, self.l_margin)
             self.set_y(self.get_y() + 8.4)
         self._space(1.6)
 
@@ -472,6 +471,78 @@ def direction_segments(text):
         else:
             segments.append(([char], arabic))
     return [("".join(chars), arabic) for chars, arabic in segments]
+
+
+NUM_CHARS = "0-9\u0660-\u0669"
+MATH_OPS = "\u00d7\u00f7+\\-\u2212=/\u2044*"
+_NUM_ATOM = rf"[{NUM_CHARS}]+(?:[.,][{NUM_CHARS}]+)*"
+# تعبير رقمي فيه أكتر من رقم واحد: ٧-٨ و 2 × 5 = 10 و 1990 - 2001
+NUM_RUN = re.compile(_NUM_ATOM + rf"(?:\s*[{MATH_OPS}]\s*" + _NUM_ATOM + r")+")
+NUM_PIECE = re.compile(rf"[{NUM_CHARS}]+(?:[.,][{NUM_CHARS}]+)*|\s+|[^\s]")
+
+
+def numeric_spans(text):
+    """مواضع التعبيرات الرقمية المتعددة اللي لازم تترسم كوحدة واحدة من الشمال لليمين."""
+    return [(match.start(), match.end()) for match in NUM_RUN.finditer(text)]
+
+
+def line_blocks(text):
+    """بيقسم السطر لوحدات بالترتيب المنطقي: (النص، هل هو تعبير رقمي)."""
+    blocks = []
+    position = 0
+    for start, end in numeric_spans(text):
+        if start > position:
+            blocks.append((text[position:start], False))
+        blocks.append((text[start:end], True))
+        position = end
+    if position < len(text):
+        blocks.append((text[position:], False))
+    return [block for block in blocks if block[0].strip()]
+
+
+def visual_atoms(text):
+    """ترتيب اللي بيتكتب على الورق من الشمال لليمين، للاختبارات."""
+    atoms = []
+    for piece, is_number in reversed(line_blocks(text)):
+        if is_number:
+            atoms.extend(piece for piece in NUM_PIECE.findall(piece) if piece.strip())
+        else:
+            atoms.append(piece.strip())
+    return atoms
+
+
+def draw_line(pdf, text, y, lead, right, left):
+    """بيرسم سطر: النص العربي من اليمين، والتعبير الرقمي وحدة LTR واحدة في مكانه."""
+    blocks = line_blocks(text)
+    if not any(is_number for _, is_number in blocks):
+        pdf.set_xy(left, y)
+        pdf.cell(right - left, lead, text, align="R")
+        return
+    space = pdf.get_string_width(" ") or 1.0
+    plan = []
+    pending_space = False
+    for raw, is_number in blocks:
+        gap = space if (pending_space or raw[:1].isspace()) else 0.0
+        body = raw.strip()
+        atoms = NUM_PIECE.findall(body) if is_number else [body]
+        plan.append((atoms, gap))
+        pending_space = raw[-1:].isspace()
+    widths = [[pdf.get_string_width(atom) for atom in atoms] for atoms, _ in plan]
+    total = sum(sum(row) for row in widths) + sum(gap for _, gap in plan)
+    if total > right - left:
+        pdf.set_xy(left, y)
+        pdf.cell(right - left, lead, text, align="R")
+        return
+    x = right
+    for index, ((atoms, _), row) in enumerate(zip(plan, widths)):
+        x -= sum(row)
+        inner = x
+        for atom, width in zip(atoms, row):
+            pdf.set_xy(inner, y)
+            pdf.cell(width, lead, atom, align="L")
+            inner += width
+        if index + 1 < len(plan):
+            x -= plan[index + 1][1]
 
 
 def table_row(line):
