@@ -13,6 +13,9 @@ DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن ا�
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
 FOREIGN = "\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF\u00C0-\u024F"
+# حروف صينية/يابانية/كورية: مش من مفردات الطالب، ولما بتلزق في كلمة عربية
+# بتبقى كلمة بايظة («على المدى的长» بدل «الطويل»).
+CJK = "\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF"
 
 # الحروف الأجنبية اللي بتشبه حرف عربي، وبنرجّعها لحرفها
 CONFUSABLES = {
@@ -78,6 +81,8 @@ def fix_arabic_lookalikes(text):
 
 
 _RUN = re.compile("([%s]{1,6})(?=[%s])" % (FOREIGN, ARABIC))
+_CJK_AFTER_ARABIC = re.compile("(?<=[%s])[%s]{1,6}" % (ARABIC, CJK))
+_CJK_BEFORE_ARABIC = re.compile("[%s]{1,6}(?=[%s])" % (CJK, ARABIC))
 _HAS_ARABIC = re.compile("[%s]" % ARABIC)
 
 # علامة إن الرد كمل: نقطة أو علامة استفهام أو تعجب أو نقطتين أو قوس مقفول
@@ -95,6 +100,9 @@ def fix_script_mixing(text):
     if not text:
         return text
     text = fix_arabic_lookalikes(text)
+    if _CJK_AFTER_ARABIC.search(text) or _CJK_BEFORE_ARABIC.search(text):
+        text = _CJK_AFTER_ARABIC.sub("", text)
+        text = _CJK_BEFORE_ARABIC.sub("", text)
 
     def repair(match):
         run = match.group(1)
@@ -1169,7 +1177,7 @@ def _expand_line(line):
     return final
 
 
-_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=|[a-z]\s*=)")
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=|[a-z]\s*=|(?:[a-z]\s*[-+×÷·]\s*[A-Za-z0-9²³¹⁰⁴⁵⁶⁷⁸⁹]+)\s*=)")
 
 
 def split_two_equations(line):

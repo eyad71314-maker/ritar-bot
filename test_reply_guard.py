@@ -1002,3 +1002,18 @@ def test_bold_markers_are_removed_from_the_saved_answer():
 def test_two_equations_with_a_lowercase_variable_split():
     out = guard.isolate_formulas(guard.expand_equations(guard.apply_guard("x = (9)/(3) x = 3", first_reply=False)[0]))
     assert out.count("\n\n") == 1
+
+
+def test_a_system_of_two_equations_splits_even_with_a_minus_term():
+    out = guard.isolate_formulas(guard.expand_equations(guard.apply_guard("2x + y = 7 x - y = 2", first_reply=False)[0]))
+    assert out.count("\n\n") == 1
+
+
+def test_chinese_characters_glued_to_an_arabic_word_are_removed():
+    text, _ = guard.apply_guard("على المدى的长. عشان كده", first_reply=False)
+    assert text == "على المدى. عشان كده"
+
+
+def test_a_standalone_foreign_word_is_left_alone():
+    text, _ = guard.apply_guard("كلمة 中文 عربية", first_reply=False)
+    assert text == "كلمة 中文 عربية"
