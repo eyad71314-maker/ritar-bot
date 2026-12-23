@@ -308,9 +308,6 @@ def flatten_tables(text):
     """الجدول البايظ بيتحوّل سطور مقروءة، بدل ما الطالب يشوف خطوط | على الشاشة."""
     if not text or "|" not in text:
         return text
-    import warnings as _w
-    _i = text.find("|")
-    _w.warn("[rgdiag] pipe@" + str(_i) + " ctx=" + repr(text[max(0, _i - 12):_i + 18]))
     lines = text.split("\n")
     out = []
     index = 0
@@ -922,14 +919,25 @@ def expand_equations(text):
     if not text:
         return text
     blocks = []
+    run = []
     for raw in text.split("\n"):
         marker, rest = _keep_list_marker(raw)
-        start = len(blocks)
         line = rest.strip()
+        # سطور الجدول لازم تفضل ملزوقة في بلوك واحد: السطر الفاضي بينهم بيكسر
+        # الجدول وبيخلي الطالب يشوف خطوط | بدل ما يشوف جدول.
+        if line.startswith("|") and line.count("|") >= 2:
+            run.append(line)
+            continue
+        if run:
+            blocks.append("\n".join(run))
+            run = []
+        start = len(blocks)
         if line:
             blocks.extend(_expand_line(line))
         if marker and len(blocks) > start:
             blocks[start] = marker + blocks[start]
+    if run:
+        blocks.append("\n".join(run))
     return "\n\n".join(blocks)
 
 
