@@ -978,3 +978,13 @@ def test_a_flattened_table_row_with_formulas_stays_one_line():
     text = "• المعادلة الأساسية: V = I × R — P = V × I"
     out = guard.expand_equations(guard.apply_guard(text, first_reply=False)[0])
     assert "\n\n" not in out and "—" in out
+
+
+def test_ionic_charge_signs_become_superscripts():
+    text, _ = guard.apply_guard("H^+ + Cl^-", first_reply=False)
+    assert text == "H⁺ + Cl⁻"
+
+
+def test_a_subscript_followed_by_a_superscript_still_converts():
+    text, _ = guard.apply_guard("SO_4²⁻", first_reply=False)
+    assert text == "SO₄²⁻"

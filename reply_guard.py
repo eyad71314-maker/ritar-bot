@@ -505,6 +505,8 @@ _SUB_TEXT = re.compile(r"_\{([^{}]{1,20})\}")
 # أس فيه كلمة أو دالة جوه الأقواس (b^{log_b(x)}، e^{iπ}): مش أرقام فمفيش شكل
 # أُس علوي ليه، وكان بيطلع للطالب بأقواس لاتكس زي ما هو.
 _SUPER_TEXT = re.compile(r"\^\{([^{}]{1,20})\}")
+# شحنة فوق الرمز بالعلامة العادية: ^+ و ^-
+_CHARGE = re.compile(r"\^([+\-])(?![0-9])")
 _TEXT_WRAP = re.compile(r"\\(?:text|mathrm|mathbf|mathit)\{([^{}]{1,60})\}")
 # علامات فوق الحرف (متجه، خط، قبعة): الحرف هو المهم، والعلامة كانت بتضيع الحرف
 # كله معاها فيطلع «{F}» بدل F.
@@ -575,6 +577,8 @@ def fix_math_text(text):
         lambda m: "".join(_SUBS.get(ch, ch) for ch in m.group(1)), fixed)
     fixed = _SUB_TEXT.sub(lambda m: "(" + m.group(1) + ")", fixed)
     fixed = _SUPER_TEXT.sub(lambda m: "^(" + m.group(1) + ")", fixed)
+    # شحنة الأيون: «H^+» و«SO₄^-» كانت بتطلع بالعلامة ^ ظاهرة.
+    fixed = _CHARGE.sub(lambda m: _SUPERS.get(m.group(1), m.group(1)), fixed)
     # الأوامر الأطول الأول: \rightarrow لازم يتترجم قبل \right، وإلا يفضل
     # «arrow» لوحده في نص المعادلة.
     for word, symbol in sorted(_LATEX_SYMBOLS, key=lambda pair: len(pair[0]), reverse=True):
@@ -682,7 +686,7 @@ def join_split_formulas(text):
 
 
 _SUB_DIGITS = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
-_SUBSCRIPT = re.compile(r"(?<=[A-Za-z0-9)\]])(_\{?(\d{1,2})\}?)(?![\w])")
+_SUBSCRIPT = re.compile(r"(?<=[A-Za-z0-9)\]])(_\{?(\d{1,2})\}?)(?![A-Za-z0-9_])")
 
 
 def fix_subscripts(text):
