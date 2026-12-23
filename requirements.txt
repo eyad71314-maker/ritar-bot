@@ -13,3 +13,4 @@ fonttools
 # rebuild 2026-12-23 f (guard: intro anywhere)
 # rebuild 2026-12-23 g (prompt: name opener)
 # rebuild 2026-12-23 h (pdf: number run LTR)
+# rebuild 2026-12-23 i (pdf: failure notice)
