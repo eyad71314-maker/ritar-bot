@@ -1177,7 +1177,7 @@ def _expand_line(line):
     return final
 
 
-_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=|[a-z]\s*=|(?:[a-z]\s*[-+×÷·]\s*[A-Za-z0-9²³¹⁰⁴⁵⁶⁷⁸⁹]+)\s*=)")
+_SPLIT_BOUNDARY = re.compile(r"(?<=[0-9)\]²³¹⁰⁴⁵⁶⁷⁸⁹])\s+(?=[A-Z][A-Za-z]?\s*=|[a-z]\s*=|(?:[a-z]\s*[-+×÷·]\s*[A-Za-z0-9²³¹⁰⁴⁵⁶⁷⁸⁹]+)\s*=|(?:[0-9]+[A-Za-z]\s*=))")
 
 
 def split_two_equations(line):

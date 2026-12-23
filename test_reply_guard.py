@@ -1017,3 +1017,8 @@ def test_chinese_characters_glued_to_an_arabic_word_are_removed():
 def test_a_standalone_foreign_word_is_left_alone():
     text, _ = guard.apply_guard("كلمة 中文 عربية", first_reply=False)
     assert text == "كلمة 中文 عربية"
+
+
+def test_a_coefficient_term_after_a_number_starts_a_new_equation():
+    out = guard.isolate_formulas(guard.expand_equations(guard.apply_guard("(2x + x) + (y - y) = 7 + 2 3x = 9", first_reply=False)[0]))
+    assert out.count("\n\n") == 1 and "3x = 9" in out
