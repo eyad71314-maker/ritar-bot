@@ -204,6 +204,9 @@ _LIST_SHIELD = "\u200c"
 _BULLET_LINE = re.compile(r"^[ \t]*[-*+•][ \t]+(?=\S)", re.M)
 _NUMBER_LINE = re.compile(r"^([ \t]*)(\d{1,2})([.)])[ \t]+(?=\S)", re.M)
 _INLINE_BULLET = re.compile(r"(?<=[.:!?؟؛])[ \t]+(?:[*•]|-)[ \t]+")
+# بندين متلزقين في سطر واحد وبينهم شرطة («... = 0 - لوغاريتم العدد ...»):
+# الشرطة بعد رقم أو قوس وبعدها كلام عربي دي فاصل بند، مش علامة طرح.
+_INLINE_DASH_ITEM = re.compile(r"(?<=[0-9A-Za-z\)\]])[ \t]+-[ \t]+(?=[\u0600-\u06FF])")
 # سطر فيه أكتر من نقطة على نفس السطر: أول نقطة كانت بتتحوّل نقطة صح والباقي
 # بيفضل نجوم باينة. بنقسّم السطر عند كل علامة، بس لو اللي بعدها كلام مش رقم -
 # عشان «3 * 4 = 12» تفضل زي ما هي.
@@ -249,6 +252,7 @@ def fix_lists(text):
         return text
     text = split_inline_bullets(text)
     fixed = _INLINE_BULLET.sub("\n\n" + _LIST_SHIELD + "• ", text)
+    fixed = _INLINE_DASH_ITEM.sub("\n\n" + _LIST_SHIELD + "• ", fixed)
     fixed = _BULLET_LINE.sub(_LIST_SHIELD + "• ", fixed)
     fixed = _NUMBER_LINE.sub(
         lambda m: m.group(1) + m.group(2) + _LIST_SHIELD + m.group(3) + " ", fixed)
@@ -1066,6 +1070,10 @@ def _split_mid_list(line):
 
 def _expand_line(line):
     """بلوكات سطر واحد: بتفصل المعادلات عن الكلام العربي."""
+    # صف جدول متحوّل لنص فيه العمودين بينهم « — »: بيتساب سطر واحد زي ما هو،
+    # وإلا المعادلات اللي جوه الخلايا بتقطّعه والفاصل يفضل لوحده في آخر السطر.
+    if " — " in line:
+        return [line]
     # «V = 10 2. طبق في القانون»: رقم البند اللي جوه السطر بيبدأ بلوك جديد،
     # وإلا بيتلزق في المعادلة ويبان «V = 10 2».
     parts = _split_mid_list(line)

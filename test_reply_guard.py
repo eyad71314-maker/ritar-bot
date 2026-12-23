@@ -960,3 +960,21 @@ def test_numeric_braced_exponent_still_becomes_a_superscript():
 def test_two_dash_bullets_in_a_row_stay_separate():
     text, _ = guard.apply_guard("- log_b(1) = 0\n- log_b(b) = 1", first_reply=False)
     assert text.count("\n") == 1 and text.count("•") == 2
+
+
+def test_two_items_separated_by_a_dash_are_split():
+    text, _ = guard.apply_guard(
+        "• لوغاريتم الواحد دايمًا: log_b(1) = 0 - لوغاريتم العدد لنفس الأساس بيساوي واحد: log_b(b) = 1",
+        first_reply=False)
+    assert text.count("•") == 2 and "0\n" in text
+
+
+def test_a_dash_between_two_arabic_words_is_left_alone():
+    text, _ = guard.apply_guard("الطاقة - الكتلة", first_reply=False)
+    assert text == "الطاقة - الكتلة"
+
+
+def test_a_flattened_table_row_with_formulas_stays_one_line():
+    text = "• المعادلة الأساسية: V = I × R — P = V × I"
+    out = guard.expand_equations(guard.apply_guard(text, first_reply=False)[0])
+    assert "\n\n" not in out and "—" in out
