@@ -1226,9 +1226,13 @@ def test_leading_vocative_is_stripped():
     assert guard.strip_leading_vocative(text) == "عشان تحل المعادلة دي هدفنا نخلي الرمز لوحده."
 
 
-def test_vocative_inside_the_sentence_is_kept():
-    text = "خلاص يا كريم، هنكمل بكرة."
-    assert guard.strip_leading_vocative(text) == text
+def test_vocative_anywhere_is_stripped():
+    assert guard.strip_leading_vocative("خلاص يا كريم، هنكمل بكرة.") == "خلاص، هنكمل بكرة."
+    assert guard.strip_leading_vocative("شكراً يا كريم") == "شكراً"
+
+
+def test_ya_rab_is_left_alone():
+    assert guard.strip_leading_vocative("يا رب، ساعدني.") == "يا رب، ساعدني."
 
 
 def test_ya_tara_is_not_mistaken_for_a_vocative():

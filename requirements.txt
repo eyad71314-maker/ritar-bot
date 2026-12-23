@@ -9,3 +9,4 @@ fonttools
 # rebuild 2026-12-23 b (prompt module reload)
 # rebuild 2026-12-23 c (guard: bare vocative)
 # rebuild 2026-12-23 d (guard: leading vocative)
+# rebuild 2026-12-23 e (guard: no name anywhere)

@@ -736,16 +736,28 @@ _BANNED_ADDRESS = ("يا غالي", "يا صاحبي", "يا باشا", "يا ز
                     "يا بطل", "يا نجم", "يا إنت", "يا أنت", "يا انت")
 
 
-# نداء بالاسم في أول الرد («يا كريم، ...») ممنوع حتى لو المستخدم قال اسمه:
-# التعليمات بتقول ما تبدأيش رد بنداء. النداء في وسط الكلام بيتساب.
-_LEADING_VOCATIVE = re.compile(r"^\s*يا\s+[\u0621-\u064A]{2,}\s*[،,]\s*")
+# نداء المستخدم بأي اسم ممنوع خالص (إياد). بنشيل «يا <كلمة>» في أي مكان،
+# ما عدا كام عبارة مش نداء أصلاً زي «يا ترى» و«يا رب».
+_VOCATIVE = re.compile(r"(?<![\u0621-\u064A])يا\s+([\u0621-\u064A]{2,})(?=\s*[،,!.؟]|\s*$)")
+_NOT_A_VOCATIVE = frozenset(("ترى", "رب", "الله", "سلام", "ناس", "جماعة", "جدعان", "ولاد"))
 
 
 def strip_leading_vocative(text):
-    """بتشيل النداء اللي في أول الرد بس، وتسيب أي «يا» جوّه الكلام."""
-    if not text:
+    """بتشيل أي نداء باسم من الرد كله، وتسيب «يا ترى» و«يا رب» زي ما هما."""
+    if not text or "يا" not in text:
         return text
-    return _LEADING_VOCATIVE.sub("", text, count=1)
+
+    def _drop(match):
+        return "" if match.group(1) not in _NOT_A_VOCATIVE else match.group(0)
+
+    fixed = _VOCATIVE.sub(_drop, text)
+    if fixed == text:
+        return text
+    fixed = re.sub(r"[ \t]{2,}", " ", fixed)
+    fixed = re.sub(r"[ \t]+([،,.!؟])", r"\1", fixed)
+    fixed = re.sub(r"([،,])(\s*[،,])+", r"\1", fixed)
+    fixed = re.sub(r"^[\s،,]+", "", fixed)
+    return fixed.rstrip()
 
 
 def fix_address(text):
