@@ -5,3 +5,4 @@ fpdf2
 uharfbuzz
 fonttools
 # rebuild 2026-12-20
+# rebuild 2026-12-23 (guard module reload)
