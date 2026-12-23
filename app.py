@@ -392,6 +392,11 @@ header[data-testid="stHeader"] { background: transparent; }
 }
 [data-testid="stChatMessage"]:has(.msg-latin) ul,
 [data-testid="stChatMessage"]:has(.msg-latin) ol { padding-right: 0; padding-left: 20px; }
+/* سؤالك بالإنجليزي: النص نفسه بس بيتقلب LTR، والأفاتار والفقاعة زي ما هما */
+[data-testid="stChatMessage"]:has(.msg-latin-user) p {
+    direction: ltr !important;
+    text-align: left !important;
+}
 /* الأفاتار */
 [data-testid="stChatMessageAvatarCustom"] {
     background: rgba(255, 255, 255, 0.06);
@@ -4970,6 +4975,9 @@ def render_chat():
             if msg["role"] == "assistant" and is_latin_text(msg.get("content")):
                 # رد إنجليزي: الفقاعة كلها LTR، والعربي بيفضل RTL زي ما هو
                 st.markdown('<div class="msg-latin"></div>', unsafe_allow_html=True)
+            elif msg["role"] == "user" and is_latin_text(msg.get("content")):
+                # سؤال إنجليزي: النص بس بيتقلب LTR، والأفاتار بيفضل في مكانه
+                st.markdown('<div class="msg-latin-user"></div>', unsafe_allow_html=True)
             if msg.get("voice"):
                 # رسالة صوتية: نص اللي اتقال مبيتعرضش على الشاشة خالص، بس علامة
                 # إن فيه رسالة صوتية. النص بيتحفظ في المحادثة عشان الموديل يفهمه.
