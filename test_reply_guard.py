@@ -737,3 +737,23 @@ def test_html_break_inside_a_table_cell():
     text = "| الرمز | C | c |\n|: --- |: --- |: --- |\n| العلاقة | <C = m × c<br> | حيث m الكتلة |"
     out = guard.display_text(text)
     assert "|" not in out and "<br>" not in out
+
+
+def test_hidden_direction_mark_does_not_hide_a_table():
+    mark = "\u200f"
+    text = ("مقارنة:\n\n"
+            + mark + "| وجه المقارنة | الكتلة | الوزن |\n\n"
+            + mark + "|: --- |: --- |: --- |\n\n"
+            + mark + "| التعريف | مادة. | قوة. |")
+    out = guard.display_text(text)
+    assert "|" not in out
+    assert "\u200f" not in out
+
+
+def test_direction_mark_is_stripped_from_line_starts():
+    assert guard.strip_bidi_marks("\u200fسطر\n\u202aسطر تاني") == "سطر\nسطر تاني"
+
+
+def test_direction_mark_inside_a_line_is_kept():
+    text = "قبل \u200f بعد"
+    assert guard.strip_bidi_marks(text) == text
