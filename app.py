@@ -371,6 +371,23 @@ header[data-testid="stHeader"] { background: transparent; }
     margin-left: 0;
     border-bottom-right-radius: 8px;
 }
+/* رد إنجليزي: الفقاعة كلها من الشمال لليمين عشان الجملة تتقري صح */
+[data-testid="stChatMessage"]:has(.msg-latin) {
+    direction: ltr;
+}
+[data-testid="stChatMessage"]:has(.msg-latin) p,
+[data-testid="stChatMessage"]:has(.msg-latin) li,
+[data-testid="stChatMessage"]:has(.msg-latin) ul,
+[data-testid="stChatMessage"]:has(.msg-latin) ol,
+[data-testid="stChatMessage"]:has(.msg-latin) h1,
+[data-testid="stChatMessage"]:has(.msg-latin) h2,
+[data-testid="stChatMessage"]:has(.msg-latin) h3,
+[data-testid="stChatMessage"]:has(.msg-latin) h4 {
+    direction: ltr;
+    text-align: left;
+}
+[data-testid="stChatMessage"]:has(.msg-latin) ul,
+[data-testid="stChatMessage"]:has(.msg-latin) ol { padding-right: 0; padding-left: 20px; }
 /* الأفاتار */
 [data-testid="stChatMessageAvatarCustom"] {
     background: rgba(255, 255, 255, 0.06);
@@ -4063,21 +4080,28 @@ def bank_match_near(question, cutoff=0.8):
     return None
 
 
+def is_latin_text(text):
+    """هل النص ده أغلب حروفه لاتينية؟ (سؤال أو رد بالإنجليزي)."""
+    letters = [char for char in (text or "") if char.isalpha()]
+    if not letters:
+        return False
+    latin = sum(1 for char in letters if char.isascii())
+    return latin * 10 >= len(letters) * 6
+
+
 def language_note(question):
     """لو السؤال مكتوب بحروف لاتينية، بنطلب من الموديل بالإنجليزي يرد بالإنجليزي.
 
     التعليمة بتتحط جنب السؤال نفسه وقت النداء، مش جوّه الشخصية العربية، عشان
     متتصادمش معاها. العربي بيفضل زي ما هو، والمخلوط بيتبع الأغلب.
     """
-    letters = [char for char in (question or "") if char.isalpha()]
-    if not letters:
+    if not is_latin_text(question):
         return ""
-    latin = sum(1 for char in letters if char.isascii())
-    if latin * 10 >= len(letters) * 6:
-        return ("IMPORTANT: the user wrote in English. Answer in English, "
-                "in the same warm, simple style, keeping the facts, steps and "
-                "numbers exactly as they would be in Arabic.")
-    return ""
+    return ("IMPORTANT: the user wrote in English, so the whole reply must be "
+            "in English, from the first sentence to the last. Do not switch to "
+            "Arabic in the middle, and do not answer in Arabic at all. Keep the "
+            "facts, steps and numbers exactly as they would be in Arabic, and "
+            "keep the same warm, simple style.")
 
 
 def ask_emma(question, history, result, attachments=()):
@@ -4925,7 +4949,7 @@ def render_chat():
             st.caption(PDF_FAILED_NOTE)
             return
         st.download_button(
-            "📄 نزّل الإجابة PDF",
+            "📄 Download answer as PDF" if is_latin_text(answer) else "📄 نزّل الإجابة PDF",
             data=data,
             file_name=answer_pdf_name(question),
             mime="application/pdf",
@@ -4939,6 +4963,9 @@ def render_chat():
         with st.chat_message(msg["role"], avatar=avatar):
             # علامة مخفية بنستخدمها في الـ CSS عشان نفرّق شكل رسالتك عن رد إيما
             st.markdown(f'<div class="msg-{msg["role"]}"></div>', unsafe_allow_html=True)
+            if msg["role"] == "assistant" and is_latin_text(msg.get("content")):
+                # رد إنجليزي: الفقاعة كلها LTR، والعربي بيفضل RTL زي ما هو
+                st.markdown('<div class="msg-latin"></div>', unsafe_allow_html=True)
             if msg.get("voice"):
                 # رسالة صوتية: نص اللي اتقال مبيتعرضش على الشاشة خالص، بس علامة
                 # إن فيه رسالة صوتية. النص بيتحفظ في المحادثة عشان الموديل يفهمه.
@@ -5221,6 +5248,8 @@ def render_chat():
             clear_typing(typing)
             with st.chat_message("assistant", avatar="✨"):
                 st.markdown('<div class="msg-assistant"></div>', unsafe_allow_html=True)
+                if is_latin_text(user_input):
+                    st.markdown('<div class="msg-latin"></div>', unsafe_allow_html=True)
                 bubble = st.empty()
                 bubble.markdown(
                     TYPING_HTML % ("إيما بتقرا الملف..." if attachments else "إيما بتكتب..."),

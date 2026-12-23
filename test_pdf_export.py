@@ -92,6 +92,7 @@ def _load_pdf_download():
         "log_error": lambda tag, error: seen.append(("log", tag, str(error))),
         "PDF_FAILED_NOTE": "معلش، مقدرتش أجهّز الملف دلوقتي. جرّب تاني.",
         "answer_pdf_name": lambda question: "إجابة-إيما.pdf",
+        "is_latin_text": _load_is_latin(),
     }
     exec(block, namespace)
     return namespace["pdf_download"], seen
@@ -153,11 +154,22 @@ def test_empty_answer_gets_no_button():
     assert needs("سؤال", "   ") is False
 
 
+def _load_is_latin():
+    import textwrap
+
+    source = open("app.py", encoding="utf-8").read()
+    start = source.index("def is_latin_text(text):")
+    stop = source.index("\n\n\ndef language_note", start)
+    namespace = {}
+    exec(textwrap.dedent(source[start:stop]), namespace)
+    return namespace["is_latin_text"]
+
+
 def _load_language_note():
     import textwrap
 
     source = open("app.py", encoding="utf-8").read()
-    start = source.index("def language_note(question):")
+    start = source.index("def is_latin_text(text):")
     stop = source.index("\n\n\ndef ask_emma", start)
     namespace = {}
     exec(textwrap.dedent(source[start:stop]), namespace)
@@ -180,3 +192,26 @@ def test_mixed_question_follows_the_majority():
     note = _load_language_note()
     assert note("اشرح لي photosynthesis بالتفصيل") == ""
     assert note("What is الجاذبية and why does it work like that") != ""
+
+
+def test_latin_answer_marks_the_bubble_and_arabic_does_not():
+    source = open("app.py", encoding="utf-8").read()
+    is_latin = _load_is_latin()
+    assert is_latin("Vaccines teach your immune system how to fight disease.") is True
+    assert is_latin("المراهق يحتاج ٨-١٠ ساعات نوم كل يوم.") is False
+    # قاعدة الاتجاه موجودة، والعلامة بتتحط بس لما الرد لاتيني
+    assert '[data-testid="stChatMessage"]:has(.msg-latin)' in source
+    assert 'if is_latin_text(user_input):' in source
+    assert 'if msg["role"] == "assistant" and is_latin_text(msg.get("content")):' in source
+
+
+def test_pdf_button_label_follows_the_answer_language():
+    def fine(question, answer):
+        return b"%PDF-1.4 ok"
+
+    download, seen = _load_pdf_download()
+    download.__globals__["answer_pdf_bytes"] = fine
+    download("What is photosynthesis?", "Photosynthesis converts light into chemical energy.", "k3")
+    buttons = [item[1] for item in seen if item[0] == "button"]
+    assert buttons, seen
+    assert "Download answer as PDF" in buttons[-1]
