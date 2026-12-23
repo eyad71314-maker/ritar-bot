@@ -1238,3 +1238,17 @@ def test_ya_rab_is_left_alone():
 def test_ya_tara_is_not_mistaken_for_a_vocative():
     text = "يا ترى إيه السبب في كده؟"
     assert guard.strip_leading_vocative(text) == text
+
+
+# التعريف كان بيفضل في نص الرد لما يجي بعد أول جملة
+def test_intro_in_the_middle_is_stripped_when_not_allowed():
+    text = "أهلاً بيك. أنا إيما، مساعدتك في المذاكرة. نورتني، تحب نبدأ بإيه؟"
+    fixed, fired = guard.guard_answer([text], (), "أنا اسمي مصطفى")
+    assert "أنا إيما" not in fixed
+    assert fixed.startswith("أهلاً بيك. نورتني")
+
+
+def test_intro_in_the_middle_is_kept_on_a_greeting():
+    text = "أهلاً بيك. أنا إيما، مساعدتك في المذاكرة. نورتني، تحب نبدأ بإيه؟"
+    fixed, _fired = guard.guard_answer([text], (), "السلام عليكم")
+    assert "أنا إيما، مساعدتك في المذاكرة." in fixed

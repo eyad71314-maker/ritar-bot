@@ -282,6 +282,12 @@ _ABOUT_SELF = ("اسمك", "إنتي مين", "انتي مين", "مين إنت�
                "عن نفسك", "بتشتغلي إيه")
 
 
+# التعريف ممكن يجي مش في أول الرد («أهلاً بيك. أنا إيما، مساعدتك في المذاكرة. …»)،
+# والقاعدة القديمة كانت بتشيله من الأول بس، فكان بيفضل في نص الرد.
+_INTRO_ANYWHERE = re.compile(
+    r"(?:أنا|انا)\s+(?:إيما|ايما)\s*[،,]?\s*مساعدتك\s+في\s+المذاكرة\s*[.!،,]?\s*")
+
+
 def strip_self_intro(text, first_reply=False, asked_about_self=False):
     """بيشيل تعريف إيما بنفسها من أي رد مش أول رد ومش سؤال عنها.
 
@@ -294,7 +300,14 @@ def strip_self_intro(text, first_reply=False, asked_about_self=False):
     if fixed != text:
         return fixed.lstrip(" ،.")
     named = _SELF_INTRO_NAME.sub("", text, count=1)
-    return named.lstrip(" ،.") if named != text else text
+    if named != text:
+        return named.lstrip(" ،.")
+    anywhere = _INTRO_ANYWHERE.sub("", text, count=1)
+    if anywhere != text:
+        anywhere = re.sub(r"[ \t]{2,}", " ", anywhere)
+        anywhere = re.sub(r"[ \t]+([،,.!؟])", r"\1", anywhere)
+        return anywhere
+    return text
 
 
 def wants_self_info(question):
