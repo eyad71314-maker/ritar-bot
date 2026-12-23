@@ -1014,9 +1014,12 @@ def test_chinese_characters_glued_to_an_arabic_word_are_removed():
     assert text == "على المدى. عشان كده"
 
 
-def test_a_standalone_foreign_word_is_left_alone():
+def test_a_standalone_foreign_script_word_is_removed_too():
+    # القاعدة القديمة كانت بتسيب CJK الواقف لوحده؛ اتغيّرت بعد ما الموديل كتب
+    # كلمة عبرية («בדיוק») واقفة وسط جملة عربية وطلعت على الشاشة.
     text, _ = guard.apply_guard("كلمة 中文 عربية", first_reply=False)
-    assert text == "كلمة 中文 عربية"
+    assert "中文" not in text
+    assert "كلمة" in text and "عربية" in text
 
 
 def test_a_coefficient_term_after_a_number_starts_a_new_equation():
@@ -1102,3 +1105,21 @@ def test_greeting_detector():
     assert guard.wants_greeting("إزيك يا إيما")
     assert guard.wants_greeting("هاي")
     assert not guard.wants_greeting("مش فاهم ليه بنوازن المعادلة؟")
+
+
+# حروف من خط عبري/أرمني وسط كلام عربي بتتشال (شوفنا «בדיוק» في رد حقيقي)
+def test_hebrew_word_inside_arabic_is_removed():
+    text = "الذرات لازم تطلع زي ما هي בדיוק في النواتج."
+    fixed = guard.fix_script_mixing(text)
+    assert "בדיוק" not in fixed
+    assert "زي ما هي" in fixed and "في النواتج" in fixed
+
+
+def test_pure_arabic_is_untouched_by_the_script_rule():
+    text = "الذرات لازم تطلع زي ما هي في النواتج، من غير ما يضيع منها حاجة."
+    assert guard.fix_script_mixing(text) == text
+
+
+def test_cjk_still_removed_next_to_arabic():
+    fixed = guard.fix_script_mixing("الكلمة دي 中文 جوه جملة عربية")
+    assert "中文" not in fixed

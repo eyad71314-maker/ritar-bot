@@ -16,6 +16,10 @@ FOREIGN = "\u0370-\u03FF\u0400-\u04FF\u1E00-\u1EFF\u00C0-\u024F"
 # حروف صينية/يابانية/كورية: مش من مفردات الطالب، ولما بتلزق في كلمة عربية
 # بتبقى كلمة بايظة («على المدى的长» بدل «الطويل»).
 CJK = "\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF"
+# حروف من خطوط تانية خالص (عبري، أرمني، جورجي، هندي، تايلاندي…) اللي بتطلع غلط
+# وسط كلام عربي. الموديل كتب «בדיוק» جوه جملة عربية مرة، والحارس ما كانش
+# بيشيلها لأن قواعد CJK كانت بتشترط إنها تكون ملزوقة في كلمة عربية.
+ALIEN = CJK + "\u0590-\u05FF\uFB1D-\uFB4F\u0530-\u058F\u10A0-\u10FF\u0900-\u0DFF\u0E00-\u0E7F\u1C80-\u1C8F"
 
 # الحروف الأجنبية اللي بتشبه حرف عربي، وبنرجّعها لحرفها
 CONFUSABLES = {
@@ -83,6 +87,7 @@ def fix_arabic_lookalikes(text):
 _RUN = re.compile("([%s]{1,6})(?=[%s])" % (FOREIGN, ARABIC))
 _CJK_AFTER_ARABIC = re.compile("(?<=[%s])[%s]{1,6}" % (ARABIC, CJK))
 _CJK_BEFORE_ARABIC = re.compile("[%s]{1,6}(?=[%s])" % (CJK, ARABIC))
+_ALIEN_RUN = re.compile("[%s]+" % ALIEN)
 _HAS_ARABIC = re.compile("[%s]" % ARABIC)
 
 # علامة إن الرد كمل: نقطة أو علامة استفهام أو تعجب أو نقطتين أو قوس مقفول
@@ -100,9 +105,9 @@ def fix_script_mixing(text):
     if not text:
         return text
     text = fix_arabic_lookalikes(text)
-    if _CJK_AFTER_ARABIC.search(text) or _CJK_BEFORE_ARABIC.search(text):
-        text = _CJK_AFTER_ARABIC.sub("", text)
-        text = _CJK_BEFORE_ARABIC.sub("", text)
+    if _HAS_ARABIC.search(text):
+        # أي حرف من خط تاني وسط رد عربي بيتشال، ملزوق كان أو واقف لوحده
+        text = _ALIEN_RUN.sub("", text)
 
     def repair(match):
         run = match.group(1)
