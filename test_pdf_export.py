@@ -118,3 +118,36 @@ def test_failed_build_shows_a_line_and_logs_the_question():
     assert ("caption", "معلش، مقدرتش أجهّز الملف دلوقتي. جرّب تاني.") in seen
     assert any(kind == "log" for kind, *_ in seen)
     assert not any(kind == "button" for kind, *_ in seen)
+
+
+def _load_needs_pdf(greeting=False, live=False):
+    """بياخد answer_needs_pdf من app.py نفسه."""
+    import textwrap
+
+    source = open("app.py", encoding="utf-8").read()
+    start = source.index("def answer_needs_pdf(question, answer):")
+    stop = source.index("\n\n\n", start)
+    block = textwrap.dedent(source[start:stop])
+    namespace = {
+        "_is_greeting": lambda question: greeting,
+        "_is_live_ask": lambda question: live,
+    }
+    exec(block, namespace)
+    return namespace["answer_needs_pdf"]
+
+
+def test_short_answer_still_gets_a_button():
+    needs = _load_needs_pdf()
+    assert needs("الرياضة كل يوم", "٦٠ دقيقة حركة في اليوم.") is True
+    assert needs("إيه عاصمة اليابان؟", "طوكيو.") is True
+
+
+def test_greeting_and_live_ask_get_no_button():
+    assert _load_needs_pdf(greeting=True)("أهلاً", "أهلاً بيك.") is False
+    assert _load_needs_pdf(live=True)("سعر الذهب النهارده", "النهارده بكذا.") is False
+
+
+def test_empty_answer_gets_no_button():
+    needs = _load_needs_pdf()
+    assert needs("سؤال", "") is False
+    assert needs("سؤال", "   ") is False

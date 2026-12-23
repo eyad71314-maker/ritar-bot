@@ -4571,19 +4571,19 @@ def _asks_for_content(question):
 
 
 def answer_needs_pdf(question, answer):
-    """هل الإجابة دي تستاهل ملف؟ محتوى يتنقل، مش تحية ولا سعر لحظة."""
+    """هل الإجابة دي تستاهل ملف؟ كل إجابة فيها محتوى بتاخد زرار، حتى لو قصيرة.
+
+    الحدود القديمة على الطول كانت بتخفي الزرار عن أكتر من نص البنك، وده كان
+    بيخلي حد يسأل سؤال قصير ميشوفش إن فيه ملف أصلاً. التحية والسؤال اللحظي
+    (سعر أو طقس) لسه من غير زرار، لأن مفيش محتوى يتنزّل.
+    """
     text = (answer or "").strip()
     question = (question or "").strip()
-    # حد أدنى صغير جدًا: سطرين محتوى، مش تحية ولا جملة واحدة
-    if len(text) < PDF_MIN_SHORT or len(text.split()) < PDF_MIN_WORDS_SHORT:
+    if not text:
         return False
     if _is_greeting(question) or _is_live_ask(question):
         return False
-    if _asks_for_content(question):
-        return True
-    if len(text) < PDF_MIN_CHARS or len(text.split()) < PDF_MIN_WORDS:
-        return False
-    return _answer_score(question, text) >= PDF_MIN_SCORE
+    return True
 
 
 @st.cache_data(show_spinner=False, max_entries=48)
