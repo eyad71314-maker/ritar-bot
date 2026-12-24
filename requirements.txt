@@ -25,3 +25,4 @@ fonttools
 # rebuild 2026-12-24 02:57 (guard: split hamza in "إأيه")
 # rebuild 2026-12-24 04:57 (pdf gate: english study words, case-insensitive)
 # rebuild 2026-12-24 05:59 (guard: no space before closing quote/bracket)
+# rebuild 2026-12-24 06:40 (prompt: masculine address + no unsourced forecasts)

@@ -125,3 +125,17 @@ def test_english_question_bubble_gets_its_own_ltr_marker():
     assert "msg-latin-user" in src
     assert ':has(.msg-latin-user) p' in src
     assert 'msg["role"] == "user" and is_latin_text' in src
+
+
+def test_the_masculine_address_rule_is_emphatic_and_has_examples():
+    """قاعدة المخاطبة بالمذكر اتقوّت بعد ما ظهرت مرة بصيغة المؤنث."""
+    src = _src()
+    assert "دي قاعدة ثابتة في كل رد ومش استثناء" in src
+    for example in ("«تقدري»", "«تقسمي»", "«تذاكري»", "«قول لي»"):
+        assert example in src, example
+
+
+def test_forward_looking_numbers_without_a_source_are_forbidden():
+    src = _src()
+    assert "ممنوع أي توقع أو رقم مستقبلي من غير مصدر" in src
+    assert "بالعربي أو بالإنجليزي" in src
