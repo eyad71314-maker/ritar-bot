@@ -44,10 +44,7 @@ st.set_page_config(
 )
 
 # 2. التصميم: عربي RTL، ألوان هادية، وحركة ناعمة
-# الستايل بيتحقن بـ st.html مش st.markdown: الماركداون كان ساعات بيرسم الـCSS
-# نفسه كنص على الصفحة (اتشاف مرة على 24 ديسمبر)، وst.html هو العنصر المخصص
-# لكده ومش محتاج unsafe_allow_html.
-st.html("""
+st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
 
@@ -978,7 +975,7 @@ header[data-testid="stHeader"] { background: transparent; }
     overflow-y: hidden;
 }
 </style>
-""")
+""", unsafe_allow_html=True)
 
 # الحقل الشفاف اللي في نص الشاشة: شكله مربّع ترحيب، بس دوسه بيحط المؤشر
 # في خانة الكتابة الحقيقية تحت (وبيفتح الكيبورد على الموبايل).
