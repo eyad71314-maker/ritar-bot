@@ -215,3 +215,45 @@ def test_pdf_button_label_follows_the_answer_language():
     buttons = [item[1] for item in seen if item[0] == "button"]
     assert buttons, seen
     assert "Download answer as PDF" in buttons[-1]
+
+
+def _pdf_text(data):
+    """نص الصفحة الأولى من ملف PDF لو pdftotext موجود، وإلا None."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    if not shutil.which("pdftotext"):
+        return None
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
+        handle.write(data)
+        path = handle.name
+    try:
+        out = subprocess.run(["pdftotext", "-f", "1", "-l", "1", path, "-"],
+                             capture_output=True, check=True)
+        return out.stdout.decode("utf-8", "replace")
+    finally:
+        import os
+        os.unlink(path)
+
+
+def test_an_english_answer_gets_an_english_page():
+    """إجابة إنجليزي: ترويسة إنجليزي، والسؤال والجواب من الشمال لليمين."""
+    assert P.is_english_text("Here are the numbers right now") is True
+    assert P.is_english_text("دي الأرقام دلوقتي") is False
+    data = P.build_answer_pdf("How much is the dollar today?",
+                              "Here are the numbers right now:\n\n• The dollar: 53.83 EGP.")
+    assert data and data.startswith(b"%PDF")
+    text = _pdf_text(data)
+    if text is not None:
+        assert "Question" in text
+        assert "السؤال" not in text
+
+
+def test_an_arabic_answer_keeps_its_arabic_page():
+    data = P.build_answer_pdf("سعر الدولار النهارده", "دي الأرقام دلوقتي:\n\n• الدولار: 53.83 جنيه.")
+    assert data and data.startswith(b"%PDF")
+    text = _pdf_text(data)
+    if text is not None:
+        assert "السؤال" in text
+        assert "Question" not in text

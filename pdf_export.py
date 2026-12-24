@@ -288,8 +288,22 @@ def _draw_gradient_bar(pdf, y, height=2.4, steps=60):
         pdf.rect(pdf.l_margin + index * step, y, step + 0.3, height, style="F")
 
 
-def _draw_header(pdf, question):
-    """ترويسة Aurora: شريط متدرّج، اسم إيما، والسؤال في كارت فاتح."""
+def is_english_text(text):
+    """هل النص ده أغلب حروفه لاتينية؟ (نفس قاعدة التطبيق، عشان الملف يتبع الإجابة)"""
+    letters = [char for char in (text or "") if char.isalpha()]
+    if not letters:
+        return False
+    latin = sum(1 for char in letters if char.isascii())
+    return latin * 10 >= len(letters) * 6
+
+
+def _draw_header(pdf, question, english=False):
+    """ترويسة Aurora: شريط متدرّج، اسم إيما، والسؤال في كارت فاتح.
+
+    الاسم بيفضل «إيما» زي ما هو في اللغتين، واللي بيتغيّر هو الكلام اللي حواليه:
+    إجابة إنجليزي بتتكتب من الشمال لليمين بنفس التصميم بالظبط.
+    """
+    align = "L" if english else "R"
     top = pdf.t_margin
     _draw_gradient_bar(pdf, top, 2.6)
 
@@ -301,7 +315,9 @@ def _draw_header(pdf, question):
     pdf.set_font("emma", size=8.6)
     pdf.set_text_color(*MUTED)
     pdf.set_xy(pdf.l_margin, top + 14.5)
-    pdf.cell(pdf.w - 2 * pdf.l_margin, 5, "إجابة من محادثة · EMMA", align="R")
+    pdf.cell(pdf.w - 2 * pdf.l_margin, 5,
+             "Answer from a chat · EMMA" if english else "إجابة من محادثة · EMMA",
+             align=align)
 
     # كارت السؤال
     pdf.set_font("emma", size=10)
@@ -318,26 +334,29 @@ def _draw_header(pdf, question):
     pdf.set_font("emma", size=7.6)
     pdf.set_text_color(*ACCENT_A)
     pdf.set_xy(pdf.l_margin + 6, y + 2.4)
-    pdf.cell(pdf.w - 2 * pdf.l_margin - 12, 4, "السؤال", align="R")
+    pdf.cell(pdf.w - 2 * pdf.l_margin - 12, 4,
+             "Question" if english else "السؤال", align=align)
 
     pdf.set_font("emma", size=10.4)
     pdf.set_text_color(*INK)
     for index, line in enumerate(lines):
         pdf.set_xy(pdf.l_margin + 6, y + 7 + index * 6.2)
-        pdf.cell(inner, 6, line, align="R")
+        pdf.cell(inner, 6, line, align=align)
     return y + card_h + 7
 
 
 class AnswerPDF(FPDF):
-    def __init__(self, question):
+    def __init__(self, question, english=False):
         super().__init__(format="A4")
         self.question = question
+        # اتجاه الصفحة بيتبع لغة الإجابة، والتصميم نفسه ما بيتغيّرش
+        self.english = bool(english)
         self.set_margins(17, 15, 17)
         self.set_auto_page_break(True, margin=20)
         self.add_font("emma", "", FONT_PATH)
         self.set_text_shaping(True)
         self.add_page()
-        self.body_top = _draw_header(self, question)
+        self.body_top = _draw_header(self, question, self.english)
         self.set_y(self.body_top)
 
     def footer(self):
@@ -346,7 +365,7 @@ class AnswerPDF(FPDF):
         self.set_y(-14)
         self.set_font("emma", size=8)
         self.set_text_color(*MUTED)
-        self.cell(0, 6, "إيما", align="R")
+        self.cell(0, 6, "إيما", align="L" if self.english else "R")
         self.set_x(self.l_margin)
         self.cell(0, 6, str(self.page_no()), align="C")
 
@@ -386,10 +405,16 @@ class AnswerPDF(FPDF):
             if self.get_y() + BODY_LEAD > self.h - self.b_margin:
                 self.add_page()
             top = self.get_y()
-            if index == 0:
-                self.set_xy(right - indent, top)
-                self.cell(indent, BODY_LEAD, clean_text(marker), align="R")
-            draw_line(self, line, top, BODY_LEAD, right - indent, self.l_margin)
+            if self.english:
+                if index == 0:
+                    self.set_xy(self.l_margin, top)
+                    self.cell(indent, BODY_LEAD, clean_text(marker), align="L")
+                draw_line(self, line, top, BODY_LEAD, right, self.l_margin + indent)
+            else:
+                if index == 0:
+                    self.set_xy(right - indent, top)
+                    self.cell(indent, BODY_LEAD, clean_text(marker), align="R")
+                draw_line(self, line, top, BODY_LEAD, right - indent, self.l_margin)
             self.set_y(top + BODY_LEAD)
         self._space(1.2)
 
@@ -425,6 +450,15 @@ class AnswerPDF(FPDF):
         available = right - self.l_margin - 8
         # المسافات بتتشال من أطراف الوحدات وبعدين بنحط فراغ ثابت بينهم،
         # عشان العربي ميلزقش في اللاتيني (1/2و بدل 1/2 و)
+        if self.english:
+            for line in _wrap_words(self, text, available):
+                if self.get_y() + 8 > self.h - self.b_margin:
+                    self.add_page()
+                self.set_x(self.l_margin + 4)
+                self.cell(available, 8, line, align="L")
+                self.set_y(self.get_y() + 8)
+            self._space(2.4)
+            return
         segments = [piece.strip() for piece, _ in direction_segments(text)]
         segments = [piece for piece in segments if piece]
         gap = 1.1
@@ -512,7 +546,14 @@ def visual_atoms(text):
 
 
 def draw_line(pdf, text, y, lead, right, left):
-    """بيرسم سطر: النص العربي من اليمين، والتعبير الرقمي وحدة LTR واحدة في مكانه."""
+    """بيرسم سطر: النص العربي من اليمين، والتعبير الرقمي وحدة LTR واحدة في مكانه.
+
+    في الإجابة الإنجليزية السطر كله بيتكتب من الشمال، فمفيش داعي لتقسيمه.
+    """
+    if getattr(pdf, "english", False):
+        pdf.set_xy(left, y)
+        pdf.cell(right - left, lead, text, align="L")
+        return
     blocks = line_blocks(text)
     if not any(is_number for _, is_number in blocks):
         pdf.set_xy(left, y)
@@ -580,8 +621,12 @@ def _is_formula(line):
 
 
 def build_answer_pdf(question, answer):
-    """بيرجّع bytes لملف PDF فيه السؤال والإجابة، بستايل Aurora."""
-    pdf = AnswerPDF(question or "")
+    """بيرجّع bytes لملف PDF فيه السؤال والإجابة، بستايل Aurora.
+
+    الاتجاه بيتبع لغة الإجابة نفسها: إجابة إنجليزي تطلع من الشمال لليمين،
+    والعربي زي ما هو بالظبط.
+    """
+    pdf = AnswerPDF(question or "", english=is_english_text(answer))
     body = (answer or "").strip()
     if not body:
         pdf.paragraph("مفيش إجابة لسه.", color=MUTED)
