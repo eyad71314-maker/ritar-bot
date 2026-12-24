@@ -295,3 +295,17 @@ def test_the_live_module_keeps_the_same_helpers_as_the_app():
         when, include_year=True)
     for text in ("hello", "ازيك", "PDF إنجليزي", ""):
         assert LIVE.is_latin_text(text) == APP["is_latin_text"](text), text
+
+def test_a_study_question_keeps_its_button_in_either_language():
+    """سؤال شرح عن حاجة لحظية ليه زرار في العربي، فلازم يبقى ليه زرار في الإنجليزي كمان.
+
+    كلمات المذاكرة كانت عربي بس، فسؤال زي "Explain why gold is expensive today"
+    كان بيفقد الزرار لمجرد إن فيه كلمة gold. وكمان المقارنة كانت حساسة لحالة الحرف،
+    فـ "Explain" بحرف كبير مكانتش بتتطابق أصلاً.
+    """
+    answer = "• The dollar: 53.83 EGP."
+    for question in ("Explain why gold is expensive today",
+                     "Compare gold and silver prices",
+                     "اشرح ليه الدهب غالي النهارده",
+                     "قارن بين الدهب والفضة"):
+        assert APP["answer_needs_pdf"](question, answer) is True, question

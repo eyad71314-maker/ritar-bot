@@ -3930,6 +3930,11 @@ STUDY_WORDS = (
     "مسائل", "احسب", "مقارنة", "قارن", "جدول", "خطة", "ذاكر", "مذاكر", "امتحان",
     "مفهوم", "نظرية", "موضوع", "براجراف", "تعبير", "أهم", "نقاط", "عناصر",
     "أسباب", "نتائج", "مراحل", "أنواع", "خصائص", "ملاحظات", "تدريب", "منهجية",
+    # نفس كلمات المذاكرة بالإنجليزي: سؤال شرح إنجليزي مش المفروض يفقد الزرار
+    # لمجرد إنه ذكر كلمة زي "gold" أو "today".
+    "explain", "explanation", "summarise", "summarize", "summary", "define",
+    "definition", "steps", "calculate", "compare", "comparison", "difference",
+    "exam", "revision", "notes", "examples", "study",
 )
 GREETINGS = (
     "سلام", "السلام", "أهلا", "اهلا", "هاي", "هلا", "صباح", "مساء", "ازيك",
@@ -3959,9 +3964,11 @@ def _is_greeting(question):
 def _is_live_ask(question):
     """سؤال لحظي (سعر/طقس/مباراة) من غير طلب شرح: مش محتاج ملف."""
     text = (question or "").strip()
-    topic = any(word in text for word in LIVE_TOPICS)
-    ask = any(word in text for word in LIVE_ASKS)
-    study = any(word in text for word in STUDY_WORDS)
+    # الكلمات الإنجليزية بتتكتب بحرف كبير في أول السؤال، فبنقارن بالحروف الصغيرة
+    lowered = text.lower()
+    topic = any(word in text or word in lowered for word in LIVE_TOPICS)
+    ask = any(word in text or word in lowered for word in LIVE_ASKS)
+    study = any(word in text or word in lowered for word in STUDY_WORDS)
     return topic and ask and not study
 
 

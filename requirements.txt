@@ -23,3 +23,4 @@ fonttools
 # rebuild 2026-12-24 00:47 (pdf gate: english weather words)
 # rebuild 2026-12-24 (structural: live layer moved to live_answers.py)
 # rebuild 2026-12-24 02:57 (guard: split hamza in "إأيه")
+# rebuild 2026-12-24 04:57 (pdf gate: english study words, case-insensitive)
