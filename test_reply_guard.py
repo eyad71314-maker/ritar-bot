@@ -1267,3 +1267,20 @@ def test_english_reply_gets_no_arabic_intro():
     assert guard.ensure_intro(english, first_reply=True) == english
     arabic = "صباح الخير."
     assert guard.INTRO_LINE in guard.ensure_intro(arabic, first_reply=True)
+
+
+def test_the_split_hamza_typo_in_ieh_is_repaired():
+    """«قد إأيه» ظهرت في رد فيزياء حقيقي، والصح «قد إيه»."""
+    assert guard.fix_spelling("بسرعة قد إأيه وفي أي اتجاه") == "بسرعة قد إيه وفي أي اتجاه"
+    assert guard.fix_spelling("إأيه رأيك؟") == "إيه رأيك؟"
+
+
+def test_the_correct_ieh_is_never_touched():
+    for text in ("الكلمة إيه دي", "يعني إيه كده", "قول لي إيه اللي حصل"):
+        assert guard.fix_spelling(text) == text
+
+
+def test_hadhaaker_is_repaired_and_haadha_is_not():
+    """«هاذاكر» ظهرت في رد مذاكرة حقيقي، والصح «هذاكر»."""
+    assert guard.fix_spelling("بدل «هاذاكر رياضة»") == "بدل «هذاكر رياضة»"
+    assert guard.fix_spelling("هذاكر النهاردة") == "هذاكر النهاردة"
