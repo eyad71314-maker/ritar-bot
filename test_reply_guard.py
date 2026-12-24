@@ -1296,3 +1296,15 @@ def test_no_space_is_added_before_a_closing_quote_or_bracket():
 def test_a_space_is_still_added_after_punctuation_before_a_word():
     assert guard.tidy_spacing("السؤال: إيه ده؟ نعم") == "السؤال: إيه ده؟ نعم"
     assert guard.tidy_spacing("انتهى.خلاص") == "انتهى. خلاص"
+
+
+def test_punctuation_runs_are_not_pulled_apart():
+    """«...» و«؟!» و«!!» علامة واحدة: القاعدة كانت بتحطّ مسافة بين كل علامتين."""
+    assert guard.tidy_spacing("حلو...") == "حلو..."
+    assert guard.tidy_spacing("إيه ده؟!") == "إيه ده؟!"
+    assert guard.tidy_spacing("أيوه!! عندك حق") == "أيوه!! عندك حق"
+    assert guard.tidy_spacing("بص، الفكرة في كام خطوة... وإنت هتفهمها.") == "بص، الفكرة في كام خطوة... وإنت هتفهمها."
+    # ولسه بيحطّ مسافة لما اللي بعد العلامة كلام
+    assert guard.tidy_spacing("انتهى.خلاص") == "انتهى. خلاص"
+    assert guard.tidy_spacing("3.5 كيلو") == "3.5 كيلو"
+    assert guard.tidy_spacing("test .") == "test."
