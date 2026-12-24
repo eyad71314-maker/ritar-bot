@@ -47,6 +47,13 @@ def test_one_clarifying_question_when_truly_ambiguous():
     assert "ما تسأليش أكتر من سؤال واحد في الرد" in src
 
 
+def test_unknown_news_gets_no_opinion_and_no_guess():
+    src = _src()
+    assert "مش متابعة الخبر" in src
+    assert "ممنوع تمامًا تدّي رأي سياسي" in src
+    assert "«اللي حصل النهاردة»" in src
+
+
 def test_answers_are_told_not_to_share_one_shape():
     src = _src()
     assert "ما تخليش كل الردود بنفس الشكل" in src
