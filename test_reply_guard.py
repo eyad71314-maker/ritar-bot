@@ -1284,3 +1284,15 @@ def test_hadhaaker_is_repaired_and_haadha_is_not():
     """«هاذاكر» ظهرت في رد مذاكرة حقيقي، والصح «هذاكر»."""
     assert guard.fix_spelling("بدل «هاذاكر رياضة»") == "بدل «هذاكر رياضة»"
     assert guard.fix_spelling("هذاكر النهاردة") == "هذاكر النهاردة"
+
+
+def test_no_space_is_added_before_a_closing_quote_or_bracket():
+    """«كده؟» مش «كده؟ »: قاعدة المسافة بعد الترقيم مكانتش بتستثني الأقفال."""
+    assert guard.tidy_spacing("«لماذا لا تذهب؟»، وبعدها كلام") == "«لماذا لا تذهب؟»، وبعدها كلام"
+    assert guard.tidy_spacing("(كده؟)") == "(كده؟)"
+    assert guard.tidy_spacing("[إيه؟]") == "[إيه؟]"
+
+
+def test_a_space_is_still_added_after_punctuation_before_a_word():
+    assert guard.tidy_spacing("السؤال: إيه ده؟ نعم") == "السؤال: إيه ده؟ نعم"
+    assert guard.tidy_spacing("انتهى.خلاص") == "انتهى. خلاص"

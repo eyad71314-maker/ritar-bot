@@ -126,7 +126,8 @@ def tidy_spacing(text):
     fixed = re.sub(r"[ \t]+([،.:!?؟؛…])", r"\1", fixed)
     # مبنحطّش مسافة بعد الترقيم لو اللي بعده علامة تنسيق، وإلا التغليظ بيتكسر
     # وعلامات النجمة بتظهر للمستخدم زي ما هي.
-    fixed = re.sub(r"([،.:!?؟؛…])(?=[^\s\d*•_`])", r"\1 ", fixed)
+    # مفيش مسافة قبل قوس أو علامة اقتباس بتقفل: «كده؟» مش «كده؟ »
+    fixed = re.sub(r"([،.:!?؟؛…])(?=[^\s\d*•_`»)\]])", r"\1 ", fixed)
     for opener, closer in (("(", ")"), ("[", "]"), ("«", "»"), ('"', '"')):
         if fixed.count(opener) > fixed.count(closer):
             fixed = fixed.rstrip() + closer
