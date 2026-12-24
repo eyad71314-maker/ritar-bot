@@ -1316,3 +1316,119 @@ def test_no_space_before_a_closing_straight_quote():
     assert guard.tidy_spacing('واسأل نفسك: "إيه المطلوب؟ " وسجل.') == 'واسأل نفسك: "إيه المطلوب؟" وسجل.'
     assert guard.tidy_spacing('He said "done." then left.') == 'He said "done." then left.'
     assert guard.tidy_spacing('قال: "خلاص" وخرج.') == 'قال: "خلاص" وخرج.'
+
+
+def test_fabricated_news_answer_is_replaced_whole():
+    bad = ("بالنسبة للي بيحصل النهاردة في مصر، الأخبار بتشير لإن الحكومة "
+           "أطلقت برنامج التحول الاقتصادي، ده غير إن فيه عزاء للفنان الراحل "
+           "محمد منير في مسجد الشرطة.")
+    out = guard.refuse_live_event(bad)
+    assert "منير" not in out
+    assert "التحول الاقتصادي" not in out
+    assert "مش بتابع الأخبار" in out
+
+
+def test_official_decision_today_is_replaced():
+    bad = "أعلنت الحكومة النهاردة إجازة رسمية للموظفين يوم الأحد."
+    assert "مش بتابع الأخبار" in guard.refuse_live_event(bad)
+
+
+def test_history_fact_without_today_word_is_kept():
+    good = "توفي الملك فاروق سنة 1965 في روما، وده جزء من درس التاريخ."
+    assert guard.refuse_live_event(good) == good
+
+
+def test_sourced_price_answer_is_kept():
+    good = ("سعر الدولار النهاردة 53.90 جنيه (آخر تحديث 6:59 صباحًا "
+            "بتوقيت القاهرة).")
+    assert guard.refuse_live_event(good) == good
+
+
+def test_plain_study_answer_is_kept():
+    good = "العدد الأولي لا يقبل القسمة إلا على نفسه وعلى 1."
+    assert guard.refuse_live_event(good) == good
+
+
+def test_guard_answer_returns_the_refusal_not_the_invention():
+    bad = "فيه جنازة النهاردة للفنان الراحل فلان في مسجد الشرطة."
+    text, fired = guard.guard_answer([bad], [], "إيه اللي حصل النهاردة؟")
+    assert "live_event" in fired
+    assert "فلان" not in text
+
+
+def test_egyptian_register_death_words_are_caught():
+    for bad in ("منير مات النهاردة", "الفنان اتوفى امبارح", "وفّاه الأجل"):
+        assert "مش بتابع الأخبار" in guard.refuse_live_event(bad), bad
+
+
+def test_alive_or_dead_question_is_refused_without_a_today_word():
+    # مفيش كلمة «النهاردة» هنا، وكانت بتعدّي من الحارس القديم
+    bad = "محمد منير توفي وهو عايش في القاهرة."
+    assert "مش بتابع الأخبار" in guard.refuse_live_event(bad)
+
+
+def test_year_keeps_a_history_fact_alive():
+    good = "توفي الملك فاروق سنة 1965 في روما."
+    assert guard.refuse_live_event(good) == good
+
+
+def test_matsh_is_not_read_as_maat():
+    good = "الطالب ماتش التمرين بسبب الغياب."
+    assert guard.refuse_live_event(good) == good
+
+
+def test_owner_name_is_never_used_as_address_mid_sentence():
+    out, _ = guard.apply_guard("خلينا نحل المعادلة دي يا إياد خطوة خطوة.")
+    assert "إياد" not in out
+    assert "خطوة خطوة" in out
+
+
+def test_owner_name_is_never_used_as_address_at_the_start():
+    out, _ = guard.apply_guard("إزيك يا إياد، تحب نبدأ بإيه؟")
+    assert "إياد" not in out
+
+
+def test_owner_full_name_as_address_is_stripped():
+    out, _ = guard.apply_guard("يا إياد عثمان، الدرس جاهز")
+    assert "إياد" not in out
+
+
+def test_english_spelling_of_the_owner_name_is_stripped():
+    out, _ = guard.apply_guard("قول لي يا Eyad إيه رأيك")
+    assert "Eyad" not in out
+
+
+def test_other_names_still_follow_the_punctuation_rule():
+    # «يا كريم» من غير ترقيم مش نداء للمستخدم، وسيبناها زي ما هي عن قصد
+    out, _ = guard.apply_guard("الدرس ده يا كريم محتاج تركيز.")
+    assert out == "الدرس ده يا كريم محتاج تركيز."
+
+
+def test_bank_history_answer_with_arabic_digits_is_not_refused():
+    # إجابة كليوباترا في البنك: فيها «وفاتها» وسنة بالأرقام العربية الهندية
+    good = ("كليوباترا السابعة كانت آخر ملكة لمصر البطلمية (٦٩-٣٠ قبل الميلاد). "
+            "ارتبط اسمها بيوليوس قيصر ومارك أنطوني، وبعد وفاتها دخلت مصر "
+            "تحت الحكم الروماني.")
+    assert guard.refuse_live_event(good) == good
+
+
+def test_no_bank_answer_is_swallowed_by_the_live_event_guard():
+    import json
+    import os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_bank.json")
+    if not os.path.exists(path):
+        return
+    bank = json.load(open(path, encoding="utf-8"))
+
+    def walk(x):
+        if isinstance(x, dict):
+            for v in x.values():
+                yield from walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from walk(v)
+        elif isinstance(x, str):
+            yield x
+
+    swallowed = [t for t in walk(bank) if guard.refuse_live_event(t) != t]
+    assert swallowed == [], swallowed[:2]

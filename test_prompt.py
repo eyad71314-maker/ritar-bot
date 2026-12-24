@@ -47,12 +47,13 @@ def test_one_clarifying_question_when_truly_ambiguous():
     assert "ما تسأليش أكتر من سؤال واحد في الرد" in src
 
 
-def test_unknown_news_gets_no_opinion_and_no_guess():
+def test_news_questions_are_refused_outright_never_answered():
     src = _src()
-    assert "مش متابعة الخبر" in src
-    assert "ممنوع تمامًا تدّي رأي سياسي" in src
-    assert "«اللي حصل النهاردة»" in src
-
+    # a soft "do not guess" rule made it worse: it searched and invented names
+    assert "لو السؤال عن أخبار أو أحداث جارية" in src
+    assert "ما تجاوبيش عن الحدث نفسه خالص" in src
+    assert "ما تدوّريش في النت عنه" in src
+    assert "ما تسمّيش أي شخص ولا مسؤول ولا خبر" in src
 
 def test_answers_are_told_not_to_share_one_shape():
     src = _src()

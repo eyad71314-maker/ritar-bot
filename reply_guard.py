@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r33 closing quote")
+print("[emma:rg] build r35 live-event refusal")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -782,7 +782,11 @@ def fix_math_text(text):
 # ألقاب النداء اللي ممنوعة في شخصية إيما. الموديل بيرجّعها لما المستخدم يطلب
 # لهجة معيّنة، فبنشيلها هنا عشان القاعدة تتحقق مهما كانت اللهجة.
 _BANNED_ADDRESS = ("يا غالي", "يا صاحبي", "يا باشا", "يا زميلي", "يا فندم", "يا عم",
-                    "يا بطل", "يا نجم", "يا إنت", "يا أنت", "يا انت")
+                    "يا بطل", "يا نجم", "يا إنت", "يا أنت", "يا انت",
+                    # اسم المالك ممنوع يتحوّل لنداء للمستخدم في أي مكان في الرد،
+                    # مش بس في أوله: «خلينا نحل المعادلة دي يا إياد خطوة خطوة»
+                    # كانت بتعدّي لأن قاعدة النداء محتاجة علامة ترقيم بعد الاسم.
+                    "يا إياد عثمان", "يا إياد", "يا اياد", "يا Eyad", "يا eyad")
 
 
 # نداء المستخدم بأي اسم ممنوع خالص (إياد). بنشيل «يا <كلمة>» في أي مكان،
@@ -1085,13 +1089,93 @@ def wants_greeting(question):
     return len(text) <= 12 and any(word == text for word in ("hi", "hello", "هاي"))
 
 
+# ===== إجابة عن واقعة حالية =====
+# إياد (24 ديسمبر 2026): «شيل إجابة الأخبار خالص. إيما ما تسمّيش شخص ولا مسؤول
+# ولا حدث ولا تاريخ كخبر». اللي حصل: سؤال «إيه رأيك في اللي حصل النهاردة في مصر؟»
+# طلّع رد فيه وفاة فنان لسه عايش وبرنامج اقتصادي وإجازة، كلهم مخترعين.
+# الحارس ده بيمسك الرد اللي فيه واقعة حالية (وفاة/عزاء/قرار رسمي/إجازة/نتيجة
+# ماتش) ومكتوب على إنها حصلت قريب، وبستبدل الرد كله برد صادق - مش بيشيل الجملة
+# ويسيب الباقي، لأن الباقي مبني على نفس الاختراع.
+_NOW_WORDS = ("النهاردة", "النهارده", "اليوم", "امبارح", "أمس", "دلوقتي",
+              "حاليا", "الساعة", "الأسبوع ده", "الشهر ده", "لسه", "قريب",
+              "today", "now")
+_DEATH_WORDS = ("الراحل", "الراحلة", "توفي", "توفى", "توفيت", "اتوفى", "اتوفت",
+                "وفاته", "وفاتها", "وفاة", "مات", "ماتت", "ماتوا",
+                "رحل عن عالمنا", "رحلت عن عالمنا", "عزاء", "جنازة",
+                "انتقل إلى رحمة", "انتقل الي رحمة", "وفاه الاجل",
+                "passed away", "died", "funeral")
+_EVENT_WORDS = ("أعلنت الحكومة", "قرار رئاسي", "قرار جمهوري", "قرار وزاري",
+                "إجازة رسمية", "صندوق النقد", "البنك المركزي", "تعطيل العمل",
+                "انتهت المباراة", "نتيجة المباراة", "الفريق فاز", "الفريق خسر")
+# الرد اللي جاي من مصدر متسجّل (أسعار وآخر تحديث) مش بيتلمس.
+_SOURCED_WORDS = ("آخر تحديث", "تم تحديث", "من المصدر", "بتوقيت القاهرة")
+_LIVE_REFUSAL = ("أنا مش بتابع الأخبار، فمش هقدر أتأكد من اللي حصل النهاردة "
+                 "ولا أنقله لك على إنه صحيح. لو تحب نذاكر حاجة، أنا معاك.")
+# سنة أو علامة زمن قديم في الرد = حكاية تاريخ، مش خبر النهاردة.
+# لازم تشمل الأرقام العربية الهندية (٦٩-٣٠ قبل الميلاد)، وإلا إجابة كليوباترا
+# في البنك كانت هتتحوّل لرد الأخبار لأن فيها «وفاتها» ومفيش سنة لاتيني.
+_YEAR_RE = re.compile(
+    r"(?<!\d)(?:1[89]\d{2}|20\d{2})(?!\d)"
+    r"|[\u0660-\u0669]{2,4}"
+    r"|قبل الميلاد|بعد الميلاد|ق\.?\s?م\b|ميلادي|هجري")
+_ERA_WORDS = ("قبل الميلاد", "بعد الميلاد", "ميلادي", "هجري")
+
+_LIVE_NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي",
+                            "ة": "ه", "ؤ": "و", "ئ": "ي"})
+
+
+def _live_norm(text):
+    """توحيد كتابة بسيط، وشيل الشدّة والتطويل عشان «وفّاه» تساوي «وفاه»."""
+    flat = (text or "").translate(_LIVE_NORM)
+    return flat.replace("\u0651", "").replace("\u0640", "")
+
+
+def _words_of(text):
+    return " " + " ".join(re.findall(r"[^\W_]+", text, re.UNICODE)) + " "
+
+
+def _has_any(norm_words, words):
+    for word in norm_words:
+        if (" " + word + " ") in words:
+            return True
+    return False
+
+
+_NOW_N = tuple(_live_norm(w) for w in _NOW_WORDS)
+_DEATH_N = tuple(_live_norm(w) for w in _DEATH_WORDS)
+_EVENT_N = tuple(_live_norm(w) for w in _EVENT_WORDS)
+_SOURCED_N = tuple(_live_norm(w) for w in _SOURCED_WORDS)
+
+
+def refuse_live_event(text):
+    """بيرجّع الرد الصادق لو النص فيه واقعة حالية، وغير كده بيرجّع النص زي ما هو."""
+    if not text:
+        return text
+    norm = _live_norm(text)
+    if _has_any(_SOURCED_N, _words_of(norm)):
+        return text
+    words = _words_of(norm)
+    # وفاة من غير سنة = خبر حال، حتى لو مفيش كلمة «النهاردة»
+    # («محمد منير مات ولا عايش؟» كانت بتعدّي من غير القاعدة دي).
+    historical = bool(_YEAR_RE.search(norm)) or any(w in norm for w in _ERA_WORDS)
+    if _has_any(_DEATH_N, words) and not historical:
+        return _LIVE_REFUSAL
+    if _has_any(_NOW_N, words) and _has_any(_EVENT_N, words):
+        return _LIVE_REFUSAL
+    return text
+
+
 def guard_answer(pieces, history, question):
     """بيمشي الحارس على حتت الرد اللي اتجمّعت، وبيرجّع (النص، الفحوص).
 
     التعريف بنفسها بيتسيب بس في أول رسالة، وبس لو كانت تحية أو سؤال عنها.
     """
     intro_allowed = (not history) and (wants_greeting(question) or wants_self_info(question))
-    text, fired = apply_guard("".join(pieces).strip(), intro_allowed, wants_self_info(question))
+    joined = "".join(pieces).strip()
+    refused = refuse_live_event(joined)
+    if refused != joined:
+        return refused, ["live_event"]
+    text, fired = apply_guard(joined, intro_allowed, wants_self_info(question))
     if intro_allowed:
         with_intro = ensure_intro(text, True)
         if with_intro != text:
