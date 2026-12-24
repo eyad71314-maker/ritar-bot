@@ -1308,3 +1308,11 @@ def test_punctuation_runs_are_not_pulled_apart():
     assert guard.tidy_spacing("انتهى.خلاص") == "انتهى. خلاص"
     assert guard.tidy_spacing("3.5 كيلو") == "3.5 كيلو"
     assert guard.tidy_spacing("test .") == "test."
+
+
+def test_no_space_before_a_closing_straight_quote():
+    """«هنا؟ "» مش «هنا؟ " »: علامة الاقتباس القافلة مكانتش في استثناء المسافة."""
+    assert guard.tidy_spacing('واسأل نفسك: "إيه المطلوب؟" وسجل.') == 'واسأل نفسك: "إيه المطلوب؟" وسجل.'
+    assert guard.tidy_spacing('واسأل نفسك: "إيه المطلوب؟ " وسجل.') == 'واسأل نفسك: "إيه المطلوب؟" وسجل.'
+    assert guard.tidy_spacing('He said "done." then left.') == 'He said "done." then left.'
+    assert guard.tidy_spacing('قال: "خلاص" وخرج.') == 'قال: "خلاص" وخرج.'

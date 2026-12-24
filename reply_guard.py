@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r32 punctuation runs")
+print("[emma:rg] build r33 closing quote")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -131,6 +131,19 @@ def tidy_spacing(text):
     # واحدة. القاعدة القديمة كانت بتحطّ مسافة بعد أي علامة، فـ«حلو...» كانت
     # تطلع «حلو. . .» و«خلاص؟!» كانت تطلع «خلاص؟ !».
     fixed = re.sub(r"([،.:!?؟؛…])(?=[^\s\d*•_`»)\]\-،.:!?؟؛…])", r"\1 ", fixed)
+    # علامة الاقتباس اللي بتقفل (") كانت برّه الاستثناء، فـ«هنا؟"» كانت تطلع
+    # «هنا؟ "». بنعدّ علامات الاقتباس: الفردية فاتحة والزوجية قافلة، والمسافة
+    # اللي قبل القافلة بتتشال.
+    out = []
+    quotes = 0
+    for char in fixed:
+        if char == '"':
+            quotes += 1
+            if quotes % 2 == 0:
+                while out and out[-1] in " \t":
+                    out.pop()
+        out.append(char)
+    fixed = "".join(out)
     for opener, closer in (("(", ")"), ("[", "]"), ("«", "»"), ('"', '"')):
         if fixed.count(opener) > fixed.count(closer):
             fixed = fixed.rstrip() + closer
