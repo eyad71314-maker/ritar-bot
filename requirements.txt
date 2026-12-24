@@ -28,3 +28,4 @@ fonttools
 # rebuild 2026-12-24 06:40 (prompt: masculine address + no unsourced forecasts)
 # rebuild 2026-12-24 06:42 (pdf: english answers get an LTR page)
 # rebuild 2026-12-24 07:45 (guard: punctuation runs)
+# rebuild 2026-12-24 10:21 (prompts: no opinion on news she cannot know)
