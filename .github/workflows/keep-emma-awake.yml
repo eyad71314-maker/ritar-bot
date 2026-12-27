@@ -1,0 +1,170 @@
+# Keeps EMMA awake on Streamlit Community Cloud.
+#
+# Streamlit puts an app to sleep after 12 hours with no traffic, and a sleeping
+# app shows the "Zzzz ... This app has gone to sleep due to inactivity" screen
+# until somebody clicks the wake button. This workflow opens EMMA like a real
+# visitor every 4 hours, so it never reaches that idle window, and it wakes the
+# app if it ever does. It never touches the app's code, content or prompts.
+#
+# To stop it: disable this workflow in the Actions tab, or delete this file.
+
+name: Keep EMMA awake
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"   # every 4 hours (UTC), well inside the 12-hour sleep window
+    - cron: "23 2 * * 1"    # weekly run that keeps the repo active so GitHub never disables the schedule
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keep-emma-awake
+  cancel-in-progress: false
+
+env:
+  APP_URL: https://ritar-bot-hsmfrrnqldh3yxennccvwn.streamlit.app
+
+jobs:
+  keep-awake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check the app status
+        run: |
+          python3 - <<'PY'
+          import http.cookiejar, json, os, time, urllib.request
+
+          APP = os.environ["APP_URL"].rstrip("/")
+          NAMES = {5: "RUNNING", 6: "RESTARTING", 7: "REBOOTING", 8: "DELETING",
+                   9: "DELETED", 10: "USER_ERROR", 11: "PLATFORM_ERROR",
+                   12: "ASLEEP", 13: "INSTALLER_ERROR", 14: "USER_SCRIPT_ERROR",
+                   15: "POTENTIAL_MINER_DETECTED"}
+          HEADERS = {"User-Agent": "emma-keepalive/1.0", "Accept": "application/json"}
+
+          jar = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+          opener.open(APP + "/", timeout=60).read()
+
+          def status():
+              req = urllib.request.Request(APP + "/api/v2/app/status", headers=HEADERS)
+              with opener.open(req, timeout=60) as resp:
+                  return json.load(resp).get("status")
+
+          value = status()
+          print("status:", value, NAMES.get(value, "unknown"))
+
+          if value == 12:
+              print("app is asleep, asking Streamlit to resume it")
+              req = urllib.request.Request(APP + "/api/v2/app/resume", data=b"",
+                                           headers=HEADERS, method="POST")
+              try:
+                  with opener.open(req, timeout=60) as resp:
+                      print("resume ->", resp.status)
+              except Exception as exc:
+                  print("resume request failed:", exc)
+              for _ in range(30):
+                  time.sleep(6)
+                  value = status()
+                  print("status:", value, NAMES.get(value, "unknown"))
+                  if value == 5:
+                      break
+          PY
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install a headless browser
+        run: |
+          python -m pip install --quiet --disable-pip-version-check playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Open EMMA like a visitor
+        run: |
+          python - <<'PY'
+          import os, sys, time
+          from playwright.sync_api import sync_playwright
+
+          APP = os.environ["APP_URL"].rstrip("/")
+          ASLEEP = "gone to sleep"
+          BOOTING = ("in the oven", "booting", "setting up")
+
+          def frame_text(page):
+              parts = []
+              for frame in page.frames:
+                  try:
+                      parts.append(frame.inner_text("body"))
+                  except Exception:
+                      pass
+              return "\n".join(parts)
+
+          def app_is_live(page):
+              for frame in page.frames:
+                  if frame is page.main_frame or not frame.url.startswith(APP):
+                      continue
+                  try:
+                      text = frame.inner_text("body")
+                  except Exception:
+                      continue
+                  if len(text.strip()) > 20 and ASLEEP not in text:
+                      return text.strip()[:160].replace("\n", " | ")
+              return None
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(locale="ar-EG", viewport={"width": 1280, "height": 900})
+              page.goto(APP + "/", wait_until="domcontentloaded", timeout=120000)
+
+              live = None
+              deadline = time.time() + 420
+              while time.time() < deadline:
+                  text = frame_text(page)
+                  if ASLEEP in text:
+                      print("sleep screen found, clicking the wake button")
+                      try:
+                          page.get_by_role("button", name="get this app back up").first.click(timeout=15000)
+                      except Exception as exc:
+                          print("could not click the wake button:", exc)
+                      page.wait_for_timeout(15000)
+                      continue
+                  live = app_is_live(page)
+                  if live:
+                      break
+                  if any(marker in text.lower() for marker in BOOTING):
+                      print("app is booting, waiting...")
+                  page.wait_for_timeout(8000)
+
+              if not live:
+                  print("FAILED: EMMA did not come up in time")
+                  print("page text:", frame_text(page)[:800])
+                  browser.close()
+                  sys.exit(1)
+
+              print("EMMA is up:", live)
+              print("holding the session open for 90 seconds so it registers as real traffic")
+              page.wait_for_timeout(90000)
+              print("session closed cleanly")
+              browser.close()
+          PY
+
+      - name: Keep the schedule alive (weekly heartbeat)
+        if: github.event.schedule == '23 2 * * 1'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cd "$RUNNER_TEMP"
+          git init -q heartbeat
+          cd heartbeat
+          git checkout -q -b keepalive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > heartbeat.txt
+          git add heartbeat.txt
+          git commit -q -m "keep-alive heartbeat"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" keepalive
