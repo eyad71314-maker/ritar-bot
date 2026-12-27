@@ -12,7 +12,9 @@ name: Keep EMMA awake
 
 on:
   schedule:
-    - cron: "0 */2 * * *"   # every 2 hours (UTC): six attempts inside the 12-hour sleep window
+    # Every 2 hours at :17 UTC, not on the hour: GitHub delays or drops runs scheduled at :00.
+    # Six attempts inside the 12-hour sleep window, so one late or dropped run cannot let the app sleep.
+    - cron: "17 */2 * * *"
     - cron: "23 2 * * 1"    # weekly run that keeps the repo active so GitHub never disables the schedule
   workflow_dispatch:
 
