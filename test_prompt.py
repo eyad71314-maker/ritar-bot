@@ -147,3 +147,31 @@ def test_forward_looking_numbers_without_a_source_are_forbidden():
     src = _src()
     assert "ممنوع أي توقع أو رقم مستقبلي من غير مصدر" in src
     assert "بالعربي أو بالإنجليزي" in src
+
+
+def test_browse_instruction_no_longer_answers_news():
+    src = _src()
+    # كان فيها «أي سؤال عن خبر أو سعر... جاوبي من نتايج البحث»، وده كان بيعاند
+    # قاعدة الأخبار في قسم المحادثة، فالرد كان بيرجع يخترع أخبار.
+    assert "أي سؤال عن خبر أو سعر" not in src
+    assert "الأخبار والأحداث الجارية مستثناة" in src
+
+
+def test_browse_instruction_does_not_fall_back_to_her_own_knowledge_for_live_numbers():
+    src = _src()
+    assert "جاوبي من معرفتك ووضّحي إن الإجابة مش متأكدة من النت" not in src
+    assert "قولي إنك مش لاقية الرقم دلوقتي" in src
+
+
+def test_news_rule_and_browse_rule_do_not_contradict():
+    src = _src()
+    # القاعدة الواحدة: الأخبار ترفض، والأرقام المتغيرة تتجاوب من البحث
+    assert "لو السؤال عن أخبار أو أحداث جارية" in src
+    assert "الأسعار والنتايج والطقس وأي رقم بيتغير مع الوقت" in src
+
+
+def test_casual_block_does_not_forbid_the_news_refusal_from_steering_back():
+    src = _src()
+    # «ممنوع ترجّعي الكلام للمذاكرة من نفسك» كانت بتعاند قاعدة الأخبار اللي
+    # بتقول ارجعي للمذاكرة.
+    assert "الاستثناء الوحيد هو سؤال الأخبار" in src
