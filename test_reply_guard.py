@@ -1432,3 +1432,16 @@ def test_no_bank_answer_is_swallowed_by_the_live_event_guard():
 
     swallowed = [t for t in walk(bank) if guard.refuse_live_event(t) != t]
     assert swallowed == [], swallowed[:2]
+
+
+def test_force_word_slip_is_repaired_only_in_the_physics_phrase():
+    # «القوة المرتزقة على الجسم» طلعت في شرح قانون نيوتن التاني
+    bad = "قانون نيوتن الثاني بيربط بين القوة المرتزقة على الجسم وكتلته."
+    out = guard.fix_spelling(bad)
+    assert "القوة المؤثرة على الجسم" in out
+    assert "المرتزقة" not in out
+
+
+def test_real_mercenaries_are_left_alone():
+    good = "المرتزقة على الحدود كانوا مسلحين."
+    assert guard.fix_spelling(good) == good
