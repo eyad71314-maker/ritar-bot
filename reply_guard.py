@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r36 force-word fix")
+print("[emma:rg] build r37 arabic-variable formula join")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1478,6 +1478,18 @@ def _expand_line(line):
         else:
             glued.append(piece)
     merged = glued
+    # «المحيط = ٢ ×» و«ط × نصف القطر»: المتغير العربي (ط، س، ص) بيلخبط التقاط
+    # المعادلة، فالسطر بيتقطع في نص القانون والطالب يشوفه على سطرين. أي قطعة
+    # آخرها عملية حسابية أكيد لسه مكمّلة، فبتتلزق باللي بعدها.
+    _open_piece = set("=×÷±+·/^<>≤≥≠≈")
+    rejoined = []
+    for piece in merged:
+        if (rejoined and rejoined[-1].rstrip()[-1:] in _open_piece
+                and not _keep_list_marker(piece)[0]):
+            rejoined[-1] = rejoined[-1].rstrip() + " " + piece
+        else:
+            rejoined.append(piece)
+    merged = rejoined
     final = []
     for piece in merged:
         # نقطة قايمة («2. طبق في القانون») بعد معادلة بتنتهي برقم مش تكملة
