@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r38 cellulose spelling")
+print("[emma:rg] build r39 stray latin (NOT DEPLOYED)")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -939,6 +939,7 @@ _CHECKS = (
     ("split_formula", lambda text, first, about: join_split_formulas(text)),
     ("address", lambda text, first, about: fix_address(text)),
     ("spelling", lambda text, first, about: fix_spelling(text)),
+    ("stray_latin", lambda text, first, about: drop_stray_latin(text)),
     ("dialect", lambda text, first, about: fix_dialect(text)),
     ("emphasis", lambda text, first, about: fix_emphasis(text)),
     ("bidi_marks", lambda text, first, about: strip_bidi_marks(text)),
@@ -1005,6 +1006,99 @@ def _stray_repl(match):
     if word == "or":
         return " أو "
     return " "
+
+
+# ===== الكلمة اللاتيني الشاردة وسط كلام عربي =====
+# «الكلور ophyll»: الموديل بيقصّ كلمة إنجليزي أو بيسيب جزء منها وسط جملة عربي،
+# فالطالب بيقرا كلمة مكسورة. القاعدة بتشيل الجزء الشارد، وبنسيب اللي الطالب
+# محتاج يشوفه بالإنجليزي: المصطلحات اللي في القايمة تحت، والاختصارات القصيرة
+# (Rh، AB)، والكلمة اللي لوحدها جوه قوسين (يعني ترجمة)، وأي حاجة جوه معادلة،
+# وأي إجابة فيها جملة إنجليزي كاملة (درس إنجليزي).
+_STRAY_ALLOW = frozenset((
+    # ملفات وبرامج وخدمات
+    "pdf", "word", "excel", "powerpoint", "python", "google", "whatsapp",
+    "telegram", "youtube", "sql", "ssd", "usb", "html", "url", "ai",
+    # مواد ومصطلحات علمية (بتظهر بالإنجليزي في إجابات الأحياء والكيمياء)
+    "dna", "rna", "atp", "nadph", "ph", "oh", "bmi",
+    "mitochondria", "ribosomes", "chlorophyll", "chloroplast",
+    # وحدات
+    "kg", "cm", "mm", "ml", "gb", "mb", "km", "nm", "ms", "hz", "mol",
+    "ram", "rom", "cpu", "gpu",
+))
+_STRAY_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9'’\-]*")
+_STRAY_LATIN_RUN = re.compile(r"[A-Za-z][A-Za-z0-9'’\-]* [A-Za-z][A-Za-z0-9'’\-]*")
+_STRAY_SKIP = " \t\u200f\u200e()[]{}«»،,.:;؟!-\"'"
+_STRAY_MATH = set("0123456789٠١٢٣٤٥٦٧٨٩=+-−×÷·*/^<>≤≥≠≈±√²³¹⁰⁴⁵⁶⁷⁸⁹"
+                  "₀₁₂₃₄₅₆₇₈₉_()[]{}%$")
+
+
+def _stray_arabic_before(line, index):
+    j = index - 1
+    while j >= 0 and line[j] in _STRAY_SKIP:
+        j -= 1
+    return j >= 0 and _ARABIC_ANY.match(line[j]) is not None
+
+
+def _stray_arabic_after(line, index):
+    j = index
+    while j < len(line) and line[j] in _STRAY_SKIP:
+        j += 1
+    return j < len(line) and _ARABIC_ANY.match(line[j]) is not None
+
+
+def _stray_alone_in_parens(line, start, end):
+    left = start - 1
+    while left >= 0 and line[left] in " \t":
+        left -= 1
+    right = end
+    while right < len(line) and line[right] in " \t":
+        right += 1
+    return (left >= 0 and line[left] == "("
+            and right < len(line) and line[right] == ")")
+
+
+def drop_stray_latin(text):
+    """بتشيل كلمة لاتيني مكسورة وسط جملة عربي، وبس."""
+    if not text or _STRAY_LATIN_RUN.search(text):
+        return text
+    out = []
+    for line in text.split("\n"):
+        if not _ARABIC_ANY.search(line):
+            out.append(line)
+            continue
+        spans = []
+        for match in _STRAY_TOKEN.finditer(line):
+            token = match.group(0)
+            letters = re.sub(r"[^A-Za-z]", "", token)
+            if len(letters) < 2 or token.lower() in _STRAY_ALLOW:
+                continue
+            if token[0].isupper() and len(letters) <= 4:
+                continue
+            if _stray_alone_in_parens(line, match.start(), match.end()):
+                continue
+            before = line[match.start() - 1] if match.start() else ""
+            after = line[match.end()] if match.end() < len(line) else ""
+            if before in _STRAY_MATH or after in _STRAY_MATH:
+                continue
+            if before in "/:" or after in "/:":
+                continue
+            if not (_stray_arabic_before(line, match.start())
+                    and _stray_arabic_after(line, match.end())):
+                continue
+            spans.append((match.start(), match.end()))
+        if not spans:
+            out.append(line)
+            continue
+        new = line
+        for start, end in reversed(spans):
+            if end < len(new) and new[end] == " ":
+                new = new[:start] + new[end + 1:]
+            elif start > 0 and new[start - 1] == " ":
+                new = new[:start - 1] + new[end:]
+            else:
+                new = new[:start] + new[end:]
+        out.append(re.sub(r"[ \t]{2,}", " ", new).strip())
+    return "\n".join(out)
 
 
 # ===== حماية اللينكات والكود =====
