@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r40 stray latin, single token only")
+print("[emma:rg] build r41 closing bracket joins back")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1592,11 +1592,16 @@ def _expand_line(line):
     _open_piece = set("=×÷±+·/^<>≤≥≠≈")
     rejoined = []
     for piece in merged:
-        if (rejoined and rejoined[-1].rstrip()[-1:] in _open_piece
-                and not _keep_list_marker(piece)[0]):
-            rejoined[-1] = rejoined[-1].rstrip() + " " + piece
-        else:
-            rejoined.append(piece)
+        if rejoined and not _keep_list_marker(piece)[0]:
+            # «(الجزء ÷ الكل» و«) × 100»: القوس القافل بيكمل اللي قبله، مش بلوك
+            # جديد، وإلا القانون بيتقطع في نصه والطالب يشوف «)» لوحدها.
+            if piece[:1] in ")]}":
+                rejoined[-1] = rejoined[-1].rstrip() + piece
+                continue
+            if rejoined[-1].rstrip()[-1:] in _open_piece:
+                rejoined[-1] = rejoined[-1].rstrip() + " " + piece
+                continue
+        rejoined.append(piece)
     merged = rejoined
     final = []
     for piece in merged:
