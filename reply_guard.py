@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r42 lone operator stays neutral")
+print("[emma:rg] build r43 operator neutral, fraction isolated")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1417,7 +1417,10 @@ def _iso_part(part):
     # عامل أو رمز لوحده بين كلام عربي: مايتلفش، عشان يفضل في مكانه جوه الجملة
     if not (has_digit or has_latin or has_script):
         return part
-    if not (has_operator or has_script or (has_latin and has_digit)):
+    # كسر زي (1)/(2): لازم يفضل معزول LTR، وإلا الرقمين بيتقلبوا ويطلع (2)/(1)
+    has_shape = any(char in "()/" for char in core)
+    if not (has_operator or has_script or (has_latin and has_digit)
+            or (has_digit and has_shape)):
         return part
     return lead + ISO_LTR_START + core + ISO_LTR_END + tail
 
