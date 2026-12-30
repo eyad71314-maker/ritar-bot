@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r41 closing bracket joins back")
+print("[emma:rg] build r42 lone operator stays neutral")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1352,6 +1352,7 @@ def bank_short_fits(asked, key):
 ISO_LTR_START = "\u200e"
 ISO_LTR_END = "\u200e"
 ISO_MATH_OPERATORS = set("+=<>^±×÷√∫→←⇌⟶↑↓≤≥≈")
+ISO_OP_CHARS = "\\-+=<>^×÷±√≤≥≈"
 ISO_SUPER_SUB = re.compile(r"[\u2080-\u2089\u2070-\u2079\u207a\u207b\u00b2\u00b3\u00b9]")
 ISO_LATIN = re.compile(r"[A-Za-z]")
 ISO_DIGIT = re.compile(r"[0-9\u0660-\u0669]")
@@ -1392,15 +1393,32 @@ def _iso_part(part):
         core = core[:-1].strip()
     if not core:
         return part
-    has_operator = any(char in ISO_MATH_OPERATORS for char in core)
-    has_script = bool(ISO_SUPER_SUB.search(core))
-    has_latin = bool(ISO_LATIN.search(core))
-    has_digit = bool(ISO_DIGIT.search(core))
-    if not (has_operator or has_script or (has_latin and has_digit)):
+    # عامل ملزوق بالكلام العربي في أول الجزء أو آخره (= × ÷) بيفضل بره العزل:
+    # لو اتلف بـ LRM بيتحول لجزء لاتيني ويتزق على طرفه، فيطلع في مكانه الغلط
+    # (المساحة × (1)/(2) = القاعدة). من غير علامة بيفضل محايد جوه الجملة العربية.
+    head = tail_op = ""
+    match = re.match(r"^([" + ISO_OP_CHARS + r"]+)(\s+)", core)
+    if match:
+        head = match.group(0)
+        core = core[match.end():]
+    match = re.search(r"(\s+)([" + ISO_OP_CHARS + r"]+)$", core)
+    if match:
+        tail_op = match.group(0)
+        core = core[:match.start()]
+    if not core:
         return part
     start = part.index(core)
     lead = part[:start]
     tail = part[start + len(core):]
+    has_operator = any(char in ISO_MATH_OPERATORS for char in core)
+    has_script = bool(ISO_SUPER_SUB.search(core))
+    has_latin = bool(ISO_LATIN.search(core))
+    has_digit = bool(ISO_DIGIT.search(core))
+    # عامل أو رمز لوحده بين كلام عربي: مايتلفش، عشان يفضل في مكانه جوه الجملة
+    if not (has_digit or has_latin or has_script):
+        return part
+    if not (has_operator or has_script or (has_latin and has_digit)):
+        return part
     return lead + ISO_LTR_START + core + ISO_LTR_END + tail
 
 
