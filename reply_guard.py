@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r43 operator neutral, fraction isolated")
+print("[emma:rg] build r44 arabic order for math runs")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1353,6 +1353,10 @@ ISO_LTR_START = "\u200e"
 ISO_LTR_END = "\u200e"
 ISO_MATH_OPERATORS = set("+=<>^±×÷√∫→←⇌⟶↑↓≤≥≈")
 ISO_OP_CHARS = "\\-+=<>^×÷±√≤≥≈"
+ISO_FRACTION = re.compile(r"\([^()]*\)/\([^()]*\)")
+# الكسر بيفضل كائن واحد في ترتيب العربي، وجواه LTR: عزل مش علامة LRM
+ISO_FRAC_START = "\u2066"
+ISO_FRAC_END = "\u2069"
 ISO_SUPER_SUB = re.compile(r"[\u2080-\u2089\u2070-\u2079\u207a\u207b\u00b2\u00b3\u00b9]")
 ISO_LATIN = re.compile(r"[A-Za-z]")
 ISO_DIGIT = re.compile(r"[0-9\u0660-\u0669]")
@@ -1377,10 +1381,12 @@ def _iso_line(line):
     if match:
         marker = match.group(1)
         line = line[match.end():]
-    return marker + "".join(_iso_part(part) for part in ISO_NON_ARABIC.split(line))
+    arabic_line = bool(ARABIC_LETTER_ONE.search(line))
+    return marker + "".join(_iso_part(part, arabic_line)
+                            for part in ISO_NON_ARABIC.split(line))
 
 
-def _iso_part(part):
+def _iso_part(part, arabic_line=False):
     """جزء من غير حروف عربية: لو فيه رياضة أو لاتيني مع أرقام بيتلف، غير كده زي ما هو."""
     if not part or any(mark in part for mark in ISO_NO_WRAP):
         return part
@@ -1421,6 +1427,18 @@ def _iso_part(part):
     has_shape = any(char in "()/" for char in core)
     if not (has_operator or has_script or (has_latin and has_digit)
             or (has_digit and has_shape)):
+        return part
+    # في سطر فيه كلام عربي: الأرقام والعوامل تفضل محايدة، فتتقرا بترتيب العربي
+    # (المساحة = (1)/(2) × 4 × 6 = 12) بدل ما تتجمع في بلوك لاتيني مقلوب.
+    # اللي بيتعزل بس: الكسور، واللاتيني الملزوق بأرقام، والأسس.
+    if arabic_line:
+        if has_digit and has_shape:
+            # الكسر بس هو اللي بيتعزل؛ باقي التعبير يفضل محايد بترتيب العربي
+            body = ISO_FRACTION.sub(
+                lambda m: ISO_FRAC_START + m.group(0) + ISO_FRAC_END, core)
+            return lead + body + tail
+        if has_script or (has_latin and has_digit):
+            return lead + ISO_LTR_START + core + ISO_LTR_END + tail
         return part
     return lead + ISO_LTR_START + core + ISO_LTR_END + tail
 
