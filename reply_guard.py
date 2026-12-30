@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r39 stray latin drop")
+print("[emma:rg] build r40 stray latin, single token only")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1058,8 +1058,16 @@ def _stray_alone_in_parens(line, start, end):
 
 
 def drop_stray_latin(text):
-    """بتشيل كلمة لاتيني مكسورة وسط جملة عربي، وبس."""
+    """بتشيل كلمة لاتيني مكسورة وسط جملة عربي، وبس.
+
+    لو الإجابة فيها أكتر من كلمة لاتيني واحدة (زي سؤال إنجليزي بيتكلم عن
+    «make» و«do»)، يبقى اللاتيني جزء من الموضوع ومش بنلمسه خالص.
+    """
     if not text or _STRAY_LATIN_RUN.search(text):
+        return text
+    words = {m.group(0).lower() for m in _STRAY_TOKEN.finditer(text)
+             if len(re.sub(r"[^A-Za-z]", "", m.group(0))) >= 2}
+    if len(words) > 1:
         return text
     out = []
     for line in text.split("\n"):
