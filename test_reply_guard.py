@@ -1325,12 +1325,12 @@ def test_fabricated_news_answer_is_replaced_whole():
     out = guard.refuse_live_event(bad)
     assert "منير" not in out
     assert "التحول الاقتصادي" not in out
-    assert "مش بتابع الأخبار" in out
+    assert "مش هألف" in out
 
 
 def test_official_decision_today_is_replaced():
     bad = "أعلنت الحكومة النهاردة إجازة رسمية للموظفين يوم الأحد."
-    assert "مش بتابع الأخبار" in guard.refuse_live_event(bad)
+    assert "مش هألف" in guard.refuse_live_event(bad)
 
 
 def test_history_fact_without_today_word_is_kept():
@@ -1358,13 +1358,13 @@ def test_guard_answer_returns_the_refusal_not_the_invention():
 
 def test_egyptian_register_death_words_are_caught():
     for bad in ("منير مات النهاردة", "الفنان اتوفى امبارح", "وفّاه الأجل"):
-        assert "مش بتابع الأخبار" in guard.refuse_live_event(bad), bad
+        assert "مش هألف" in guard.refuse_live_event(bad), bad
 
 
 def test_alive_or_dead_question_is_refused_without_a_today_word():
     # مفيش كلمة «النهاردة» هنا، وكانت بتعدّي من الحارس القديم
     bad = "محمد منير توفي وهو عايش في القاهرة."
-    assert "مش بتابع الأخبار" in guard.refuse_live_event(bad)
+    assert "مش هألف" in guard.refuse_live_event(bad)
 
 
 def test_year_keeps_a_history_fact_alive():
@@ -1472,3 +1472,15 @@ def test_the_bank_is_limited_to_social_turns_once_a_chat_is_running():
 def test_the_bank_still_answers_the_first_message_of_a_chat():
     assert guard.bank_allowed("تكنولوجيا", False)
     assert guard.bank_allowed("مذاكرة", False)
+
+
+def test_a_prediction_is_an_opinion_not_a_live_event():
+    # «مين هيكسب» رأي، مش واقعة: الرد اللي فيه توقع مايتحولش لرد الأخبار
+    good = "أنا شايف الأهلي هيكسب النهاردة، لأن شكله أحسن في آخر ماتشات."
+    assert guard.refuse_live_event(good) == good
+
+
+def test_the_live_refusal_does_not_describe_herself_as_a_news_filter():
+    out = guard.refuse_live_event("أعلنت الحكومة النهاردة إجازة رسمية للموظفين.")
+    assert "مش هألف" in out
+    assert "مش بتابع الأخبار" not in out
