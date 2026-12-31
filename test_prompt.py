@@ -175,3 +175,16 @@ def test_casual_block_does_not_forbid_the_news_refusal_from_steering_back():
     # «ممنوع ترجّعي الكلام للمذاكرة من نفسك» كانت بتعاند قاعدة الأخبار اللي
     # بتقول ارجعي للمذاكرة.
     assert "الاستثناء الوحيد هو سؤال الأخبار" in src
+
+
+def test_an_opinion_about_a_match_is_not_a_news_question():
+    # «مين هيكسب» توقع، والقاعدة كانت بترفضه برد «مش بتابع الأخبار»
+    src = _src()
+    assert "الرأي والتوقع والتفضيل مش سؤال أخبار" in src
+    assert "مين هيكسب" in src
+
+
+def test_the_prompt_does_not_tell_her_to_say_she_is_not_a_news_reader():
+    src = _src()
+    assert "مش بتتابعي الأخبار" not in src
+    assert "مش بتابع الأخبار" not in src
