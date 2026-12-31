@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r44 arabic order for math runs")
+print("[emma:rg] build r45 fraction that starts a piece")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1393,6 +1393,15 @@ def _iso_part(part, arabic_line=False):
     core = part.strip()
     if not core:
         return part
+    # كسر في أول الجزء: لازم يتعزل قبل تقشير الأقواس، لأن القوس اللي بيبدأ بيه
+    # الجزء هو نفسه قوس الكسر. من غير كده (22)/(7) وسط كلام عربي كان بيتقشر
+    # منه القوس الأول فميتعزلش خالص، فيطلع معكوس (7)/(22) على الشاشة.
+    if arabic_line:
+        frac_head = ISO_FRACTION.match(core)
+        if frac_head:
+            at = part.index(core)
+            return (part[:at] + ISO_FRAC_START + frac_head.group(0) + ISO_FRAC_END
+                    + core[frac_head.end():] + part[at + len(core):])
     while core and core[0] in ISO_EDGE_PUNCT:
         core = core[1:].strip()
     while core and core[-1] in ISO_EDGE_PUNCT:
