@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r46 math line keeps its brackets")
+print("[emma:rg] build r47 equation does not swallow the next bracket")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1461,6 +1461,7 @@ def _iso_part(part, arabic_line=False):
 # الكود ده كان في app.py. اتنقل هنا عشان app.py كان على الآخر في المساحة
 # (262144 بايت)، وأي إصلاح جديد فيه كان هيتزنق. نفس السلوك بالظبط.
 MATH_CHARS = set("0123456789٠١٢٣٤٥٦٧٨٩ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                 "πΔθαβγλμσωφΩΣ"
                  "()[]{}^+-*/=<>.,×÷√±²³¹⁰⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉→←⇌⟶≤≥≈½¼¾⅓⅔_·$ ")
 MATH_STRONG = set("=×÷√±^<>→←⇌⟶≤≥≈")
 ARABIC_LETTER_ONE = re.compile(r"[\u0600-\u06FF]")
@@ -1500,6 +1501,24 @@ def _equation_spans(line):
                 first += 1
             while last > first and line[last - 1] in EDGE_CHARS:
                 last -= 1
+            # قوس فاتح لسه مفتوح في آخر المدى ده مش جزء من المعادلة، ده بداية
+            # جملة بين قوسين جاية بعدها: «v = (d)/(t) (حيث ...)» كان بيطلع
+            # «v = (d)/(t) (» في سطر و«حيث ...)» في سطر تاني.
+            level, cut = 0, None
+            for offset in range(first, last):
+                ch = line[offset]
+                if ch in "([{":
+                    if level == 0:
+                        cut = offset
+                    level += 1
+                elif ch in ")]}":
+                    level = max(0, level - 1)
+                    if level == 0:
+                        cut = None
+            if level > 0 and cut is not None:
+                last = cut
+                while last > first and line[last - 1] in EDGE_CHARS:
+                    last -= 1
             core = line[first:last]
             inside = depths[first] > 0 if first < len(depths) else False
             if (len(core) >= 4 and any(ch in MATH_STRONG for ch in core)
