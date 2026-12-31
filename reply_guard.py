@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r47 equation does not swallow the next bracket")
+print("[emma:rg] build r48 a number ending a sentence is not a list item")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1563,7 +1563,10 @@ def expand_equations(text):
 
 
 _MID_LIST = re.compile(r"(?<=\s)(?=\d{1,2}[.)]\s)")
-_MID_LIST_AT = re.compile(r"\d{1,2}[.)]\s")
+# رقم بند في وسط السطر: 1-3 بس، وجاي بعد حاجة مش حرف عربي (رقم أو قوس أو
+# نقطتين). جملة زي «الناتج النهائي هو 36. تقدر تقسم» أو «الجواب 7. وكمان»
+# كانت بتتقري كأن الرقم بند في قايمة ويتقطع السطر ويطلع الرقم لوحده.
+_MID_LIST_AT = re.compile(r"[1-3][.)]\s")
 
 
 def _split_mid_list(line):
@@ -1578,7 +1581,9 @@ def _split_mid_list(line):
             level += 1
         elif ch in ")]}":
             level = max(0, level - 1)
-        elif level == 0 and i > start and line[i - 1] == " " and _MID_LIST_AT.match(line, i):
+        elif (level == 0 and i > 1 and line[i - 1] == " "
+              and not ARABIC_LETTER_ONE.match(line[i - 2])
+              and _MID_LIST_AT.match(line, i)):
             parts.append(line[start:i])
             start = i
     parts.append(line[start:])
