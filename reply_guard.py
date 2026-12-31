@@ -9,7 +9,7 @@ import re
 import threading
 import unicodedata
 # بصمة النسخة: بتظهر في لوج التطبيق عشان نتأكد إن الكود اللي شغال هو اللي اترفع.
-print("[emma:rg] build r45 fraction that starts a piece")
+print("[emma:rg] build r46 math line keeps its brackets")
 DIAG_ESCAPE = "\d"  # تحذير مقصود في اللوج: بيقول إن النسخة دي هي اللي شغالة
 
 ARABIC = "\u0600-\u06FF\u0750-\u077F"
@@ -1365,6 +1365,10 @@ ISO_NON_ARABIC = re.compile(r"([^" + ISO_ARABIC_LETTERS + r"]+)")
 ISO_LINE_MARKER = re.compile(r"^(\s*(?:[-*+•]|\d+[.)]|#{1,6}|>)\s+)")
 ISO_NO_WRAP = ("`", "](", "http://", "https://", "www.", "<", "&", ISO_LTR_START)
 ISO_EDGE_PUNCT = ":،,;.()"
+# في سطر رياضة خالص الأقواس جزء من التعبير مش ترقيم، فلازم تفضل جوه العزل
+# وإلا السطر كله بيتقلب: (3 × 25)/(4 × 25) = (75)/(100) = 0.75 كان بيطلع
+# 0.75 = (100)/(75) = (4 × 25)/(3 × 25) على الشاشة.
+ISO_EDGE_PUNCT_MATH = ":،,;."
 
 
 def isolate_formulas(text):
@@ -1402,9 +1406,10 @@ def _iso_part(part, arabic_line=False):
             at = part.index(core)
             return (part[:at] + ISO_FRAC_START + frac_head.group(0) + ISO_FRAC_END
                     + core[frac_head.end():] + part[at + len(core):])
-    while core and core[0] in ISO_EDGE_PUNCT:
+    edge_punct = ISO_EDGE_PUNCT if arabic_line else ISO_EDGE_PUNCT_MATH
+    while core and core[0] in edge_punct:
         core = core[1:].strip()
-    while core and core[-1] in ISO_EDGE_PUNCT:
+    while core and core[-1] in edge_punct:
         core = core[:-1].strip()
     if not core:
         return part
