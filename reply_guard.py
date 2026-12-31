@@ -1326,7 +1326,10 @@ def bank_key_fits(asked, key):
         return False
     if not key <= asked:
         return False
-    return len(asked - key) <= BANK_KEY_EXTRA_WORDS
+    # مفتاح من كلمتين زي «انت مين» مينفعش ياخد سؤال أطول بكتير: سؤال كورة
+    # («انت شايف مين هيكسب») كان بياخد تعريف إيما بنفسها. كل كلمة زيادة في
+    # المفتاح بتسمح بكلمة زيادة في السؤال، وبحد أقصى BANK_KEY_EXTRA_WORDS.
+    return len(asked - key) <= min(BANK_KEY_EXTRA_WORDS, len(key) - 2)
 
 def bank_short_fits(asked, key):
     """سؤال قصير جوه عبارة أطول: مقبول لو العبارة مش زايدة عليه كلام كتير.
@@ -1340,6 +1343,17 @@ def bank_short_fits(asked, key):
     if not asked <= key:
         return False
     return len(key - asked) <= BANK_KEY_EXTRA_WORDS
+
+
+# وسط محادثة شغالة البنك ممنوع يرد غير على الردود الاجتماعية: البنك مالوش
+# ذاكرة، فإجابة جاهزة على سؤال حقيقي بتقطع الكلام وترجّع الطالب لأول نقطة
+# (سأل «مش فاهم» بعد كلام عن الفيزيا، فوصله رد بيقوله ابعت نص السؤال).
+SOCIAL_TOPICS = frozenset({"تحية", "شكر", "اعتذار", "نكتة", "من أنت"})
+
+
+def bank_allowed(topic, has_history):
+    """البنك يرد على طول في أول رسالة، وبعد كده على الردود الاجتماعية بس."""
+    return (not has_history) or (topic in SOCIAL_TOPICS)
 
 # ===== عزل المعادلات =====
 # الكود ده كان في app.py. اتنقل هنا عشان نصلّحه من غير ما نلمس app.py (اللي

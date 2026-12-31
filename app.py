@@ -3039,6 +3039,12 @@ def bank_match(question):
     return with_variant(best[0])
 
 
+def bank_rescue(question, default):
+    """آخر شبكة لو الموديل وقع: إجابة من البنك، وإلا الرسالة العامة."""
+    entry = bank_match(question)
+    return entry["answer"] if entry else default
+
+
 # ===== نداء الموديل: من غير أدوات خالص =====
 # الأدوات (function calling) اتشالت من التطبيق كله. الموديل كان بيرجّع functionCall
 # في رده، ولما الحوار يتبعت تاني في النداء اللي بعده جوجل بترفضه بـ
@@ -4581,6 +4587,10 @@ def render_chat():
         saved = None if attachments else cache_get(user_input, history)
         # سؤال موجود في بنك الإجابات: بنجاوب من الملف على طول، من غير موديل
         canned = None if (saved or attachments) else bank_match(user_input)
+        # البنك مالوش ذاكرة: وسط محادثة، الردود الاجتماعية بس هي اللي بتتقال
+        # من الملف، وأي سؤال حقيقي بيروح للموديل وهو شايف اللي اتقال قبله.
+        if canned and not reply_guard.bank_allowed(canned.get("topic"), bool(history)):
+            canned = None
         # مؤشر "بيكتب": بيظهر قبل أي حاجة محتاجة انتظار، وبيتشال أول ما الرد ييجي.
         # الكاش والبنك بيردوا فورًا، فمش محتاجين مؤشر خالص.
         typing = None
@@ -4704,16 +4714,16 @@ def render_chat():
                     reply["content"] = str(problem)
                     st.markdown(str(problem))
                 except DailyQuotaExceeded:
-                    # الحد اليومي خلص: بنقول الحقيقة في جملة واحدة بدل الرسالة العامة
+                    # الحد اليومي خلص: البنك بيلقط السؤال بدل الرسالة العامة
                     clear_typing(bubble)
-                    reply["content"] = MSG_DAILY_QUOTA
-                    st.markdown(MSG_DAILY_QUOTA)
+                    reply["content"] = bank_rescue(user_input, MSG_DAILY_QUOTA)
+                    st.markdown(reply["content"])
                 except Exception as error:
                     # منعرضش تفاصيل الأخطاء التقنية في الشات، بس بنسجّلها في اللوج بتاج.
                     clear_typing(bubble)
                     log_error("answer_failed", error)
-                    reply["content"] = MSG_UNAVAILABLE
-                    st.markdown(MSG_UNAVAILABLE)
+                    reply["content"] = bank_rescue(user_input, MSG_UNAVAILABLE)
+                    st.markdown(reply["content"])
         clear_typing(typing)
         st.session_state.messages.append(reply)
         save_chat(user_input, reply["content"])

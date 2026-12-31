@@ -2741,3 +2741,27 @@ def test_the_file_chip_is_drawn_once_in_his_bubble():
     check_no_error(at)
     chips = [m.value for m in at.markdown if "bubble-file" in m.value and "📎" in m.value]
     assert len(chips) == 1
+
+
+def test_a_follow_up_that_is_in_the_bank_goes_to_the_model_mid_chat():
+    # «مش فاهم» ليها إجابة جاهزة في البنك، بس بعد ما المحادثة بدأت لازم تروح
+    # للموديل وهو شايف اللي قبلها، وإلا الكلام بيرجع لأول نقطة كل مرة.
+    api, mock = fake_api("نبدأ بأول باب في الفيزيا.", "أوضحلك الجزء اللي مش واضح.")
+    with mock, fast_sleep(), fake_web():
+        at = start("عايز أذاكر فيزيا")
+        at = at.chat_input[0].set_value("مش فاهم").run()
+
+    check_no_error(at)
+    assert api.call_count == 2
+    assert "أوضحلك" in " ".join(m.value for m in at.markdown)
+
+
+def test_the_bank_still_answers_a_greeting_after_the_chat_started():
+    api, mock = fake_api("نبدأ بأول باب في الفيزيا.")
+    with mock, fast_sleep(), fake_web():
+        at = start("عايز أذاكر فيزيا")
+        at = at.chat_input[0].set_value("شكراً").run()
+
+    check_no_error(at)
+    assert api.call_count == 1
+    assert "العفو" in " ".join(m.value for m in at.markdown)

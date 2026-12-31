@@ -1445,3 +1445,30 @@ def test_force_word_slip_is_repaired_only_in_the_physics_phrase():
 def test_real_mercenaries_are_left_alone():
     good = "المرتزقة على الحدود كانوا مسلحين."
     assert guard.fix_spelling(good) == good
+
+
+def test_a_short_bank_phrase_does_not_swallow_a_longer_question():
+    # سؤال كورة («انت شايف مين هيكسب») كان بياخد تعريف إيما بنفسها من مفتاح
+    # «انت مين»، لأن المفتاح كان مسموح يزود كلمتين مهما كان قصير.
+    asked = {"انت", "شايف", "مين", "هيكسب"}
+    assert not guard.bank_key_fits(asked, {"انت", "مين"})
+
+
+def test_a_longer_bank_phrase_still_allows_one_extra_word():
+    assert guard.bank_key_fits({"طيب", "ازاي", "اذاكر", "صح"},
+                               {"ازاي", "اذاكر", "صح"})
+
+
+def test_the_bank_is_limited_to_social_turns_once_a_chat_is_running():
+    assert guard.bank_allowed("تحية", True)
+    assert guard.bank_allowed("شكر", True)
+    assert guard.bank_allowed("اعتذار", True)
+    assert guard.bank_allowed("نكتة", True)
+    assert guard.bank_allowed("من أنت", True)
+    assert not guard.bank_allowed("تكنولوجيا", True)
+    assert not guard.bank_allowed("مذاكرة", True)
+
+
+def test_the_bank_still_answers_the_first_message_of_a_chat():
+    assert guard.bank_allowed("تكنولوجيا", False)
+    assert guard.bank_allowed("مذاكرة", False)
