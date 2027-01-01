@@ -2737,7 +2737,7 @@ OFFICIAL_ALIASES = {
     "رئيس الجمهورية": ("رئيس الجمهوريه", "رئيس الدوله"),
 }
 CABINET_ROW = re.compile(
-    r'<h6>\s*(.*?)\s*</h6>\s*<a href="(/Hierarchy/Profile/\d+)">\s*<p[^>]*>(.*?)</p>', re.S)
+    r'<h6>\s*(.*?)\s*</h6>\s*<a href="(/Hierarchy/Profile/\d+)">\s*(?:<p[^>]*>(.*?)</p>)?', re.S)
 NAME_TITLES = (
     "السيد الفريق أول", "السيد الفريق", "السيد اللواء", "السيد الدكتور", "السيدة الدكتورة",
     "السيد المهندس", "السيدة المهندسة", "السيد المستشار", "السيد الطيار",
@@ -2770,12 +2770,17 @@ def clean_official_name(raw, position):
 
 
 def parse_cabinet(html_text):
-    """بيقرا صفحة التشكيل الوزاري ويرجّع (المنصب، الاسم، لينك الصفحة)."""
+    """بيقرا صفحة التشكيل الوزاري ويرجّع (المنصب، الاسم، لينك الصفحة).
+
+    سطر الاسم لوحده بيكفي: لو الصفحة طلعت الاسم من غير سطر المنصب، بنحتفظ
+    بالسطر والمنصب بيتكمّل من الملف المحفوظ في cabinet_officials، بدل ما
+    الوزير يختفي من القايمة عشان سطر المنصب ناقص.
+    """
     rows = []
     for match in CABINET_ROW.finditer(html_text or ""):
-        position = clean_text(match.group(3))
+        position = clean_text(match.group(3) or "")
         name = clean_official_name(match.group(1), position)
-        if name and position:
+        if name:
             rows.append({"position": position, "name": name,
                          "source": "https://cabinet.gov.eg" + match.group(2)})
     return rows
@@ -2810,10 +2815,23 @@ def cabinet_officials():
     except Exception as error:
         log_error("officials_fetch_failed", error)
     if rows:
-        heads = [item for item in bundled_officials()
-                 if item["position"] in OFFICIAL_HEADS
-                 and item["position"] not in {row["position"] for row in rows}]
-        rows = heads + rows
+        bundled = bundled_officials()
+        # سطر جاي بالاسم من غير منصب: بنجيب منصبه من الملف المحفوظ بنفس الاسم
+        by_name = {}
+        for item in bundled:
+            by_name.setdefault(" ".join(normalize_ar(item["name"])), item)
+        for row in rows:
+            if row["position"]:
+                continue
+            twin = by_name.get(" ".join(normalize_ar(row["name"])))
+            if twin:
+                row["position"] = twin["position"]
+        rows = [row for row in rows if row["position"]]
+        # أي منصب الصفحة ما رجّعتوش بيتكمّل من الملف المحفوظ: رئيس الجمهورية
+        # ورئيس الوزراء مش على الصفحة أصلاً، وأي سطر ناقص ما يخليش الوزير
+        # يغيب عن القايمة.
+        live = {row["position"] for row in rows}
+        rows = [item for item in bundled if item["position"] not in live] + rows
         with store["lock"]:
             store["entries"] = rows
             store["fetched_at"] = time.time()
