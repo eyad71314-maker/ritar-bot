@@ -2831,3 +2831,33 @@ def test_an_audio_file_is_not_treated_as_a_document():
     import app as app_module
     for ext in app_module.VOICE_EXTS:
         assert ext not in app_module.FILE_EXTS
+
+
+def test_voice_cooldown_is_short_enough_for_a_live_demo():
+    import app as app_module
+    assert app_module.VOICE_COOLDOWN_SECONDS <= 180
+
+
+# ===== مدخل بنك من غير مادة وإجابة عن مادة تانية =====
+CHEM_ANSWER = "مذاكرة الكيمياء محتاجة فهم وحفظ مع بعض: المعادلات والجدول الدوري"
+
+
+def test_a_physics_question_does_not_take_a_chemistry_bank_answer():
+    import app as app_module
+    assert app_module.bank_answer_fits_question("إزاي أحفظ معادلات الفيزيا؟", CHEM_ANSWER) is False
+
+
+def test_the_same_bank_answer_still_serves_a_chemistry_question():
+    import app as app_module
+    assert app_module.bank_answer_fits_question("إزاي أحفظ المعادلات في الكيميا؟", CHEM_ANSWER) is True
+
+
+def test_a_subject_free_question_keeps_the_bank_answer():
+    import app as app_module
+    assert app_module.bank_answer_fits_question("إزاي أحفظ المعادلات؟", CHEM_ANSWER) is True
+
+
+def test_subjects_in_finds_the_subject_he_named():
+    import app as app_module
+    assert app_module.subjects_in("إزاي أحفظ معادلات الفيزيا؟") == {"فيزيا"}
+    assert app_module.subjects_in("اللغة العربية صعبة") == {"عربي"}
