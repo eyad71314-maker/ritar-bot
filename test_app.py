@@ -2861,3 +2861,31 @@ def test_subjects_in_finds_the_subject_he_named():
     import app as app_module
     assert app_module.subjects_in("إزاي أحفظ معادلات الفيزيا؟") == {"فيزيا"}
     assert app_module.subjects_in("اللغة العربية صعبة") == {"عربي"}
+
+
+# ===== دقة كشف المادة =====
+def test_an_adjective_is_not_a_subject():
+    import app as app_module
+    assert app_module.subjects_in("القاهرة هي عاصمة مصر وأكبر مدينة عربية من حيث السكان.",
+                                  head_only=True) == set()
+
+
+def test_a_subject_inside_an_example_does_not_count():
+    import app as app_module
+    plan = "جرّب الطريقة دي لمذاكرة هادئة: بدل «هاذاكر رياضة» قول «هحل ١٠ مسائل»."
+    assert app_module.subjects_in(plan, head_only=True) == set()
+    assert app_module.bank_answer_fits_question("إزاي أذاكر الفيزيا؟", plan) is True
+
+
+def test_the_definite_article_does_not_hide_the_subject():
+    import app as app_module
+    assert app_module.subjects_in("الرياضة صعبة") == {"رياضة"}
+    assert app_module.subjects_in("إيه هو الجبر") == {"رياضة"}
+
+
+def test_the_chemistry_equations_key_no_longer_claims_any_subject():
+    import app as app_module
+    data = json.load(open("answer_bank.json", encoding="utf-8"))
+    for entry in data["entries"]:
+        if "إزاي أحفظ المعادلات" in (entry.get("ask") or []):
+            raise AssertionError("المفتاح العام لسه موجود في البنك")
