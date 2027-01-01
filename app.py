@@ -3024,6 +3024,42 @@ def with_variant(entry):
     return dict(entry, answer=chosen)
 
 
+# مادة السؤال ومادة الإجابة: مدخل في البنك زي «إزاي أحفظ المعادلات» مكتوب من غير
+# مادة، لكن إجابته عن الكيمياء. لو الطالب سأل عن الفيزيا، الإجابة دي غلط عليه
+# حتى لو الكلمات قريبة، فبنسيبها ونخلي الموديل يجاوب في المادة اللي هو قالها.
+SUBJECT_WORDS = {
+    "فيزيا": ("فيزيا", "فيزياء", "الفيزياء", "الفيزيا"),
+    "كيميا": ("كيميا", "كيمياء", "الكيمياء", "الكيميا"),
+    "احياء": ("احياء", "أحياء", "الأحياء", "بيولوجي"),
+    "عربي": ("عربي", "عربية", "العربية", "نحو", "بلاغة"),
+    "انجليزي": ("انجليزي", "إنجليزي", "الانجليزي", "english"),
+    "رياضة": ("رياضة", "رياضيات", "الرياضيات", "جبر", "تفاضل", "هندسة"),
+    "تاريخ": ("تاريخ", "التاريخ"),
+    "جغرافيا": ("جغرافيا", "الجغرافيا"),
+}
+
+
+def subjects_in(text):
+    """المواد اللي اتسمّت في النص، بالتوحيد اللي بنقارن بيه."""
+    flat = " " + " ".join(normalize_ar(text)) + " "
+    found = set()
+    for name, aliases in SUBJECT_WORDS.items():
+        if any(" " + " ".join(normalize_ar(alias)) + " " in flat for alias in aliases):
+            found.add(name)
+    return found
+
+
+def bank_answer_fits_question(question, answer):
+    """إجابة البنك تصلح للسؤال؟ لو السؤال عن مادة والإجابة عن مادة تانية، لأ."""
+    asked = subjects_in(question)
+    if not asked:
+        return True
+    said = subjects_in(answer)
+    if not said:
+        return True
+    return bool(asked & said)
+
+
 def bank_match(question):
     """بيرجّع إجابة جاهزة لو السؤال قريب كفاية من سؤال في البنك، وإلا None."""
     words = [word for word in normalize_ar(question) if len(word) >= 2]
@@ -4620,6 +4656,11 @@ def render_chat():
         saved = None if attachments else cache_get(user_input, history)
         # سؤال موجود في بنك الإجابات: بنجاوب من الملف على طول، من غير موديل
         canned = None if (saved or attachments) else bank_match(user_input)
+        # مدخل البنك لازم يكون عن نفس المادة اللي سأل عنها، وإلا الموديل يجاوب
+        if canned and not bank_answer_fits_question(user_input, canned.get("answer") or ""):
+            print(f"[emma:bank_subject_skip] q={user_input[:50]}",
+                  file=sys.stderr, flush=True)
+            canned = None
         # البنك مالوش ذاكرة: وسط محادثة، الردود الاجتماعية بس هي اللي بتتقال
         # من الملف، وأي سؤال حقيقي بيروح للموديل وهو شايف اللي اتقال قبله.
         if canned and not reply_guard.bank_allowed(canned.get("topic"), bool(history)):
