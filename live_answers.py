@@ -743,7 +743,8 @@ def live_numbers_answer(question):
                 if played:
                     line += f", on {en_date(played)}"
             else:
-                line = f"• آخر ماتش {sports['team']}: {home} {home_score} - {away_score} {away}"
+                line = (f"• آخر ماتش {sports['team']}: {home} {home_score} - {away_score}"
+                        f"\u200f {away}")
                 if league:
                     line += " — " + league_ar(league)
                 if played:
@@ -769,7 +770,8 @@ def live_numbers_answer(question):
             home = event.get("strHomeTeam") if en else team_ar(event.get("strHomeTeam"))
             away = event.get("strAwayTeam") if en else team_ar(event.get("strAwayTeam"))
             played = (event.get("dateEvent") or "")[:10]
-            line = f"• {home} {event.get('intHomeScore')} - {event.get('intAwayScore')} {away}"
+            line = (f"• {home} {event.get('intHomeScore')} - {event.get('intAwayScore')}"
+                    f"\u200f {away}")
             if played:
                 line += f", on {en_date(played)}" if en else f"، يوم {date_ar(played)}"
             rows.append(line)
