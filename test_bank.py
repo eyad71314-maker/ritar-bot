@@ -48,3 +48,51 @@ def test_balancing_and_speed_conversion_exist():
     assert "2H₂ + O₂ → 2H₂O" in balancing["answer"]
     speed = _by_ask("إزاي أحول من كم/ساعة إلى م/ث")
     assert "3.6" in speed["answer"]
+
+
+def _norm_words(text):
+    import re
+    import reply_guard as rg
+    return [w for w in rg._norm_ar_words(text) if len(w) >= 2] if hasattr(rg, "_norm_ar_words") else None
+
+
+def test_english_question_never_matches_an_arabic_entry():
+    # «الإنجليزي محتاج أذاكر منه إيه؟» ممنوع ترجع إجابة عن العربي.
+    import re
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import reply_guard as rg
+
+    tashkeel = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]")
+
+    def words_of(text):
+        text = tashkeel.sub("", (text or "").lower())
+        for a, b in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه"),
+                     ("ؤ", "و"), ("ئ", "ي")):
+            text = text.replace(a, b)
+        out = []
+        for w in re.split(r"\W+", text):
+            if not w:
+                continue
+            if w.startswith("ال") and len(w) > 3:
+                w = w[2:]
+            out.append(w)
+        return out
+
+    question = "الإنجليزي محتاج أذاكر منه إيه؟"
+    asked = set(words_of(question))
+    for entry in _entries():
+        answer = entry.get("answer") or ""
+        if "العربية" not in answer and "العربي" not in answer:
+            continue
+        for phrase in entry.get("ask") or []:
+            key = set(w for w in words_of(phrase) if len(w) >= 2)
+            if not key:
+                continue
+            common = len(asked & key)
+            if not common:
+                continue
+            score = common / max(len(asked), len(key))
+            if rg.bank_key_fits(asked, key) or rg.bank_short_fits(asked, key):
+                score = 0.9
+            assert score < 0.75, "سؤال الإنجليزي بيطابق مدخل عربي: " + phrase
