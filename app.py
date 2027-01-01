@@ -3031,21 +3031,46 @@ SUBJECT_WORDS = {
     "فيزيا": ("فيزيا", "فيزياء", "الفيزياء", "الفيزيا"),
     "كيميا": ("كيميا", "كيمياء", "الكيمياء", "الكيميا"),
     "احياء": ("احياء", "أحياء", "الأحياء", "بيولوجي"),
-    "عربي": ("عربي", "عربية", "العربية", "نحو", "بلاغة"),
+    # «عربية» لوحدها صفة مش مادة: «مدينة عربية» مش سؤال عربي
+    "عربي": ("عربي", "العربي", "اللغة العربية", "نحو", "بلاغة", "إعراب"),
     "انجليزي": ("انجليزي", "إنجليزي", "الانجليزي", "english"),
     "رياضة": ("رياضة", "رياضيات", "الرياضيات", "جبر", "تفاضل", "هندسة"),
     "تاريخ": ("تاريخ", "التاريخ"),
     "جغرافيا": ("جغرافيا", "الجغرافيا"),
 }
+# جوه «...» ده مثال مش موضوع الإجابة، فمش بنحسبه
+SUBJECT_EXAMPLE = re.compile(r"«[^»]*»")
+# مادة الإجابة بتتحدد من أول جملة: الباقي أمثلة وشرح ممكن يذكر مواد تانية
+SUBJECT_HEAD_STOP = re.compile(r"[\n:.،؛؟!]")
 
 
-def subjects_in(text):
-    """المواد اللي اتسمّت في النص، بالتوحيد اللي بنقارن بيه."""
-    flat = " " + " ".join(normalize_ar(text)) + " "
+def subjects_in(text, head_only=False):
+    """المواد اللي اتسمّت في النص، بالتوحيد اللي بنقارن بيه.
+
+    الأمثلة اللي بين «» مش بتتحسب، ولو head_only بنبص على أول جملة بس: مادة
+    الإجابة هي موضوعها، مش أي مادة اتذكرت في مثال أو في شرح بعد كده.
+    """
+    clean = SUBJECT_EXAMPLE.sub(" ", text or "")
+    if head_only:
+        clean = SUBJECT_HEAD_STOP.split(clean, 1)[0]
+    words = []
+    for word in normalize_ar(clean):
+        # «الرياضة» و«رياضة» نفس الحاجة، وإلا التعريف بيخلي المادة تفوتنا
+        if word.startswith("ال") and len(word) > 4:
+            word = word[2:]
+        words.append(word)
+    flat = " " + " ".join(words) + " "
     found = set()
     for name, aliases in SUBJECT_WORDS.items():
-        if any(" " + " ".join(normalize_ar(alias)) + " " in flat for alias in aliases):
-            found.add(name)
+        for alias in aliases:
+            parts = []
+            for word in normalize_ar(alias):
+                if word.startswith("ال") and len(word) > 4:
+                    word = word[2:]
+                parts.append(word)
+            if " " + " ".join(parts) + " " in flat:
+                found.add(name)
+                break
     return found
 
 
@@ -3054,7 +3079,7 @@ def bank_answer_fits_question(question, answer):
     asked = subjects_in(question)
     if not asked:
         return True
-    said = subjects_in(answer)
+    said = subjects_in(answer, head_only=True)
     if not said:
         return True
     return bool(asked & said)
