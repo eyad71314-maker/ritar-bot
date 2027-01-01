@@ -188,3 +188,63 @@ def test_the_prompt_does_not_tell_her_to_say_she_is_not_a_news_reader():
     src = _src()
     assert "مش بتتابعي الأخبار" not in src
     assert "مش بتابع الأخبار" not in src
+
+
+def test_a_follow_up_must_name_the_subject_he_named():
+    # «أذاكر إيه الأول؟» بعد «امتحان أحياء بكرة» كانت بترجع نصيحة تنفع أي مادة
+    src = _src()
+    assert "في أي رد متابعة" in src
+    assert "لازم الاسم ده يبان في أول سطر" in src
+
+
+def test_she_never_asks_for_a_subject_he_already_named():
+    src = _src()
+    assert "ممنوع تسأليه يسمّي المادة أو الموضوع" in src
+    assert "اللغة العربية صعبة عليّا" in src
+
+
+def test_no_meta_answer_about_her_own_style():
+    src = _src()
+    assert "ممنوع أي كلام عن أسلوبك أو لهجتك أو طريقتك في الكلام" in src
+    assert "هرد عليك بالعامية" in src
+
+
+def test_never_points_out_what_he_did_not_tell_her():
+    src = _src()
+    assert "وممنوع تقوليه له إنه ما قالش حاجة" in src
+    assert "مش كعتاب" in src
+
+
+def test_year_question_is_not_the_default_closing():
+    src = _src()
+    assert "سؤال السنة مش الخاتمة الافتراضية" in src
+    assert "مرة واحدة على الأكثر في المحادثة" in src
+
+
+def test_the_worked_examples_do_not_close_on_the_year_question():
+    src = _src()
+    assert "لسه محتاج أعرف أنت في سنة كام" not in src
+    assert "وقول لي أنت في سنة كام عشان أرتّب لك الأبواب" not in src
+    assert "قول لي إنت في سنة كام وأنا أرتّب لك النحو" not in src
+
+
+def test_a_track_or_baccalaureate_answer_counts_as_complete():
+    src = _src()
+    assert "تانية بكالوريا" in src
+    assert "اعتبري ده إجابة كاملة" in src
+    assert "بصيغة شرطية" in src
+
+
+def test_the_first_line_names_his_subject_not_a_generic_preamble():
+    src = _src()
+    assert "ابدئي في أول سطر بالحاجة اللي هو سمّاها" in src
+    assert "ممنوع تفتتحي بجملة عامة تنفع لأي مادة" in src
+    assert "عشان تظبط المذاكرة وتجيب نتيجة" in src
+
+
+def test_she_never_swaps_the_subject_he_named():
+    src = _src()
+    assert "وممنوع تبدّلي المادة اللي قالها بمادة تانية قريبة منها" in src
+    assert "الإنجليزي مش العربي" in src
+    assert "والكيميا مش الأحياء" in src
+    assert "«الإنجليزي محتاج أذاكر منه إيه؟»" in src
