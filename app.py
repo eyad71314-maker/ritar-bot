@@ -1753,6 +1753,9 @@ MAX_TOTAL_CHARS = 120000   # أقصى نص من كل الملفات مع بعض
 SCANNED_PDF_CHARS = 40     # أقل من كده نص لكل صفحة يبقى الـ PDF صور مش نص
 
 FILE_EXTS = ("pdf", "png", "jpg", "jpeg", "webp", "docx", "txt")
+# ريكورد محفوظ على التليفون واترفع كملف: بيمشي نفس طريق زرار الميك،
+# عشان الطالب ميشوفش رسالة إنجليزي من الصندوق بدل ما يسأل سؤاله.
+VOICE_EXTS = ("m4a", "mp3", "wav", "ogg", "opus", "aac", "amr", "webm")
 VISION_EXTS = ("png", "jpg", "jpeg", "webp")
 FILE_MIME = {
     "pdf": "application/pdf",
@@ -4509,7 +4512,7 @@ def render_chat():
     prompt = st.chat_input(
         "اكتب رسالتك لإيما هنا...",
         accept_file="multiple",
-        file_type=list(FILE_EXTS),
+        file_type=list(FILE_EXTS) + list(VOICE_EXTS),
         # سقف ستريمليت أعلى من سقفنا، عشان الملف الكبير ياخد رسالتنا العربي
         # بدل العلامة الحمرا الإنجليزية بتاعة ستريمليت
         max_upload_size=MAX_FILE_MB * 3,
@@ -4528,6 +4531,17 @@ def render_chat():
 
     # تسجيل صوتي: بنحوّله نص الأول، وبعد كده بيكمّل زي أي سؤال مكتوب بالظبط
     voice = None if isinstance(prompt, str) else getattr(prompt, "audio", None)
+    # ملف صوتي اترفع من الصندوق (ريكورد محفوظ على التليفون): بيمشي نفس طريق
+    # زرار الميك بالظبط، ويتشال من قايمة الملفات عشان مايتعاملش كمستند.
+    if voice is None and uploaded:
+        audio_uploads = [item for item in uploaded
+                         if file_ext(getattr(item, "name", "")) in VOICE_EXTS]
+        if audio_uploads:
+            voice = audio_uploads[0]
+            uploaded = [item for item in uploaded if item not in audio_uploads]
+            print(f"[emma:voice_upload] file={getattr(voice, 'name', '?')} "
+                  f"bytes={len(voice.getvalue()) if hasattr(voice, 'getvalue') else 0}",
+                  file=sys.stderr, flush=True)
     voice_used = False
     if voice is not None:
         # فقاعة الطالب بتظهر على طول بكلمة "بيسمع التسجيل..."، وبعدها بتتبدل بنص

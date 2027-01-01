@@ -2810,3 +2810,24 @@ def test_the_captured_page_keeps_the_three_awkward_ministers():
     assert positions["وزير الأوقاف"] == "أسامة السيد محمود الأزهري"
     assert positions["وزير العمل"] == "حسن رداد إبراهيم السيد"
     assert positions["وزير الدولة للإعلام"] == "ضياء يوسف رشوان احمد"
+
+
+# ===== ملف صوتي مرفوع بيمشي طريق الريكورد =====
+def test_audio_uploads_are_accepted_and_routed_to_transcription():
+    import os as _os
+    import app as app_module
+    source = open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "app.py"),
+                  encoding="utf-8").read()
+    for ext in ("m4a", "mp3", "wav", "ogg"):
+        assert ext in app_module.VOICE_EXTS
+    # الصندوق لازم يقبلهم، وإلا ستريمليت بيرد برسالة إنجليزي قبل ما التطبيق يشوف الملف
+    assert "file_type=list(FILE_EXTS) + list(VOICE_EXTS)" in source
+    # والملف الصوتي بيتحول لـvoice قبل ما يوصل لمسار المستندات
+    assert "voice = audio_uploads[0]" in source
+    assert "uploaded = [item for item in uploaded if item not in audio_uploads]" in source
+
+
+def test_an_audio_file_is_not_treated_as_a_document():
+    import app as app_module
+    for ext in app_module.VOICE_EXTS:
+        assert ext not in app_module.FILE_EXTS
