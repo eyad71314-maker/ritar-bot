@@ -2765,3 +2765,48 @@ def test_the_bank_still_answers_a_greeting_after_the_chat_started():
     check_no_error(at)
     assert api.call_count == 1
     assert "العفو" in " ".join(m.value for m in at.markdown)
+
+
+# ===== سطر من غير منصب على صفحة مجلس الوزراء =====
+CABINET_ROW_WITHOUT_POSITION = (
+    '<h6>السيد/ ضياء يوسف رشوان احمد</h6><a href="/Hierarchy/Profile/50"></a>'
+    '<h6>السيد الدكتور/ محمد عبد اللطيف</h6>'
+    '<a href="/Hierarchy/Profile/23"><p>وزير التربية والتعليم</p></a>'
+)
+
+
+def test_a_row_with_a_name_and_no_position_is_kept():
+    app_module = officials_module()
+    rows = app_module.parse_cabinet(CABINET_ROW_WITHOUT_POSITION)
+    assert [row["name"] for row in rows] == ["ضياء يوسف رشوان احمد", "محمد عبد اللطيف"]
+    assert rows[0]["position"] == ""
+
+
+def test_a_position_missing_from_the_page_comes_from_the_file():
+    app_module = officials_module()
+    st.cache_resource.clear()
+
+    def fake_get(*args, **kwargs):
+        return 200, CABINET_ROW_WITHOUT_POSITION.encode("utf-8"), "utf-8"
+
+    with patch.object(app_module, "http_get", side_effect=fake_get):
+        rows = app_module.cabinet_officials()
+    positions = {row["position"]: row["name"] for row in rows}
+    assert positions["وزير الدولة للإعلام"] == "ضياء يوسف رشوان احمد"
+    assert positions["وزير التربية والتعليم"] == "محمد عبد اللطيف"
+    assert "رئيس مجلس الوزراء" in positions
+    assert all(row["position"] for row in rows)
+
+
+def test_the_captured_page_keeps_the_three_awkward_ministers():
+    app_module = officials_module()
+    import os as _os
+    fixture = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                            "cabinet_hierarchy_20270101.html")
+    html_text = open(fixture, encoding="utf-8").read()
+    rows = app_module.parse_cabinet(html_text)
+    assert len(rows) >= 25
+    positions = {row["position"]: row["name"] for row in rows}
+    assert positions["وزير الأوقاف"] == "أسامة السيد محمود الأزهري"
+    assert positions["وزير العمل"] == "حسن رداد إبراهيم السيد"
+    assert positions["وزير الدولة للإعلام"] == "ضياء يوسف رشوان احمد"
