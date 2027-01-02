@@ -24,9 +24,7 @@ from streamlit.testing.v1 import AppTest
 APP = "app.py"
 UNAVAILABLE = "معلش، إيما مش قادرة تجاوب دلوقتي. إياد هو اللي عملها وبيظبطها، جرّب تاني بعد شوية."
 DAILY_QUOTA = (
-    "معلش، حد الاستخدام المجاني بتاع جوجل خلص النهاردة كله وبيتجدد لوحده بكرة الصبح، "
-    "فجرّب تاني بعد كام ساعة، ولو محتاج إيما شغالة طول اليوم زوّد مفتاح تاني "
-    "أو فعّل الفاتورة في جوجل."
+    "معلش، البحث عندي متوقف دلوقتي. جرّب تسألني تاني بعد شوية وأنا هكون معاك."
 )
 NEEDS_LIVE_INFO = "[[NEEDS_LIVE_INFO]]"
 NO_SEARCH = "الإجابة دي من غير بحث على النت."
@@ -2889,3 +2887,52 @@ def test_the_chemistry_equations_key_no_longer_claims_any_subject():
     for entry in data["entries"]:
         if "إزاي أحفظ المعادلات" in (entry.get("ask") or []):
             raise AssertionError("المفتاح العام لسه موجود في البنك")
+
+# ===== النصوص اللي الطالب بيشوفها على أسوأ يوم =====
+# الرسايل الثابتة دي مبتعدّيش على reply_guard خالص: بتتطبع زي ما هي في app.py
+# (bank_rescue ثم st.markdown). فحرف لاتيني غلط جوّاها بيفضل ظاهر للطالب،
+# ومحدش بيمسكه. الاختبار ده بيمسكه وقت البناء بدل ما يتلقط بالعين.
+LATIN_ALLOWED = {
+    "PDF", "JPG", "PNG", "DOCX", "TXT", "HEIC", "Word", "doc",
+    "Formats", "Most", "Compatible",
+}
+
+
+def _module_string_constants(path, names):
+    import ast
+    tree = ast.parse(io.open(path, encoding="utf-8").read())
+    found = {}
+    for node in tree.body:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target = node.targets[0]
+        if not isinstance(target, ast.Name) or target.id not in names:
+            continue
+        try:
+            value = ast.literal_eval(node.value)
+        except Exception:
+            continue
+        if isinstance(value, str):
+            found[target.id] = value
+    return found
+
+
+def test_the_fixed_student_facing_messages_have_no_latin_letters():
+    import ast
+    tree = ast.parse(io.open(APP, encoding="utf-8").read())
+    names = {"CHAT_NOTE"}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id.startswith("MSG_"):
+                names.add(target.id)
+    constants = _module_string_constants(APP, names)
+    guard_constants = _module_string_constants("reply_guard.py", {"MSG_STREAM_BROKEN"})
+    constants.update(guard_constants)
+    assert len(constants) >= 18, sorted(constants)
+    bad = {}
+    for name, value in constants.items():
+        stray = [run for run in re.findall(r"[A-Za-z]+", value) if run not in LATIN_ALLOWED]
+        if stray:
+            bad[name] = stray
+    assert not bad, bad
