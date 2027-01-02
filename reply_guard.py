@@ -898,7 +898,8 @@ def join_split_formulas(text):
             head = prev.strip()
             open_tail = bool(_OPEN_TAIL.search(head))
             keeps_going = bool(_CONT_HEAD.match(line) and _FUNC_TAIL.search(head))
-            if (head and not _ARABIC_ANY.search(head)
+            both_whole = "=" in head and "=" in line
+            if (head and not both_whole and not _ARABIC_ANY.search(head)
                     and (_FORMULA_TAIL.search(head) or open_tail or keeps_going)
                     and (_FORMULA_HEAD.match(line) or _LATIN_HEAD.match(line)
                          or keeps_going)):
